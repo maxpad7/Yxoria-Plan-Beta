@@ -1,0 +1,1531 @@
+const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:3000/api';
+
+export const ADMIN_EMAIL = 'maxpad7.officiel@gmail.com';
+
+export interface AuthUser {
+  id: number;
+  firstname: string;
+  lastname: string;
+  email: string;
+  role: string;
+}
+
+export interface AuthResponse {
+  token: string;
+  user: AuthUser;
+}
+
+export interface ApiResponse {
+  message?: string;
+  error?: string;
+  resetToken?: string;
+}
+
+export interface ClassItem {
+  id: number;
+  user_id: number;
+  school_year_id: number | null;
+  name: string;
+  level: string;
+  school_year: string;
+  description: string;
+  archived: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface SharedClass extends ClassItem {
+  shared: true;
+  owner_user_id: number;
+  owner_name: string;
+  owner_email: string;
+  share_permission: 'read' | 'write';
+  share_id: number;
+}
+
+
+export interface StudentItem {
+  id: number;
+  class_id: number;
+  lastname: string;
+  firstname: string;
+  birthdate: string;
+  notes: string;
+  gender: string;
+  avs_number: string;
+  native_language: string;
+  spoken_language: string;
+  religion: string;
+  nationality: string;
+  residence_country: string;
+  commune: string;
+  npa: string;
+  street: string;
+  street_number: string;
+  address_complement: string;
+  email: string;
+  photo_url: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface StudentContactItem {
+  id: number;
+  user_id: number;
+  school_year_id: number | null;
+  student_id: number;
+  gender: string;
+  lastname: string;
+  firstname: string;
+  relationship: string;
+  birthdate: string;
+  parental_authority: boolean;
+  avs_number: string;
+  nationality: string;
+  residence_country: string;
+  commune: string;
+  npa: string;
+  street: string;
+  street_number: string;
+  address_complement: string;
+  phone_private: string;
+  phone_work: string;
+  email_private: string;
+  email_work: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface StudentContactBody {
+  school_year_id?: number | null;
+  student_id: number;
+  gender?: string;
+  lastname?: string;
+  firstname?: string;
+  relationship?: string;
+  birthdate?: string;
+  parental_authority?: boolean;
+  avs_number?: string;
+  nationality?: string;
+  residence_country?: string;
+  commune?: string;
+  npa?: string;
+  street?: string;
+  street_number?: string;
+  address_complement?: string;
+  phone_private?: string;
+  phone_work?: string;
+  email_private?: string;
+  email_work?: string;
+}
+
+export interface StudentSupportItem {
+  id: number;
+  user_id: number;
+  school_year_id: number | null;
+  student_id: number;
+  support_type: string;
+  enabled: boolean;
+  start_date: string;
+  status: string;
+  reference_person: string;
+  remarks: string;
+  extra_time: boolean;
+  extra_time_minutes: number;
+  computer: boolean;
+  instructions_reread: boolean;
+  instructions_reformulated: boolean;
+  extra_material: boolean;
+  extra_material_desc: string;
+  differentiated_format: boolean;
+  differentiated_format_desc: string;
+  adult_dictation: boolean;
+  other: boolean;
+  other_desc: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface StudentSupportBody {
+  school_year_id?: number | null;
+  student_id: number;
+  support_type: string;
+  enabled?: boolean;
+  start_date?: string;
+  status?: string;
+  reference_person?: string;
+  remarks?: string;
+  extra_time?: boolean;
+  extra_time_minutes?: number;
+  computer?: boolean;
+  instructions_reread?: boolean;
+  instructions_reformulated?: boolean;
+  extra_material?: boolean;
+  extra_material_desc?: string;
+  differentiated_format?: boolean;
+  differentiated_format_desc?: string;
+  adult_dictation?: boolean;
+  other?: boolean;
+  other_desc?: string;
+}
+
+export const SUPPORT_TYPES = [
+  { key: 'mta', label: 'Moyens techniques auxiliaires (MTA)' },
+  { key: 'psychology', label: 'Psychologie' },
+  { key: 'psychomotricity', label: 'Psychomotricité' },
+  { key: 'logopedics', label: 'Logopédie' },
+  { key: 'mar', label: 'Mesures d\'aides renforcées (MAR)' },
+  { key: 'mao', label: 'Mesures d\'aides ordinaires (MAO)' },
+  { key: 'ma', label: 'Mesures d\'aides (MA)' },
+  { key: 'compensation', label: 'Compensation des désavantages' },
+  { key: 'appuis', label: 'Appuis' },
+  { key: 'mip', label: 'Mesures internes ponctuelles (MIP)' },
+  { key: 'other', label: 'Autres' },
+] as const;
+
+export const COMPENSATION_MEASURES_LIST = [
+  { key: 'extra_time', label: 'Temps supplémentaire' },
+  { key: 'computer', label: 'Ordinateur' },
+  { key: 'instructions_reread', label: 'Relecture des consignes' },
+  { key: 'instructions_reformulated', label: 'Reformulation des consignes' },
+  { key: 'extra_material', label: 'Matériel supplémentaire' },
+  { key: 'differentiated_format', label: 'Format différencié' },
+  { key: 'adult_dictation', label: 'Dictée à l\'adulte' },
+  { key: 'other', label: 'Autres' },
+] as const;
+
+export interface PlanItemData {
+  id: string;
+  type: string;
+  label: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  rotation: number;
+  color: string;
+  locked: boolean;
+  zIndex: number;
+  studentId?: number;
+}
+
+export type PlanMode = 'classroom' | 'sport';
+
+export interface ClassPlanItem {
+  id: number;
+  class_id: number;
+  name: string;
+  plan_type: PlanMode;
+  items: PlanItemData[];
+  created_at: string;
+  updated_at: string;
+}
+
+const tokenStorage = {
+  get: () => localStorage.getItem('yxoria_token'),
+};
+
+async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
+  const token = tokenStorage.get();
+  const res = await fetch(`${API_URL}${path}`, {
+    headers: {
+      'Content-Type': 'application/json',
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      ...options.headers,
+    },
+    ...options,
+  });
+
+  const data = await res.json();
+
+  if (!res.ok) {
+    throw new Error(data.error || 'Une erreur est survenue');
+  }
+
+  return data as T;
+}
+
+export function isAdmin(user: AuthUser | null): boolean {
+  if (!user) return false;
+  return user.role === 'admin' || user.email.toLowerCase() === ADMIN_EMAIL.toLowerCase();
+}
+
+export const authApi = {
+  register: (body: { firstname: string; lastname: string; email: string; password: string }) =>
+    request<AuthResponse>('/auth/register', { method: 'POST', body: JSON.stringify(body) }),
+
+  login: (body: { email: string; password: string }) =>
+    request<AuthResponse>('/auth/login', { method: 'POST', body: JSON.stringify(body) }),
+
+  logout: () =>
+    request<ApiResponse>('/auth/logout', { method: 'POST' }),
+
+  forgotPassword: (body: { email: string }) =>
+    request<ApiResponse>('/auth/forgot-password', { method: 'POST', body: JSON.stringify(body) }),
+
+  resetPassword: (body: { token: string; password: string }) =>
+    request<ApiResponse>('/auth/reset-password', { method: 'POST', body: JSON.stringify(body) }),
+};
+
+export interface SchoolYearItem {
+  id: number;
+  user_id: number;
+  name: string;
+  start_date: string;
+  end_date: string;
+  is_active: boolean;
+  is_primary: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export const schoolYearsApi = {
+  list: () =>
+    request<SchoolYearItem[]>('/school-years'),
+
+  create: (body: { name: string; start_date: string; end_date: string; is_active?: boolean; is_primary?: boolean }) =>
+    request<SchoolYearItem>('/school-years', { method: 'POST', body: JSON.stringify(body) }),
+
+  update: (id: number, body: Partial<{ name: string; start_date: string; end_date: string; is_active: boolean; is_primary: boolean }>) =>
+    request<SchoolYearItem>(`/school-years/${id}`, { method: 'PUT', body: JSON.stringify(body) }),
+
+  delete: (id: number) =>
+    request<ApiResponse>(`/school-years/${id}`, { method: 'DELETE' }),
+};
+
+export const classesApi = {
+  list: (schoolYearId?: number) =>
+    request<(ClassItem | SharedClass)[]>(schoolYearId ? `/classes?school_year_id=${schoolYearId}` : '/classes'),
+
+  create: (body: { name: string; level: string; school_year: string; school_year_id?: number | null; description?: string }) =>
+    request<ClassItem>('/classes', { method: 'POST', body: JSON.stringify(body) }),
+
+  update: (id: number, body: Partial<{ name: string; level: string; school_year: string; school_year_id: number | null; description: string; archived: boolean }>) =>
+    request<ClassItem>(`/classes/${id}`, { method: 'PUT', body: JSON.stringify(body) }),
+
+  delete: (id: number) =>
+    request<ApiResponse>(`/classes/${id}`, { method: 'DELETE' }),
+};
+
+export const studentsApi = {
+  list: (classId?: number) =>
+    request<StudentItem[]>(classId ? `/students?class_id=${classId}` : '/students'),
+
+  create: (body: Partial<StudentItem> & { class_id: number; lastname: string; firstname: string }) =>
+    request<StudentItem>('/students', { method: 'POST', body: JSON.stringify(body) }),
+
+  update: (id: number, body: Partial<StudentItem>) =>
+    request<StudentItem>(`/students/${id}`, { method: 'PUT', body: JSON.stringify(body) }),
+
+  delete: (id: number) =>
+    request<ApiResponse>(`/students/${id}`, { method: 'DELETE' }),
+};
+
+export const studentContactsApi = {
+  list: (params?: { student_id?: number; school_year_id?: number }) => {
+    const qs = new URLSearchParams();
+    if (params?.student_id) qs.set('student_id', String(params.student_id));
+    if (params?.school_year_id) qs.set('school_year_id', String(params.school_year_id));
+    const query = qs.toString();
+    return request<StudentContactItem[]>(`/student-contacts${query ? `?${query}` : ''}`);
+  },
+
+  create: (body: StudentContactBody) =>
+    request<StudentContactItem>('/student-contacts', { method: 'POST', body: JSON.stringify(body) }),
+
+  update: (id: number, body: Partial<StudentContactBody>) =>
+    request<StudentContactItem>(`/student-contacts/${id}`, { method: 'PUT', body: JSON.stringify(body) }),
+
+  delete: (id: number) =>
+    request<ApiResponse>(`/student-contacts/${id}`, { method: 'DELETE' }),
+};
+
+export const studentSupportsApi = {
+  list: (params?: { student_id?: number; school_year_id?: number }) => {
+    const qs = new URLSearchParams();
+    if (params?.student_id) qs.set('student_id', String(params.student_id));
+    if (params?.school_year_id) qs.set('school_year_id', String(params.school_year_id));
+    const query = qs.toString();
+    return request<StudentSupportItem[]>(`/student-supports${query ? `?${query}` : ''}`);
+  },
+
+  save: (body: StudentSupportBody) =>
+    request<StudentSupportItem>('/student-supports', { method: 'POST', body: JSON.stringify(body) }),
+
+  delete: (id: number) =>
+    request<ApiResponse>(`/student-supports/${id}`, { method: 'DELETE' }),
+};
+
+export const plansApi = {
+  list: (classId?: number) =>
+    request<ClassPlanItem[]>(classId ? `/plans?class_id=${classId}` : '/plans'),
+
+  create: (body: { class_id: number; name: string; plan_type: PlanMode; items?: PlanItemData[] }) =>
+    request<ClassPlanItem>('/plans', { method: 'POST', body: JSON.stringify(body) }),
+
+  update: (id: number, body: Partial<{ name: string; items: PlanItemData[] }>) =>
+    request<ClassPlanItem>(`/plans/${id}`, { method: 'PUT', body: JSON.stringify(body) }),
+
+  duplicate: (id: number, name: string) =>
+    request<ClassPlanItem>(`/plans/${id}/duplicate`, { method: 'POST', body: JSON.stringify({ name }) }),
+
+  delete: (id: number) =>
+    request<ApiResponse>(`/plans/${id}`, { method: 'DELETE' }),
+};
+
+export interface ScheduleSlot {
+  id: string;
+  day: string;
+  start_time: string;
+  end_time: string;
+  period: string;
+  slot_class_id: number | null;
+  disciplines: string[];
+  custom_discipline: string;
+  room: string;
+  intervenants: string;
+  teacher_id: number | null;
+  bg_color: string;
+  border_color: string;
+}
+
+export interface ClassScheduleSlot {
+  id: string;
+  day: string;
+  start_time: string;
+  end_time: string;
+  discipline: string;
+  custom_discipline: string;
+  teacher_id: number | null;
+  room: string;
+  bg_color: string;
+  border_color: string;
+  recurring_specifics?: string;
+}
+
+export interface ClassScheduleItem {
+  id: number;
+  class_id: number;
+  slots: ClassScheduleSlot[];
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ScheduleItem {
+  id: number;
+  user_id: number;
+  class_id: number | null;
+  name: string;
+  slots: ScheduleSlot[];
+  created_at: string;
+  updated_at: string;
+}
+
+export const schedulesApi = {
+  list: () =>
+    request<ScheduleItem[]>('/schedules'),
+
+  create: (body: { name: string; slots?: ScheduleSlot[] }) =>
+    request<ScheduleItem>('/schedules', { method: 'POST', body: JSON.stringify(body) }),
+
+  update: (id: number, body: Partial<{ name: string; slots: ScheduleSlot[] }>) =>
+    request<ScheduleItem>(`/schedules/${id}`, { method: 'PUT', body: JSON.stringify(body) }),
+
+  delete: (id: number) =>
+    request<ApiResponse>(`/schedules/${id}`, { method: 'DELETE' }),
+
+  listClassSchedules: () =>
+    request<ClassScheduleItem[]>('/schedules/class'),
+
+  getClassSchedule: (classId: number) =>
+    request<ClassScheduleItem | null>(`/schedules/class/${classId}`),
+
+  updateClassSchedule: (classId: number, slots: ClassScheduleSlot[]) =>
+    request<ClassScheduleItem>(`/schedules/class/${classId}`, { method: 'PUT', body: JSON.stringify({ slots }) }),
+};
+
+export interface ScheduleExceptionItem {
+  id: number;
+  user_id: number;
+  school_year_id: number | null;
+  scope: 'personal' | 'class';
+  title: string;
+  type: string;
+  custom_type: string;
+  start_date: string;
+  end_date: string;
+  all_day: boolean;
+  start_time: string;
+  end_time: string;
+  class_id: number | null;
+  location: string;
+  description: string;
+  affects_slots: boolean;
+  color: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ScheduleExceptionBody {
+  school_year_id?: number | null;
+  scope?: 'personal' | 'class';
+  title?: string;
+  type: string;
+  custom_type?: string;
+  start_date: string;
+  end_date: string;
+  all_day?: boolean;
+  start_time?: string;
+  end_time?: string;
+  class_id?: number | null;
+  location?: string;
+  description?: string;
+  affects_slots?: boolean;
+  color?: string;
+}
+
+export const scheduleExceptionsApi = {
+  list: (params?: { school_year_id?: number; class_id?: number }) => {
+    const qs = new URLSearchParams();
+    if (params?.school_year_id) qs.set('school_year_id', String(params.school_year_id));
+    if (params?.class_id) qs.set('class_id', String(params.class_id));
+    const query = qs.toString();
+    return request<ScheduleExceptionItem[]>(`/schedule-exceptions${query ? `?${query}` : ''}`);
+  },
+
+  create: (body: ScheduleExceptionBody) =>
+    request<ScheduleExceptionItem>('/schedule-exceptions', { method: 'POST', body: JSON.stringify(body) }),
+
+  update: (id: number, body: Partial<ScheduleExceptionBody>) =>
+    request<ScheduleExceptionItem>(`/schedule-exceptions/${id}`, { method: 'PUT', body: JSON.stringify(body) }),
+
+  delete: (id: number) =>
+    request<ApiResponse>(`/schedule-exceptions/${id}`, { method: 'DELETE' }),
+};
+
+export interface JournalEntry {
+  id: number;
+  user_id: number;
+  schedule_id: number | null;
+  class_schedule_id: number | null;
+  slot_id: string;
+  lesson_date: string;
+  status: 'draft' | 'completed';
+  content: unknown;
+  created_at: string;
+  updated_at: string;
+}
+
+export const journalApi = {
+  listByClassSchedule: (classScheduleId: number) =>
+    request<JournalEntry[]>(`/journal?class_schedule_id=${classScheduleId}`),
+
+  listAll: () =>
+    request<JournalEntry[]>('/journal'),
+
+  upsert: (body: { class_schedule_id: number; slot_id: string; lesson_date: string; status: string; content: unknown }) =>
+    request<JournalEntry>('/journal', { method: 'POST', body: JSON.stringify(body) }),
+
+  update: (id: number, body: Partial<{ status: string; content: unknown }>) =>
+    request<JournalEntry>(`/journal/${id}`, { method: 'PUT', body: JSON.stringify(body) }),
+
+  delete: (id: number) =>
+    request<ApiResponse>(`/journal/${id}`, { method: 'DELETE' }),
+};
+
+export interface ObservationItem {
+  id: number;
+  user_id: number;
+  school_year_id: number | null;
+  class_id: number | null;
+  student_id: number;
+  discipline: string;
+  custom_discipline: string;
+  observation_date: string;
+  start_time: string;
+  end_time: string;
+  per_objectives: string[];
+  operational_objectives: string;
+  transversal_capability: string;
+  custom_capability: string;
+  validation: string;
+  observation_text: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ObservationCreateBody {
+  school_year_id?: number | null;
+  class_id?: number | null;
+  student_id: number;
+  discipline?: string;
+  custom_discipline?: string;
+  observation_date: string;
+  start_time?: string;
+  end_time?: string;
+  per_objectives?: string[];
+  operational_objectives?: string;
+  transversal_capability?: string;
+  custom_capability?: string;
+  validation?: string;
+  observation_text?: string;
+}
+
+export type ObservationUpdateBody = Partial<ObservationCreateBody>;
+
+export const observationsApi = {
+  list: (params?: { school_year_id?: number; class_id?: number; student_id?: number; discipline?: string; validation?: string }) => {
+    const qs = new URLSearchParams();
+    if (params?.school_year_id) qs.set('school_year_id', String(params.school_year_id));
+    if (params?.class_id) qs.set('class_id', String(params.class_id));
+    if (params?.student_id) qs.set('student_id', String(params.student_id));
+    if (params?.discipline) qs.set('discipline', params.discipline);
+    if (params?.validation) qs.set('validation', params.validation);
+    const query = qs.toString();
+    return request<ObservationItem[]>(`/observations${query ? `?${query}` : ''}`);
+  },
+
+  create: (body: ObservationCreateBody) =>
+    request<ObservationItem>('/observations', { method: 'POST', body: JSON.stringify(body) }),
+
+  update: (id: number, body: ObservationUpdateBody) =>
+    request<ObservationItem>(`/observations/${id}`, { method: 'PUT', body: JSON.stringify(body) }),
+
+  delete: (id: number) =>
+    request<ApiResponse>(`/observations/${id}`, { method: 'DELETE' }),
+};
+
+export interface AbsenceItem {
+  id: number;
+  user_id: number;
+  school_year_id: number | null;
+  class_id: number | null;
+  student_id: number;
+  absence_date: string;
+  start_time: string;
+  end_time: string;
+  reason: string;
+  custom_reason: string;
+  remarks: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface AbsenceCreateBody {
+  school_year_id?: number | null;
+  class_id?: number | null;
+  student_id: number;
+  absence_date: string;
+  start_time?: string;
+  end_time?: string;
+  reason?: string;
+  custom_reason?: string;
+  remarks?: string;
+}
+
+export type AbsenceUpdateBody = Partial<AbsenceCreateBody>;
+
+export const absencesApi = {
+  list: (params?: { school_year_id?: number; class_id?: number; student_id?: number; reason?: string; absence_date?: string }) => {
+    const qs = new URLSearchParams();
+    if (params?.school_year_id) qs.set('school_year_id', String(params.school_year_id));
+    if (params?.class_id) qs.set('class_id', String(params.class_id));
+    if (params?.student_id) qs.set('student_id', String(params.student_id));
+    if (params?.reason) qs.set('reason', params.reason);
+    if (params?.absence_date) qs.set('absence_date', params.absence_date);
+    const query = qs.toString();
+    return request<AbsenceItem[]>(`/absences${query ? `?${query}` : ''}`);
+  },
+
+  create: (body: AbsenceCreateBody) =>
+    request<AbsenceItem>('/absences', { method: 'POST', body: JSON.stringify(body) }),
+
+  update: (id: number, body: AbsenceUpdateBody) =>
+    request<AbsenceItem>(`/absences/${id}`, { method: 'PUT', body: JSON.stringify(body) }),
+
+  delete: (id: number) =>
+    request<ApiResponse>(`/absences/${id}`, { method: 'DELETE' }),
+};
+
+export type HomeworkType = 'written' | 'oral' | 'digital' | 'event' | 'admin' | 'sport';
+
+export interface HomeworkDifferentiation {
+  student_id: number;
+  student_name: string;
+  content: string;
+  remarks: string;
+}
+
+export interface HomeworkTrackingEntry {
+  student_id: number;
+  status: 'done' | 'not_done';
+}
+
+export interface HomeworkItem {
+  id: number;
+  user_id: number;
+  school_year_id: number | null;
+  class_id: number | null;
+  week_start: string;
+  day_of_week: string;
+  discipline: string;
+  custom_discipline: string;
+  content: string;
+  homework_type: HomeworkType;
+  bg_color: string;
+  border_color: string;
+  teacher_notes: string;
+  differentiations: HomeworkDifferentiation[];
+  tracking: HomeworkTrackingEntry[];
+  carried_over: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface HomeworkCreateBody {
+  school_year_id?: number | null;
+  class_id?: number | null;
+  week_start: string;
+  day_of_week: string;
+  discipline?: string;
+  custom_discipline?: string;
+  content?: string;
+  homework_type?: HomeworkType;
+  bg_color?: string;
+  border_color?: string;
+  teacher_notes?: string;
+  differentiations?: HomeworkDifferentiation[];
+  tracking?: HomeworkTrackingEntry[];
+  carried_over?: boolean;
+}
+
+export type HomeworkUpdateBody = Partial<HomeworkCreateBody>;
+
+export const homeworkApi = {
+  list: (params?: { school_year_id?: number; class_id?: number; week_start?: string }) => {
+    const qs = new URLSearchParams();
+    if (params?.school_year_id) qs.set('school_year_id', String(params.school_year_id));
+    if (params?.class_id) qs.set('class_id', String(params.class_id));
+    if (params?.week_start) qs.set('week_start', params.week_start);
+    const query = qs.toString();
+    return request<HomeworkItem[]>(`/homework${query ? `?${query}` : ''}`);
+  },
+
+  create: (body: HomeworkCreateBody) =>
+    request<HomeworkItem>('/homework', { method: 'POST', body: JSON.stringify(body) }),
+
+  update: (id: number, body: HomeworkUpdateBody) =>
+    request<HomeworkItem>(`/homework/${id}`, { method: 'PUT', body: JSON.stringify(body) }),
+
+  delete: (id: number) =>
+    request<ApiResponse>(`/homework/${id}`, { method: 'DELETE' }),
+
+  missing: (classId: number, schoolYearId: number, studentId: number, excludeWeek?: string) =>
+    request<MissingHomework[]>(`/homework/missing/list?class_id=${classId}&school_year_id=${schoolYearId}&student_id=${studentId}${excludeWeek ? `&exclude_week=${excludeWeek}` : ''}`),
+};
+
+export interface MissingHomework {
+  id: number;
+  discipline: string;
+  custom_discipline: string;
+  content: string;
+  week_start: string;
+  day_of_week: string;
+  homework_type: string;
+}
+
+export interface HomeworkOverrideItem {
+  id: number;
+  user_id: number;
+  homework_id: number;
+  student_id: number;
+  content: string;
+  remarks: string;
+  is_hidden: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface HomeworkOverrideBody {
+  homework_id: number;
+  student_id: number;
+  content?: string;
+  remarks?: string;
+  is_hidden?: boolean;
+}
+
+export const homeworkOverrideApi = {
+  list: (params: { homework_id?: number; student_id?: number; homework_ids?: number[] }) => {
+    const qs = new URLSearchParams();
+    if (params.homework_id) qs.set('homework_id', String(params.homework_id));
+    if (params.student_id) qs.set('student_id', String(params.student_id));
+    if (params.homework_ids?.length) qs.set('homework_ids', params.homework_ids.join(','));
+    return request<HomeworkOverrideItem[]>(`/homework-overrides?${qs.toString()}`);
+  },
+
+  upsert: (body: HomeworkOverrideBody) =>
+    request<HomeworkOverrideItem>('/homework-overrides', { method: 'POST', body: JSON.stringify(body) }),
+
+  update: (id: number, body: Partial<HomeworkOverrideBody>) =>
+    request<HomeworkOverrideItem>(`/homework-overrides/${id}`, { method: 'PUT', body: JSON.stringify(body) }),
+
+  delete: (id: number) =>
+    request<ApiResponse>(`/homework-overrides/${id}`, { method: 'DELETE' }),
+};
+
+export interface HomeworkFicheOptionsItem {
+  id: number;
+  user_id: number;
+  class_id: number;
+  week_start: string;
+  parent_remarks: boolean;
+  student_remarks: boolean;
+  teacher_signature: boolean;
+  student_signature: boolean;
+  parent_signature: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface HomeworkFicheOptionsBody {
+  class_id: number;
+  week_start: string;
+  parent_remarks?: boolean;
+  student_remarks?: boolean;
+  teacher_signature?: boolean;
+  student_signature?: boolean;
+  parent_signature?: boolean;
+}
+
+export const homeworkOptionsApi = {
+  get: (classId: number, weekStart: string) =>
+    request<HomeworkFicheOptionsItem | null>(`/homework-options?class_id=${classId}&week_start=${weekStart}`),
+
+  save: (body: HomeworkFicheOptionsBody) =>
+    request<HomeworkFicheOptionsItem>('/homework-options', { method: 'POST', body: JSON.stringify(body) }),
+};
+
+export interface HomeworkStudentWeekItem {
+  id: number;
+  user_id: number;
+  class_id: number;
+  student_id: number;
+  week_start: string;
+  remarks: string;
+  parent_remarks: boolean;
+  student_remarks: boolean;
+  teacher_signature: boolean;
+  student_signature: boolean;
+  parent_signature: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export const homeworkStudentWeekApi = {
+  get: (classId: number, studentId: number, weekStart: string) =>
+    request<HomeworkStudentWeekItem | null>(`/homework-student-week?class_id=${classId}&student_id=${studentId}&week_start=${weekStart}`),
+
+  list: (classId: number, weekStart: string) =>
+    request<HomeworkStudentWeekItem[]>(`/homework-student-week?class_id=${classId}&week_start=${weekStart}`),
+
+  save: (body: { class_id: number; student_id: number; week_start: string; remarks: string; parent_remarks?: boolean; student_remarks?: boolean; teacher_signature?: boolean; student_signature?: boolean; parent_signature?: boolean }) =>
+    request<HomeworkStudentWeekItem>('/homework-student-week', { method: 'POST', body: JSON.stringify(body) }),
+};
+
+export interface TrackingItem {
+  id: number;
+  user_id: number;
+  school_year_id: number | null;
+  class_id: number | null;
+  student_id: number;
+  title: string;
+  description: string;
+  tracking_date: string;
+  status: string;
+  custom_status_label: string;
+  source: string;
+  source_homework_id: number | null;
+  discipline: string;
+  custom_discipline: string;
+  per_objectives: string[];
+  operational_objectives: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface TrackingCreateBody {
+  school_year_id?: number | null;
+  class_id?: number | null;
+  student_id?: number;
+  student_ids?: number[];
+  title?: string;
+  description?: string;
+  tracking_date: string;
+  status?: string;
+  custom_status_label?: string;
+  source?: string;
+  source_homework_id?: number | null;
+  discipline?: string;
+  custom_discipline?: string;
+  per_objectives?: string[];
+  operational_objectives?: string;
+}
+
+export type TrackingUpdateBody = Partial<TrackingCreateBody>;
+
+export const trackingApi = {
+  list: (params?: { school_year_id?: number; class_id?: number; student_id?: number; status?: string; source?: string }) => {
+    const qs = new URLSearchParams();
+    if (params?.school_year_id) qs.set('school_year_id', String(params.school_year_id));
+    if (params?.class_id) qs.set('class_id', String(params.class_id));
+    if (params?.student_id) qs.set('student_id', String(params.student_id));
+    if (params?.status) qs.set('status', params.status);
+    if (params?.source) qs.set('source', params.source);
+    const query = qs.toString();
+    return request<TrackingItem[]>(`/tracking${query ? `?${query}` : ''}`);
+  },
+
+  create: (body: TrackingCreateBody) =>
+    request<TrackingItem | TrackingItem[]>('/tracking', { method: 'POST', body: JSON.stringify(body) }),
+
+  update: (id: number, body: TrackingUpdateBody) =>
+    request<TrackingItem>(`/tracking/${id}`, { method: 'PUT', body: JSON.stringify(body) }),
+
+  delete: (id: number) =>
+    request<ApiResponse>(`/tracking/${id}`, { method: 'DELETE' }),
+};
+
+export interface GradeItem {
+  id: number;
+  evaluation_id: number;
+  student_id: number;
+  score: number;
+  remark: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export type EvaluationType = 'formative' | 'summative' | 'certificative' | 'self';
+
+export const EVALUATION_TYPES: { value: EvaluationType; label: string }[] = [
+  { value: 'formative', label: 'Évaluation formative' },
+  { value: 'summative', label: 'Évaluation sommative' },
+  { value: 'certificative', label: 'Évaluation certificative' },
+  { value: 'self', label: 'Autoévaluation' },
+];
+
+export function evaluationTypeLabel(t: string): string {
+  return EVALUATION_TYPES.find((e) => e.value === t)?.label ?? t;
+}
+
+export function countsTowardsAverage(type: string): boolean {
+  return type === 'summative' || type === 'certificative';
+}
+
+export interface EvaluationItem {
+  id: number;
+  user_id: number;
+  school_year_id: number | null;
+  class_id: number;
+  title: string;
+  discipline: string;
+  custom_discipline: string;
+  evaluation_type: string;
+  evaluation_date: string;
+  coefficient: number;
+  semester: number;
+  remarks: string;
+  grades: GradeItem[];
+  created_at: string;
+  updated_at: string;
+}
+
+export interface EvaluationCreateBody {
+  school_year_id?: number | null;
+  class_id: number;
+  title: string;
+  discipline?: string;
+  custom_discipline?: string;
+  evaluation_type?: string;
+  evaluation_date: string;
+  coefficient?: number;
+  semester?: number;
+  remarks?: string;
+  grades?: { student_id: number; score: number; remark?: string }[];
+}
+
+export type EvaluationUpdateBody = Partial<EvaluationCreateBody>;
+
+export const evaluationsApi = {
+  list: (params?: { school_year_id?: number; class_id?: number }) => {
+    const qs = new URLSearchParams();
+    if (params?.school_year_id) qs.set('school_year_id', String(params.school_year_id));
+    if (params?.class_id) qs.set('class_id', String(params.class_id));
+    const query = qs.toString();
+    return request<EvaluationItem[]>(`/evaluations${query ? `?${query}` : ''}`);
+  },
+
+  create: (body: EvaluationCreateBody) =>
+    request<EvaluationItem>('/evaluations', { method: 'POST', body: JSON.stringify(body) }),
+
+  update: (id: number, body: EvaluationUpdateBody) =>
+    request<EvaluationItem>(`/evaluations/${id}`, { method: 'PUT', body: JSON.stringify(body) }),
+
+  saveGrades: (id: number, grades: { student_id: number; score: number; remark?: string }[]) =>
+    request<EvaluationItem>(`/evaluations/${id}/grades`, { method: 'POST', body: JSON.stringify({ grades }) }),
+
+  delete: (id: number) =>
+    request<ApiResponse>(`/evaluations/${id}`, { method: 'DELETE' }),
+};
+
+export interface CompensationItem {
+  id: number;
+  user_id: number;
+  school_year_id: number | null;
+  evaluation_id: number;
+  student_id: number;
+  extra_time: boolean;
+  extra_time_minutes: number;
+  computer: boolean;
+  instructions_reread: boolean;
+  instructions_reformulated: boolean;
+  extra_material: boolean;
+  extra_material_desc: string;
+  differentiated_format: boolean;
+  differentiated_format_desc: string;
+  adult_dictation: boolean;
+  other: boolean;
+  other_desc: string;
+  general_remarks: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface CompensationBody {
+  school_year_id?: number | null;
+  evaluation_id: number;
+  student_id: number;
+  extra_time?: boolean;
+  extra_time_minutes?: number;
+  computer?: boolean;
+  instructions_reread?: boolean;
+  instructions_reformulated?: boolean;
+  extra_material?: boolean;
+  extra_material_desc?: string;
+  differentiated_format?: boolean;
+  differentiated_format_desc?: string;
+  adult_dictation?: boolean;
+  other?: boolean;
+  other_desc?: string;
+  general_remarks?: string;
+}
+
+export const COMPENSATION_MEASURES = [
+  { key: 'extra_time', label: 'Temps supplémentaire' },
+  { key: 'computer', label: 'Ordinateur' },
+  { key: 'instructions_reread', label: 'Relecture des consignes' },
+  { key: 'instructions_reformulated', label: 'Reformulation des consignes' },
+  { key: 'extra_material', label: 'Matériel supplémentaire' },
+  { key: 'differentiated_format', label: 'Format différencié' },
+  { key: 'adult_dictation', label: "Dictée à l'adulte" },
+  { key: 'other', label: 'Autres' },
+] as const;
+
+export function hasActiveMeasures(c: CompensationItem | null): boolean {
+  if (!c) return false;
+  return c.extra_time || c.computer || c.instructions_reread || c.instructions_reformulated ||
+    c.extra_material || c.differentiated_format || c.adult_dictation || c.other;
+}
+
+export function compensationSummary(c: CompensationItem | null): string[] {
+  if (!c) return [];
+  const parts: string[] = [];
+  if (c.extra_time) parts.push(`Temps supplémentaire${c.extra_time_minutes > 0 ? ` : ${c.extra_time_minutes} min` : ''}`);
+  if (c.computer) parts.push('Ordinateur');
+  if (c.instructions_reread) parts.push('Relecture des consignes');
+  if (c.instructions_reformulated) parts.push('Reformulation des consignes');
+  if (c.extra_material) parts.push(`Matériel supplémentaire${c.extra_material_desc ? ` : ${c.extra_material_desc}` : ''}`);
+  if (c.differentiated_format) parts.push(`Format différencié${c.differentiated_format_desc ? ` : ${c.differentiated_format_desc}` : ''}`);
+  if (c.adult_dictation) parts.push("Dictée à l'adulte");
+  if (c.other) parts.push(`Autres${c.other_desc ? ` : ${c.other_desc}` : ''}`);
+  return parts;
+}
+
+export const compensationsApi = {
+  list: (params?: { evaluation_id?: number; student_id?: number; school_year_id?: number }) => {
+    const qs = new URLSearchParams();
+    if (params?.evaluation_id) qs.set('evaluation_id', String(params.evaluation_id));
+    if (params?.student_id) qs.set('student_id', String(params.student_id));
+    if (params?.school_year_id) qs.set('school_year_id', String(params.school_year_id));
+    const query = qs.toString();
+    return request<CompensationItem[]>(`/compensations${query ? `?${query}` : ''}`);
+  },
+
+  save: (body: CompensationBody) =>
+    request<CompensationItem>('/compensations', { method: 'POST', body: JSON.stringify(body) }),
+
+  delete: (id: number) =>
+    request<ApiResponse>(`/compensations/${id}`, { method: 'DELETE' }),
+};
+
+export interface DashboardPreferenceItem {
+  id: number;
+  user_id: number;
+  widgets: WidgetConfig[];
+  background: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface WidgetConfig {
+  id: string;
+  type: WidgetType;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  config?: Record<string, unknown>;
+}
+
+export type WidgetType =
+  | 'notepad' | 'shortcuts' | 'journal' | 'observations' | 'student-observations'
+  | 'tracking' | 'notes' | 'plans' | 'group-generator' | 'clock'
+  | 'birthdays' | 'absences' | 'homework' | 'schedule-exceptions' | 'stats'
+  | 'reminders';
+
+export const WIDGET_CATALOG: { type: WidgetType; label: string; description: string; defaultW: number; defaultH: number }[] = [
+  { type: 'notepad', label: 'Bloc-notes', description: 'Écrire librement, plusieurs notes, sauvegarde auto', defaultW: 3, defaultH: 3 },
+  { type: 'shortcuts', label: 'Raccourcis', description: 'Accès rapide aux modules', defaultW: 3, defaultH: 2 },
+  { type: 'journal', label: 'Journal du jour', description: 'Leçons du jour et exceptions', defaultW: 3, defaultH: 3 },
+  { type: 'observations', label: 'Dernières observations', description: 'Toutes / par classe / par élève', defaultW: 3, defaultH: 3 },
+  { type: 'student-observations', label: 'Observations d\'un élève', description: 'Choisir un élève spécifique', defaultW: 3, defaultH: 3 },
+  { type: 'tracking', label: 'Suivis des élèves', description: 'Récents, à corriger, non remis', defaultW: 3, defaultH: 3 },
+  { type: 'notes', label: 'Notes', description: 'Évaluations, moyennes, notes manquantes', defaultW: 3, defaultH: 3 },
+  { type: 'plans', label: 'Plans de classe', description: 'Ouvrir rapidement un plan', defaultW: 3, defaultH: 2 },
+  { type: 'group-generator', label: 'Générateur de groupes', description: 'Groupes aléatoires par classe', defaultW: 3, defaultH: 3 },
+  { type: 'clock', label: 'Horloge', description: 'Heure, date, jour en temps réel', defaultW: 2, defaultH: 2 },
+  { type: 'birthdays', label: 'Anniversaires', description: 'Du jour et de la semaine', defaultW: 3, defaultH: 2 },
+  { type: 'absences', label: 'Absences du jour', description: 'Absences, classe, élève, motif', defaultW: 3, defaultH: 3 },
+  { type: 'homework', label: 'Devoirs en attente', description: 'Devoirs non rendus', defaultW: 3, defaultH: 3 },
+  { type: 'schedule-exceptions', label: 'Exceptions d\'horaires', description: 'Piscine, sorties, camps à venir', defaultW: 3, defaultH: 3 },
+  { type: 'stats', label: 'Statistiques rapides', description: 'Classes, élèves, obs, absences...', defaultW: 3, defaultH: 2 },
+  { type: 'reminders', label: 'Rappels', description: 'Rappels avec alertes sonores, partagés ou privés', defaultW: 3, defaultH: 3 },
+];
+
+export const dashboardPreferencesApi = {
+  get: () =>
+    request<DashboardPreferenceItem | { widgets: []; background: string }>('/dashboard-preferences'),
+
+  save: (body: { widgets?: WidgetConfig[]; background?: string }) =>
+    request<DashboardPreferenceItem>('/dashboard-preferences', { method: 'PUT', body: JSON.stringify(body) }),
+};
+
+// ============================================================
+// PER OBJECTIVES
+// ============================================================
+
+export const PER_CYCLES = ['Cycle 1', 'Cycle 2', 'Cycle 3'] as const;
+export const PER_DISCIPLINES = [
+  'Langues',
+  'Mathématiques et Sciences de la nature',
+  'Sciences humaines et sociales',
+  'Arts',
+  'Corps et mouvement',
+  'Éducation numérique',
+  'Formation générale',
+] as const;
+
+export interface PerObjectiveItem {
+  id: number;
+  user_id: number;
+  code: string;
+  title: string;
+  cycle: string;
+  discipline: string;
+  domain: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface PerObjectiveBody {
+  code?: string;
+  title?: string;
+  cycle?: string;
+  discipline?: string;
+  domain?: string;
+}
+
+export const perObjectivesApi = {
+  list: (params?: { cycle?: string; discipline?: string; domain?: string; search?: string }) => {
+    const qs = new URLSearchParams();
+    if (params?.cycle) qs.set('cycle', params.cycle);
+    if (params?.discipline) qs.set('discipline', params.discipline);
+    if (params?.domain) qs.set('domain', params.domain);
+    if (params?.search) qs.set('search', params.search);
+    const query = qs.toString();
+    return request<PerObjectiveItem[]>(`/per-objectives${query ? `?${query}` : ''}`);
+  },
+
+  create: (body: PerObjectiveBody) =>
+    request<PerObjectiveItem>('/per-objectives', { method: 'POST', body: JSON.stringify(body) }),
+
+  update: (id: number, body: Partial<PerObjectiveBody>) =>
+    request<PerObjectiveItem>(`/per-objectives/${id}`, { method: 'PUT', body: JSON.stringify(body) }),
+
+  delete: (id: number) =>
+    request<ApiResponse>(`/per-objectives/${id}`, { method: 'DELETE' }),
+};
+
+export interface ShareModuleEntry {
+  module: string;
+  permission: 'read' | 'write';
+}
+
+export interface ShareClassNameEntry {
+  id: number;
+  name: string;
+  level: string;
+}
+
+export interface ShareItem {
+  id: number;
+  owner_user_id: number;
+  recipient_user_id: number;
+  school_year_id: number | null;
+  target_school_year_id: number | null;
+  permission: 'read' | 'write';
+  accepted: boolean;
+  created_at: string;
+  updated_at: string;
+  recipient_name?: string;
+  recipient_email?: string;
+  owner_name?: string;
+  owner_email?: string;
+  class_ids: number[];
+  class_names: ShareClassNameEntry[];
+  direction: 'sent' | 'received';
+}
+
+export interface ShareBody {
+  recipient_email: string;
+  class_ids: number[];
+  permission: 'read' | 'write';
+}
+
+export interface ShareUserResult {
+  id: number;
+  firstname: string;
+  lastname: string;
+  email: string;
+}
+
+export const SHARE_MODULE_LABELS: Record<string, string> = {
+  classes: 'Classes',
+  students: 'Élèves',
+  plans: 'Plans de classe',
+  schedules: 'Horaires',
+  schedule_exceptions: "Exceptions d'horaires",
+  journal: 'Journal',
+  observations: 'Observations',
+  absences: 'Absences',
+  homework: 'Devoirs',
+  tracking: 'Suivi',
+  evaluations: 'Notes',
+  per_objectives: 'Objectifs PER associés',
+  student_dossier: 'Dossiers élèves',
+};
+
+export const sharesApi = {
+  searchUsers: (q: string) =>
+    request<ShareUserResult[]>(`/shares/users/search?q=${encodeURIComponent(q)}`),
+
+  list: (type: 'sent' | 'received') =>
+    request<ShareItem[]>(`/shares?type=${type}`),
+
+  get: (id: number) =>
+    request<ShareItem>(`/shares/${id}`),
+
+  create: (body: ShareBody) =>
+    request<ShareItem>('/shares', { method: 'POST', body: JSON.stringify(body) }),
+
+  update: (id: number, body: Partial<ShareBody>) =>
+    request<ShareItem>(`/shares/${id}`, { method: 'PUT', body: JSON.stringify(body) }),
+
+  accept: (id: number, targetSchoolYearId: number) =>
+    request<ShareItem>(`/shares/${id}/accept`, { method: 'POST', body: JSON.stringify({ target_school_year_id: targetSchoolYearId }) }),
+
+  decline: (id: number) =>
+    request<ShareItem>(`/shares/${id}/decline`, { method: 'POST' }),
+
+  delete: (id: number) =>
+    request<ApiResponse>(`/shares/${id}`, { method: 'DELETE' }),
+};
+
+// ============================================================
+// PASSATION — Student file transfer (export/import/archives)
+// ============================================================
+
+export interface PassationFile {
+  format_version: number;
+  exported_at: string;
+  source_school_year: { name: string; start_date: string; end_date: string };
+  student: {
+    lastname: string;
+    firstname: string;
+    birthdate: string;
+    gender: string;
+    notes: string;
+    avs_number: string;
+    native_language: string;
+    spoken_language: string;
+    religion: string;
+    nationality: string;
+    residence_country: string;
+    commune: string;
+    npa: string;
+    street: string;
+    street_number: string;
+    address_complement: string;
+    email: string;
+    photo_url: string;
+  };
+  contacts: StudentContactItem[];
+  supports: StudentSupportItem[];
+  compensations: any[];
+  observations: any[];
+  trackings: any[];
+  evaluations: any[];
+  absences: any[];
+  documents: PassationDocument[];
+  notes?: ArchivedSemesterAverage[];
+  summary: {
+    observations: number;
+    trackings: number;
+    absences: number;
+    evaluations: number;
+    documents: number;
+    attention_points: string[];
+  };
+}
+
+export interface PassationDocument {
+  id: number;
+  name: string;
+  file_type: string;
+  mime_type: string;
+  size_bytes: number;
+  content_base64?: string;
+  created_at: string;
+}
+
+export interface ArchivedSemesterAverage {
+  semester: number;
+  disciplines: Record<string, { official: number; real: number }>;
+  overall: { official: number; real: number } | null;
+}
+
+export interface StudentArchiveSummary {
+  id: number;
+  student_id: number;
+  school_year_name: string;
+  imported_at: string;
+  summary: PassationFile['summary'];
+}
+
+export interface StudentArchiveDetail {
+  id: number;
+  student_id: number;
+  school_year_name: string;
+  source_year_start_date: string;
+  source_year_end_date: string;
+  imported_at: string;
+  data: {
+    observations: any[];
+    trackings: any[];
+    evaluations: any[];
+    absences: any[];
+    compensations: any[];
+    supports: any[];
+    notes?: ArchivedSemesterAverage[];
+  };
+  summary: PassationFile['summary'];
+  documents: PassationDocument[];
+}
+
+export interface PassationImportResult {
+  message: string;
+  student: StudentItem;
+  archive_id: number;
+  archive_year: string;
+}
+
+export const passationApi = {
+  exportUrl: (studentId: number) =>
+    `${API_URL}/passation/${studentId}/export`,
+
+  export: async (studentId: number): Promise<PassationFile> => {
+    const token = localStorage.getItem('yxoria_token');
+    const res = await fetch(`${API_URL}/passation/${studentId}/export`, {
+      headers: { ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+    });
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({}));
+      throw new Error(data.error || 'Erreur lors de l\'export');
+    }
+    return res.json();
+  },
+
+  import: (classId: number, passation: PassationFile) =>
+    request<PassationImportResult>('/passation/import', {
+      method: 'POST',
+      body: JSON.stringify({ class_id: classId, passation }),
+    }),
+
+  listArchives: (studentId: number) =>
+    request<StudentArchiveSummary[]>(`/passation/${studentId}/archives`),
+
+  getArchive: (studentId: number, archiveId: number) =>
+    request<StudentArchiveDetail>(`/passation/${studentId}/archives/${archiveId}`),
+
+  listDocuments: (studentId: number) =>
+    request<PassationDocument[]>(`/passation/${studentId}/documents`),
+
+  uploadDocument: (studentId: number, body: { name: string; file_type: string; mime_type: string; content_base64: string }) =>
+    request<PassationDocument>(`/passation/${studentId}/documents`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+
+  deleteDocument: (studentId: number, docId: number) =>
+    request<ApiResponse>(`/passation/${studentId}/documents/${docId}`, { method: 'DELETE' }),
+
+  downloadDocumentUrl: (studentId: number, docId: number) =>
+    `${API_URL}/passation/${studentId}/documents/${docId}/download`,
+};
+
+// ============================================================
+// REMINDERS
+// ============================================================
+
+export interface ReminderItem {
+  id: number;
+  user_id: number;
+  title: string;
+  description: string;
+  reminder_date: string;
+  reminder_time: string;
+  class_id: number | null;
+  schedule_id: number | null;
+  slot_id: string | null;
+  source: string;
+  triggered: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ReminderCreateBody {
+  title: string;
+  description?: string;
+  reminder_date: string;
+  reminder_time?: string;
+  class_id?: number | null;
+  schedule_id?: number | null;
+  slot_id?: string | null;
+  source?: string;
+}
+
+export type ReminderUpdateBody = Partial<ReminderCreateBody> & { triggered?: boolean };
+
+export const remindersApi = {
+  list: (params?: { class_id?: number; reminder_date?: string }) => {
+    const qs = new URLSearchParams();
+    if (params?.class_id) qs.set('class_id', String(params.class_id));
+    if (params?.reminder_date) qs.set('reminder_date', params.reminder_date);
+    const query = qs.toString();
+    return request<ReminderItem[]>(`/reminders${query ? `?${query}` : ''}`);
+  },
+
+  create: (body: ReminderCreateBody) =>
+    request<ReminderItem>('/reminders', { method: 'POST', body: JSON.stringify(body) }),
+
+  update: (id: number, body: ReminderUpdateBody) =>
+    request<ReminderItem>(`/reminders/${id}`, { method: 'PUT', body: JSON.stringify(body) }),
+
+  delete: (id: number) =>
+    request<ApiResponse>(`/reminders/${id}`, { method: 'DELETE' }),
+};
+
+// ─── User Preferences (server-synced) ────────────────────────────────
+export interface UserPreferenceData {
+  theme: string;
+  menu_order: string[];
+  menu_hidden: string[];
+  notes_pref: { showDetailedAverages: boolean; showOverallAverage: boolean };
+  reminders_pref: { soundEnabled: boolean; repeatCount: number };
+}
+
+export const userPreferencesApi = {
+  get: () => request<UserPreferenceData>('/user-preferences'),
+  update: (body: Partial<UserPreferenceData>) =>
+    request<UserPreferenceData>('/user-preferences', { method: 'PUT', body: JSON.stringify(body) }),
+};
+
+// ─── Backup (admin) ───────────────────────────────────────────────────
+export interface BackupFileItem {
+  filename: string;
+  size: number;
+  createdDate: string;
+  auto: boolean;
+}
+
+export interface BackupCreateResult {
+  filename: string;
+  path: string;
+  meta: {
+    date: string;
+    version: string;
+    counts: Record<string, number>;
+  };
+}
+
+export interface AutoBackupConfig {
+  enabled: boolean;
+  frequency: 'daily' | 'weekly' | 'disabled';
+  time: string;
+  maxKeep: number;
+}
+
+export const backupApi = {
+  create: () => request<BackupCreateResult>('/backup/create', { method: 'POST' }),
+  list: () => request<BackupFileItem[]>('/backup/list'),
+  download: async (filename: string) => {
+    const token = tokenStorage.get();
+    const res = await fetch(`${API_URL}/backup/download/${encodeURIComponent(filename)}`, {
+      headers: { ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+    });
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({}));
+      throw new Error(data.error || 'Erreur lors du téléchargement');
+    }
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  },
+  delete: (filename: string) =>
+    request<ApiResponse>(`/backup/${encodeURIComponent(filename)}`, { method: 'DELETE' }),
+  restore: (base64: string) =>
+    request<{ message: string; meta: unknown }>('/backup/restore', {
+      method: 'POST',
+      body: JSON.stringify({ base64 }),
+    }),
+  autoRun: () => request<BackupCreateResult>('/backup/auto/run', { method: 'POST' }),
+  getAutoConfig: () => request<AutoBackupConfig>('/backup/auto/config'),
+  setAutoConfig: (body: Partial<AutoBackupConfig>) =>
+    request<AutoBackupConfig>('/backup/auto/config', { method: 'PUT', body: JSON.stringify(body) }),
+};

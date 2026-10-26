@@ -1,0 +1,643 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id            Int      @id @default(autoincrement())
+  firstname     String   @db.VarChar(100)
+  lastname      String   @db.VarChar(100)
+  email         String   @unique @db.VarChar(255)
+  password_hash String   @db.VarChar(255)
+  role          String   @default("user") @db.VarChar(50)
+  is_active     Boolean  @default(true)
+  created_at    DateTime @default(now())
+  updated_at    DateTime @updatedAt
+
+  classes       Class[]
+  journals      Journal[]
+  schoolYears   SchoolYear[]
+  observations  Observation[]
+  absences      Absence[]
+  homeworks     Homework[]
+  homeworkOverrides HomeworkOverride[]
+  homeworkFicheOptions HomeworkFicheOptions[]
+  homeworkStudentWeeks HomeworkStudentWeek[]
+  trackings          Tracking[]
+  schedules          Schedule[]
+  scheduleExceptions ScheduleException[]
+  evaluations        Evaluation[]
+  compensations      Compensation[]
+  studentContacts    StudentContact[]
+  studentSupports    StudentSupport[]
+  dashboardPreferences DashboardPreference[]
+  perObjectives        PerObjective[]
+  sharesOwned          Share[]    @relation("ShareOwner")
+  sharesReceived       Share[]    @relation("ShareRecipient")
+  reminders            Reminder[]
+  userPreference       UserPreference?
+
+  @@map("users")
+}
+
+model DashboardPreference {
+  id            Int      @id @default(autoincrement())
+  user_id       Int
+  widgets       Json
+  background    String   @default("") @db.Text
+  created_at    DateTime @default(now())
+  updated_at    DateTime @updatedAt
+
+  user          User     @relation(fields: [user_id], references: [id], onDelete: Cascade)
+
+  @@unique([user_id])
+  @@map("dashboard_preferences")
+}
+
+model SchoolYear {
+  id          Int      @id @default(autoincrement())
+  user_id     Int
+  name        String   @db.VarChar(20)
+  start_date  String   @db.VarChar(20)
+  end_date    String   @db.VarChar(20)
+  is_active   Boolean  @default(false)
+  is_primary  Boolean  @default(false)
+  created_at  DateTime @default(now())
+  updated_at  DateTime @updatedAt
+
+  user        User      @relation(fields: [user_id], references: [id], onDelete: Cascade)
+  classes     Class[]
+  scheduleExceptions ScheduleException[]
+  studentContacts    StudentContact[]
+  studentSupports    StudentSupport[]
+  shares      Share[]
+
+  @@map("school_years")
+}
+
+model Class {
+  id              Int      @id @default(autoincrement())
+  user_id         Int
+  school_year_id  Int?
+  name            String   @db.VarChar(100)
+  level           String   @db.VarChar(50)
+  school_year     String   @db.VarChar(20)
+  description     String   @db.Text
+  archived        Boolean  @default(false)
+  created_at      DateTime @default(now())
+  updated_at      DateTime @updatedAt
+
+  user            User        @relation(fields: [user_id], references: [id], onDelete: Cascade)
+  schoolYear      SchoolYear? @relation(fields: [school_year_id], references: [id], onDelete: SetNull)
+  students        Student[]
+  plans           ClassPlan[]
+  schedules       Schedule[]
+  scheduleExceptions ScheduleException[]
+  evaluations     Evaluation[]
+  shareClasses    ShareClass[]
+
+  @@map("classes")
+}
+
+model Student {
+  id            Int      @id @default(autoincrement())
+  class_id      Int
+  lastname      String   @db.VarChar(100)
+  firstname     String   @db.VarChar(100)
+  birthdate     String   @db.VarChar(20)
+  notes         String   @db.Text
+  // Personal information
+  gender        String   @default("") @db.VarChar(20)
+  avs_number    String   @default("") @db.VarChar(50)
+  native_language String @default("") @db.VarChar(50)
+  spoken_language String @default("") @db.VarChar(50)
+  religion      String   @default("") @db.VarChar(50)
+  nationality   String   @default("") @db.VarChar(50)
+  residence_country String @default("") @db.VarChar(50)
+  commune       String   @default("") @db.VarChar(100)
+  npa           String   @default("") @db.VarChar(20)
+  street        String   @default("") @db.VarChar(200)
+  street_number String   @default("") @db.VarChar(20)
+  address_complement String @default("") @db.VarChar(200)
+  email         String   @default("") @db.VarChar(255)
+  photo_url     String   @default("") @db.Text
+  created_at    DateTime @default(now())
+  updated_at    DateTime @updatedAt
+
+  class       Class    @relation(fields: [class_id], references: [id], onDelete: Cascade)
+  grades      Grade[]
+  compensations Compensation[]
+  contacts    StudentContact[]
+  supports    StudentSupport[]
+  archives    StudentArchive[]
+  documents   StudentDocument[]
+
+  @@map("students")
+}
+
+model StudentContact {
+  id             Int      @id @default(autoincrement())
+  user_id        Int
+  school_year_id Int?
+  student_id     Int
+  gender         String   @default("") @db.VarChar(20)
+  lastname       String   @db.VarChar(100)
+  firstname      String   @db.VarChar(100)
+  relationship   String   @default("") @db.VarChar(50)
+  birthdate      String   @default("") @db.VarChar(20)
+  parental_authority Boolean @default(false)
+  avs_number     String   @default("") @db.VarChar(50)
+  nationality    String   @default("") @db.VarChar(50)
+  residence_country String @default("") @db.VarChar(50)
+  commune        String   @default("") @db.VarChar(100)
+  npa            String   @default("") @db.VarChar(20)
+  street         String   @default("") @db.VarChar(200)
+  street_number  String   @default("") @db.VarChar(20)
+  address_complement String @default("") @db.VarChar(200)
+  phone_private  String   @default("") @db.VarChar(30)
+  phone_work     String   @default("") @db.VarChar(30)
+  email_private  String   @default("") @db.VarChar(255)
+  email_work     String   @default("") @db.VarChar(255)
+  created_at     DateTime @default(now())
+  updated_at     DateTime @updatedAt
+
+  user       User      @relation(fields: [user_id], references: [id], onDelete: Cascade)
+  schoolYear SchoolYear? @relation(fields: [school_year_id], references: [id], onDelete: SetNull)
+  student    Student   @relation(fields: [student_id], references: [id], onDelete: Cascade)
+
+  @@map("student_contacts")
+}
+
+model StudentSupport {
+  id             Int      @id @default(autoincrement())
+  user_id        Int
+  school_year_id Int?
+  student_id     Int
+  support_type   String   @db.VarChar(30)
+  enabled        Boolean  @default(false)
+  start_date     String   @default("") @db.VarChar(20)
+  status         String   @default("") @db.VarChar(20)
+  reference_person String @default("") @db.VarChar(200)
+  remarks        String   @default("") @db.Text
+  // Compensation des désavantages
+  extra_time           Boolean  @default(false)
+  extra_time_minutes   Int      @default(0)
+  computer             Boolean  @default(false)
+  instructions_reread  Boolean  @default(false)
+  instructions_reformulated Boolean @default(false)
+  extra_material       Boolean  @default(false)
+  extra_material_desc  String   @default("") @db.Text
+  differentiated_format Boolean @default(false)
+  differentiated_format_desc String @default("") @db.Text
+  adult_dictation      Boolean  @default(false)
+  other                Boolean  @default(false)
+  other_desc           String   @default("") @db.Text
+  created_at     DateTime @default(now())
+  updated_at     DateTime @updatedAt
+
+  user       User      @relation(fields: [user_id], references: [id], onDelete: Cascade)
+  schoolYear SchoolYear? @relation(fields: [school_year_id], references: [id], onDelete: SetNull)
+  student    Student   @relation(fields: [student_id], references: [id], onDelete: Cascade)
+
+  @@unique([student_id, school_year_id, support_type])
+  @@map("student_supports")
+}
+
+model ClassPlan {
+  id          Int      @id @default(autoincrement())
+  class_id    Int
+  name        String   @db.VarChar(100)
+  plan_type   String   @default("classroom") @db.VarChar(20)
+  items       Json
+  created_at  DateTime @default(now())
+  updated_at  DateTime @updatedAt
+
+  class       Class    @relation(fields: [class_id], references: [id], onDelete: Cascade)
+
+  @@map("class_plans")
+}
+
+model Schedule {
+  id          Int      @id @default(autoincrement())
+  user_id     Int
+  class_id    Int?
+  name        String   @db.VarChar(100)
+  slots       Json
+  created_at  DateTime @default(now())
+  updated_at  DateTime @updatedAt
+
+  user        User       @relation(fields: [user_id], references: [id], onDelete: Cascade)
+  class       Class?     @relation(fields: [class_id], references: [id], onDelete: SetNull)
+  journals    Journal[]
+
+  @@map("schedules")
+}
+
+model ScheduleException {
+  id             Int      @id @default(autoincrement())
+  user_id        Int
+  school_year_id Int?
+  title          String   @db.VarChar(200)
+  type           String   @db.VarChar(50)
+  custom_type    String   @default("") @db.VarChar(100)
+  start_date     String   @db.VarChar(20)
+  end_date       String   @db.VarChar(20)
+  all_day        Boolean  @default(true)
+  start_time     String   @default("") @db.VarChar(10)
+  end_time       String   @default("") @db.VarChar(10)
+  class_id       Int?
+  location       String   @default("") @db.VarChar(200)
+  description    String   @default("") @db.Text
+  affects_slots  Boolean  @default(true)
+  color          String   @default("#f59e0b") @db.VarChar(20)
+  created_at     DateTime @default(now())
+  updated_at     DateTime @updatedAt
+
+  user        User       @relation(fields: [user_id], references: [id], onDelete: Cascade)
+  schoolYear  SchoolYear? @relation(fields: [school_year_id], references: [id], onDelete: SetNull)
+  class       Class?     @relation(fields: [class_id], references: [id], onDelete: SetNull)
+
+  @@map("schedule_exceptions")
+}
+
+model Journal {
+  id           Int      @id @default(autoincrement())
+  user_id      Int
+  schedule_id  Int
+  slot_id      String   @db.VarChar(100)
+  lesson_date  String   @db.VarChar(20)
+  status       String   @default("draft") @db.VarChar(20)
+  content      Json
+  created_at   DateTime @default(now())
+  updated_at   DateTime @updatedAt
+
+  user         User      @relation(fields: [user_id], references: [id], onDelete: Cascade)
+  schedule     Schedule  @relation(fields: [schedule_id], references: [id], onDelete: Cascade)
+
+  @@unique([schedule_id, slot_id, lesson_date])
+  @@map("journals")
+}
+
+model Observation {
+  id                Int      @id @default(autoincrement())
+  user_id           Int
+  school_year_id    Int?
+  class_id          Int?
+  student_id        Int
+  discipline        String   @db.VarChar(100)
+  custom_discipline String   @default("") @db.VarChar(100)
+  observation_date  String   @db.VarChar(20)
+  start_time        String   @default("") @db.VarChar(10)
+  end_time          String   @default("") @db.VarChar(10)
+  per_objectives    Json
+  operational_objectives String @default("") @db.Text
+  transversal_capability String @default("") @db.VarChar(50)
+  custom_capability String   @default("") @db.VarChar(100)
+  validation        String   @default("") @db.VarChar(30)
+  observation_text  String   @db.Text
+  created_at        DateTime @default(now())
+  updated_at        DateTime @updatedAt
+
+  user     User       @relation(fields: [user_id], references: [id], onDelete: Cascade)
+
+  @@map("observations")
+}
+
+model Absence {
+  id             Int      @id @default(autoincrement())
+  user_id        Int
+  school_year_id Int?
+  class_id       Int?
+  student_id     Int
+  absence_date   String   @db.VarChar(20)
+  start_time     String   @default("") @db.VarChar(10)
+  end_time       String   @default("") @db.VarChar(10)
+  reason         String   @db.VarChar(50)
+  custom_reason  String   @default("") @db.VarChar(100)
+  remarks        String   @db.Text
+  created_at     DateTime @default(now())
+  updated_at     DateTime @updatedAt
+
+  user     User       @relation(fields: [user_id], references: [id], onDelete: Cascade)
+
+  @@map("absences")
+}
+
+model Homework {
+  id             Int      @id @default(autoincrement())
+  user_id        Int
+  school_year_id Int?
+  class_id       Int?
+  week_start     String   @db.VarChar(20)
+  day_of_week    String   @db.VarChar(10)
+  discipline     String   @db.VarChar(100)
+  content        String   @db.Text
+  homework_type  String   @default("written") @db.VarChar(20)
+  custom_discipline String @default("") @db.VarChar(100)
+  bg_color       String   @default("#dbeafe") @db.VarChar(20)
+  border_color   String   @default("#3b82f6") @db.VarChar(20)
+  teacher_notes  String   @db.Text
+  differentiations Json
+  tracking       Json
+  carried_over   Boolean  @default(false)
+  created_at     DateTime @default(now())
+  updated_at     DateTime @updatedAt
+
+  user     User       @relation(fields: [user_id], references: [id], onDelete: Cascade)
+
+  @@map("homeworks")
+}
+
+model HomeworkOverride {
+  id            Int      @id @default(autoincrement())
+  user_id       Int
+  homework_id   Int
+  student_id    Int
+  content       String   @db.Text
+  remarks       String   @db.Text
+  is_hidden     Boolean  @default(false)
+  created_at    DateTime @default(now())
+  updated_at    DateTime @updatedAt
+
+  user     User       @relation(fields: [user_id], references: [id], onDelete: Cascade)
+
+  @@unique([homework_id, student_id])
+  @@map("homework_overrides")
+}
+
+model HomeworkFicheOptions {
+  id                Int      @id @default(autoincrement())
+  user_id           Int
+  class_id          Int
+  week_start        String   @db.VarChar(20)
+  parent_remarks    Boolean  @default(false)
+  student_remarks   Boolean  @default(false)
+  teacher_signature Boolean  @default(false)
+  student_signature Boolean  @default(false)
+  parent_signature  Boolean  @default(false)
+  created_at        DateTime @default(now())
+  updated_at        DateTime @updatedAt
+
+  user     User       @relation(fields: [user_id], references: [id], onDelete: Cascade)
+
+  @@unique([class_id, week_start])
+  @@map("homework_fiche_options")
+}
+
+model HomeworkStudentWeek {
+  id                Int      @id @default(autoincrement())
+  user_id           Int
+  class_id          Int
+  student_id        Int
+  week_start        String   @db.VarChar(20)
+  remarks           String   @db.Text
+  parent_remarks    Boolean  @default(false)
+  student_remarks   Boolean  @default(false)
+  teacher_signature Boolean  @default(false)
+  student_signature Boolean  @default(false)
+  parent_signature  Boolean  @default(false)
+  created_at        DateTime @default(now())
+  updated_at        DateTime @updatedAt
+
+  user     User       @relation(fields: [user_id], references: [id], onDelete: Cascade)
+
+  @@unique([class_id, student_id, week_start])
+  @@map("homework_student_weeks")
+}
+
+model Tracking {
+  id                  Int      @id @default(autoincrement())
+  user_id             Int
+  school_year_id      Int?
+  class_id            Int?
+  student_id          Int
+  title               String   @db.VarChar(200)
+  description         String   @db.Text
+  tracking_date       String   @db.VarChar(20)
+  status              String   @default("not_started") @db.VarChar(30)
+  custom_status_label String   @default("") @db.VarChar(50)
+  source              String   @default("manual") @db.VarChar(20)
+  source_homework_id  Int?
+  discipline          String   @default("") @db.VarChar(100)
+  custom_discipline   String   @default("") @db.VarChar(100)
+  per_objectives      Json
+  operational_objectives String @default("") @db.Text
+  created_at          DateTime @default(now())
+  updated_at          DateTime @updatedAt
+
+  user     User       @relation(fields: [user_id], references: [id], onDelete: Cascade)
+
+  @@map("trackings")
+}
+
+model Evaluation {
+  id             Int      @id @default(autoincrement())
+  user_id        Int
+  school_year_id Int?
+  class_id       Int
+  title          String   @db.VarChar(200)
+  discipline     String   @db.VarChar(100)
+  custom_discipline String @default("") @db.VarChar(100)
+  evaluation_type String  @default("summative") @db.VarChar(30)
+  evaluation_date String  @db.VarChar(20)
+  coefficient    Float    @default(1)
+  semester       Int      @default(1)
+  remarks        String   @default("") @db.Text
+  created_at     DateTime @default(now())
+  updated_at     DateTime @updatedAt
+
+  user       User      @relation(fields: [user_id], references: [id], onDelete: Cascade)
+  class      Class     @relation(fields: [class_id], references: [id], onDelete: Cascade)
+  grades     Grade[]
+  compensations Compensation[]
+
+  @@map("evaluations")
+}
+
+model Grade {
+  id            Int      @id @default(autoincrement())
+  evaluation_id Int
+  student_id    Int
+  score         Float
+  remark        String   @default("") @db.VarChar(500)
+  created_at    DateTime @default(now())
+  updated_at    DateTime @updatedAt
+
+  evaluation Evaluation @relation(fields: [evaluation_id], references: [id], onDelete: Cascade)
+  student    Student    @relation(fields: [student_id], references: [id], onDelete: Cascade)
+
+  @@unique([evaluation_id, student_id])
+  @@map("grades")
+}
+
+model PerObjective {
+  id          Int      @id @default(autoincrement())
+  user_id     Int
+  code        String   @db.VarChar(50)
+  title       String   @db.Text
+  cycle       String   @db.VarChar(50)
+  discipline  String   @db.VarChar(200)
+  domain      String   @default("") @db.VarChar(200)
+  created_at  DateTime @default(now())
+  updated_at  DateTime @updatedAt
+
+  user        User     @relation(fields: [user_id], references: [id], onDelete: Cascade)
+
+  @@unique([user_id, code])
+  @@index([cycle])
+  @@index([discipline])
+  @@map("per_objectives")
+}
+
+model Compensation {
+  id                   Int      @id @default(autoincrement())
+  user_id              Int
+  school_year_id       Int?
+  evaluation_id        Int
+  student_id           Int
+  extra_time           Boolean  @default(false)
+  extra_time_minutes   Int      @default(0)
+  computer             Boolean  @default(false)
+  instructions_reread  Boolean  @default(false)
+  instructions_reformulated Boolean @default(false)
+  extra_material       Boolean  @default(false)
+  extra_material_desc  String   @default("") @db.Text
+  differentiated_format Boolean @default(false)
+  differentiated_format_desc String @default("") @db.Text
+  adult_dictation      Boolean  @default(false)
+  other                Boolean  @default(false)
+  other_desc           String   @default("") @db.Text
+  general_remarks      String   @default("") @db.Text
+  created_at           DateTime @default(now())
+  updated_at           DateTime @updatedAt
+
+  user       User       @relation(fields: [user_id], references: [id], onDelete: Cascade)
+  evaluation Evaluation @relation(fields: [evaluation_id], references: [id], onDelete: Cascade)
+  student    Student    @relation(fields: [student_id], references: [id], onDelete: Cascade)
+
+  @@unique([evaluation_id, student_id])
+  @@map("compensations")
+}
+
+model Share {
+  id              Int      @id @default(autoincrement())
+  owner_user_id   Int
+  recipient_user_id Int
+  school_year_id  Int?
+  target_school_year_id Int?
+  permission      String   @default("read") @db.VarChar(20)
+  created_at      DateTime @default(now())
+  updated_at      DateTime @updatedAt
+
+  owner      User      @relation("ShareOwner", fields: [owner_user_id], references: [id], onDelete: Cascade)
+  recipient  User      @relation("ShareRecipient", fields: [recipient_user_id], references: [id], onDelete: Cascade)
+  schoolYear SchoolYear? @relation(fields: [school_year_id], references: [id], onDelete: SetNull)
+  classes    ShareClass[]
+  modules    ShareModule[]
+
+  @@unique([owner_user_id, recipient_user_id, school_year_id])
+  @@map("shares")
+}
+
+model ShareClass {
+  id        Int @id @default(autoincrement())
+  share_id  Int
+  class_id  Int
+
+  share Share @relation(fields: [share_id], references: [id], onDelete: Cascade)
+  class Class @relation(fields: [class_id], references: [id], onDelete: Cascade)
+
+  @@unique([share_id, class_id])
+  @@map("share_classes")
+}
+
+model ShareModule {
+  id         Int      @id @default(autoincrement())
+  share_id   Int
+  module     String   @db.VarChar(50)
+  permission String   @db.VarChar(20) // "read" | "write"
+
+  share Share @relation(fields: [share_id], references: [id], onDelete: Cascade)
+
+  @@unique([share_id, module])
+  @@map("share_modules")
+}
+
+model StudentArchive {
+  id              Int      @id @default(autoincrement())
+  student_id      Int
+  user_id         Int
+  school_year_name String  @db.VarChar(20)
+  source_year_start_date String @default("") @db.VarChar(20)
+  source_year_end_date   String @default("") @db.VarChar(20)
+  data            Json
+  summary         Json
+  imported_at     DateTime @default(now())
+
+  student Student @relation(fields: [student_id], references: [id], onDelete: Cascade)
+
+  @@unique([student_id, school_year_name])
+  @@map("student_archives")
+}
+
+model StudentDocument {
+  id          Int      @id @default(autoincrement())
+  student_id  Int
+  user_id     Int
+  name        String   @db.VarChar(255)
+  file_type   String   @db.VarChar(100)
+  mime_type   String   @db.VarChar(100)
+  size_bytes  Int      @default(0)
+  content_base64 String @default("") @db.LongText
+  archive_id  Int?
+  created_at  DateTime @default(now())
+  updated_at  DateTime @updatedAt
+
+  student Student @relation(fields: [student_id], references: [id], onDelete: Cascade)
+
+  @@map("student_documents")
+}
+
+model Reminder {
+  id            Int      @id @default(autoincrement())
+  user_id       Int
+  title         String   @db.VarChar(200)
+  description   String   @default("") @db.Text
+  reminder_date String   @db.VarChar(20)
+  reminder_time String   @default("") @db.VarChar(10)
+  class_id      Int?
+  schedule_id   Int?
+  slot_id       String?  @db.VarChar(100)
+  source        String   @default("manual") @db.VarChar(20)
+  triggered     Boolean  @default(false)
+  created_at    DateTime @default(now())
+  updated_at    DateTime @updatedAt
+
+  user User @relation(fields: [user_id], references: [id], onDelete: Cascade)
+
+  @@index([user_id])
+  @@index([class_id])
+  @@index([reminder_date])
+  @@map("reminders")
+}
+
+model UserPreference {
+  id            Int      @id @default(autoincrement())
+  user_id       Int
+  theme         String   @default("") @db.VarChar(50)
+  menu_order    Json
+  menu_hidden   Json
+  notes_pref    Json
+  reminders_pref Json
+  created_at    DateTime @default(now())
+  updated_at    DateTime @updatedAt
+
+  user User @relation(fields: [user_id], references: [id], onDelete: Cascade)
+
+  @@unique([user_id])
+  @@map("user_preferences")
+}

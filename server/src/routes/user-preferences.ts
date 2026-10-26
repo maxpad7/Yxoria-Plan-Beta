@@ -1,0 +1,67 @@
+import { Router, Response } from 'express';
+import prisma from '../lib/prisma.js';
+import { authMiddleware, AuthedRequest } from '../middleware/auth.js';
+
+const router = Router();
+
+router.use(authMiddleware);
+
+router.get('/', async (req: AuthedRequest, res: Response) => {
+  try {
+    const pref = await (prisma as any).userPreference.findUnique({
+      where: { user_id: req.user!.userId },
+    });
+    if (!pref) {
+      return res.json({
+        theme: '',
+        menu_order: [],
+        menu_hidden: [],
+        notes_pref: { showDetailedAverages: false, showOverallAverage: false },
+        reminders_pref: { soundEnabled: true, repeatCount: 3 },
+      });
+    }
+    return res.json(pref);
+  } catch (err) {
+    console.error('Get user preferences error:', err);
+    return res.status(500).json({ error: 'Erreur serveur' });
+  }
+});
+
+router.put('/', async (req: AuthedRequest, res: Response) => {
+  try {
+    const { theme, menu_order, menu_hidden, notes_pref, reminders_pref } = req.body as {
+      theme?: string;
+      menu_order?: unknown;
+      menu_hidden?: unknown;
+      notes_pref?: unknown;
+      reminders_pref?: unknown;
+    };
+
+    const data: Record<string, unknown> = {};
+    if (theme !== undefined) data.theme = theme;
+    if (menu_order !== undefined) data.menu_order = menu_order as never;
+    if (menu_hidden !== undefined) data.menu_hidden = menu_hidden as never;
+    if (notes_pref !== undefined) data.notes_pref = notes_pref as never;
+    if (reminders_pref !== undefined) data.reminders_pref = reminders_pref as never;
+
+    const pref = await (prisma as any).userPreference.upsert({
+      where: { user_id: req.user!.userId },
+      create: {
+        user_id: req.user!.userId,
+        theme: (theme as string) ?? '',
+        menu_order: (menu_order as never) ?? [],
+        menu_hidden: (menu_hidden as never) ?? [],
+        notes_pref: (notes_pref as never) ?? {},
+        reminders_pref: (reminders_pref as never) ?? {},
+      },
+      update: data,
+    });
+
+    return res.json(pref);
+  } catch (err) {
+    console.error('Save user preferences error:', err);
+    return res.status(500).json({ error: 'Erreur serveur' });
+  }
+});
+
+export default router;

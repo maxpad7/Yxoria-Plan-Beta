@@ -1,0 +1,204 @@
+import { Router, Response } from 'express';
+import prisma from '../lib/prisma.js';
+import { authMiddleware, AuthedRequest } from '../middleware/auth.js';
+import { getAccessibleShares, hasSharedAccess } from '../lib/share-helpers.js';
+
+const router = Router();
+
+router.use(authMiddleware);
+
+interface TrackingBody {
+  school_year_id?: number | null;
+  class_id?: number | null;
+  student_id?: number;
+  student_ids?: number[];
+  title?: string;
+  description?: string;
+  tracking_date?: string;
+  status?: string;
+  custom_status_label?: string;
+  source?: string;
+  source_homework_id?: number | null;
+  discipline?: string;
+  custom_discipline?: string;
+  per_objectives?: string[];
+  operational_objectives?: string;
+}
+
+router.get('/', async (req: AuthedRequest, res: Response) => {
+  try {
+    const schoolYearId = req.query.school_year_id ? parseInt(req.query.school_year_id as string, 10) : undefined;
+    const classId = req.query.class_id ? parseInt(req.query.class_id as string, 10) : undefined;
+    const studentId = req.query.student_id ? parseInt(req.query.student_id as string, 10) : undefined;
+    const status = req.query.status as string | undefined;
+    const source = req.query.source as string | undefined;
+
+    const where: {
+      user_id: number;
+      school_year_id?: number;
+      class_id?: number;
+      student_id?: number;
+      status?: string;
+      source?: string;
+    } = { user_id: req.user!.userId };
+
+    if (schoolYearId !== undefined) where.school_year_id = schoolYearId;
+    if (classId !== undefined) where.class_id = classId;
+    if (studentId !== undefined) where.student_id = studentId;
+    if (status) where.status = status;
+    if (source) where.source = source;
+
+    const trackings = await prisma.tracking.findMany({
+      where,
+      orderBy: { tracking_date: 'desc' },
+    });
+
+    const shares = await getAccessibleShares(req.user!.userId, schoolYearId ?? undefined);
+    let sharedTrk: typeof trackings = [];
+    if (shares.length > 0) {
+      const ownerShare = new Map<number, number[]>();
+      for (const s of shares) { const arr = ownerShare.get(s.owner_user_id) ?? []; arr.push(...s.class_ids); ownerShare.set(s.owner_user_id, arr); }
+      for (const [ownerId, clsIds] of ownerShare) {
+        const trkWhere: Record<string, unknown> = { user_id: ownerId };
+        if (classId !== undefined) trkWhere.class_id = classId;
+        if (studentId !== undefined) trkWhere.student_id = studentId;
+        if (status) trkWhere.status = status;
+        if (source) trkWhere.source = source;
+        const items = await prisma.tracking.findMany({ where: trkWhere as any, orderBy: { tracking_date: 'desc' } });
+        sharedTrk.push(...(items as any[]).filter((t: any) => t.class_id !== null && clsIds.includes(t.class_id)));
+      }
+    }
+    const ownIds = new Set(trackings.map((t: any) => t.id));
+    const merged = [...trackings, ...sharedTrk.filter((t: any) => !ownIds.has(t.id))];
+
+    return res.json(merged);
+  } catch (err) {
+    console.error('Get trackings error:', err);
+    return res.status(500).json({ error: 'Erreur serveur' });
+  }
+});
+
+router.post('/', async (req: AuthedRequest, res: Response) => {
+  try {
+    const body = req.body as TrackingBody;
+
+    // Batch creation: student_ids array
+    if (body.student_ids && body.student_ids.length > 0) {
+      if (!body.tracking_date) {
+        return res.status(400).json({ error: 'La date est obligatoire' });
+      }
+      const created: unknown[] = [];
+      for (const sid of body.student_ids) {
+        const tracking = await prisma.tracking.create({
+          data: {
+            user_id: req.user!.userId,
+            school_year_id: body.school_year_id ?? null,
+            class_id: body.class_id ?? null,
+            student_id: sid,
+            title: body.title ?? '',
+            description: body.description ?? '',
+            tracking_date: body.tracking_date,
+            status: body.status ?? 'not_started',
+            custom_status_label: body.custom_status_label ?? '',
+            source: body.source ?? 'manual',
+            source_homework_id: body.source_homework_id ?? null,
+            discipline: body.discipline ?? '',
+            custom_discipline: body.custom_discipline ?? '',
+            per_objectives: (body.per_objectives ?? []) as never,
+            operational_objectives: body.operational_objectives ?? '',
+          },
+        });
+        created.push(tracking);
+      }
+      return res.status(201).json(created);
+    }
+
+    if (!body.student_id || !body.tracking_date) {
+      return res.status(400).json({ error: 'Élève et date sont obligatoires' });
+    }
+
+    const tracking = await prisma.tracking.create({
+      data: {
+        user_id: req.user!.userId,
+        school_year_id: body.school_year_id ?? null,
+        class_id: body.class_id ?? null,
+        student_id: body.student_id,
+        title: body.title ?? '',
+        description: body.description ?? '',
+        tracking_date: body.tracking_date,
+        status: body.status ?? 'not_started',
+        custom_status_label: body.custom_status_label ?? '',
+        source: body.source ?? 'manual',
+        source_homework_id: body.source_homework_id ?? null,
+        discipline: body.discipline ?? '',
+        custom_discipline: body.custom_discipline ?? '',
+        per_objectives: (body.per_objectives ?? []) as never,
+        operational_objectives: body.operational_objectives ?? '',
+      },
+    });
+
+    return res.status(201).json(tracking);
+  } catch (err) {
+    console.error('Create tracking error:', err);
+    return res.status(500).json({ error: 'Erreur serveur' });
+  }
+});
+
+router.put('/:id', async (req: AuthedRequest, res: Response) => {
+  try {
+    const id = parseInt(req.params.id, 10);
+    if (isNaN(id)) return res.status(400).json({ error: 'ID invalide' });
+
+    const existing = await prisma.tracking.findUnique({ where: { id } });
+    if (!existing) return res.status(404).json({ error: 'Suivi introuvable' });
+    const canEdit = existing.user_id === req.user!.userId || (existing.class_id !== null && await hasSharedAccess(req.user!.userId, existing.class_id, 'write'));
+    if (!canEdit) return res.status(403).json({ error: 'Accès non autorisé' });
+
+    const body = req.body as TrackingBody;
+
+    const updated = await prisma.tracking.update({
+      where: { id },
+      data: {
+        ...(body.school_year_id !== undefined && { school_year_id: body.school_year_id }),
+        ...(body.class_id !== undefined && { class_id: body.class_id }),
+        ...(body.student_id !== undefined && { student_id: body.student_id }),
+        ...(body.title !== undefined && { title: body.title }),
+        ...(body.description !== undefined && { description: body.description }),
+        ...(body.tracking_date !== undefined && { tracking_date: body.tracking_date }),
+        ...(body.status !== undefined && { status: body.status }),
+        ...(body.custom_status_label !== undefined && { custom_status_label: body.custom_status_label }),
+        ...(body.source !== undefined && { source: body.source }),
+        ...(body.source_homework_id !== undefined && { source_homework_id: body.source_homework_id }),
+        ...(body.discipline !== undefined && { discipline: body.discipline }),
+        ...(body.custom_discipline !== undefined && { custom_discipline: body.custom_discipline }),
+        ...(body.per_objectives !== undefined && { per_objectives: body.per_objectives as never }),
+        ...(body.operational_objectives !== undefined && { operational_objectives: body.operational_objectives }),
+      },
+    });
+
+    return res.json(updated);
+  } catch (err) {
+    console.error('Update tracking error:', err);
+    return res.status(500).json({ error: 'Erreur serveur' });
+  }
+});
+
+router.delete('/:id', async (req: AuthedRequest, res: Response) => {
+  try {
+    const id = parseInt(req.params.id, 10);
+    if (isNaN(id)) return res.status(400).json({ error: 'ID invalide' });
+
+    const existing = await prisma.tracking.findUnique({ where: { id } });
+    if (!existing) return res.status(404).json({ error: 'Suivi introuvable' });
+    const canEdit = existing.user_id === req.user!.userId || (existing.class_id !== null && await hasSharedAccess(req.user!.userId, existing.class_id, 'write'));
+    if (!canEdit) return res.status(403).json({ error: 'Accès non autorisé' });
+
+    await prisma.tracking.delete({ where: { id } });
+    return res.json({ message: 'Suivi supprimé avec succès' });
+  } catch (err) {
+    console.error('Delete tracking error:', err);
+    return res.status(500).json({ error: 'Erreur serveur' });
+  }
+});
+
+export default router;

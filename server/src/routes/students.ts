@@ -1,0 +1,225 @@
+import { Router, Response } from 'express';
+import prisma from '../lib/prisma.js';
+import { authMiddleware, AuthedRequest } from '../middleware/auth.js';
+import { getSharedClassIds, hasSharedAccess } from '../lib/share-helpers.js';
+
+const router = Router();
+
+router.use(authMiddleware);
+
+async function verifyClassOwnership(classId: number, userId: number) {
+  const cls = await prisma.class.findUnique({ where: { id: classId } });
+  if (!cls) return null;
+  if (cls.user_id !== userId) {
+    const hasAccess = await hasSharedAccess(userId, classId, 'read');
+    if (!hasAccess) return null;
+    return cls;
+  }
+  return cls;
+}
+
+async function verifyClassWrite(classId: number, userId: number) {
+  const cls = await prisma.class.findUnique({ where: { id: classId } });
+  if (!cls) return null;
+  if (cls.user_id !== userId) {
+    const hasAccess = await hasSharedAccess(userId, classId, 'write');
+    if (!hasAccess) return null;
+    return cls;
+  }
+  return cls;
+}
+
+interface StudentBody {
+  class_id?: number;
+  lastname?: string;
+  firstname?: string;
+  birthdate?: string;
+  notes?: string;
+  gender?: string;
+  avs_number?: string;
+  native_language?: string;
+  spoken_language?: string;
+  religion?: string;
+  nationality?: string;
+  residence_country?: string;
+  commune?: string;
+  npa?: string;
+  street?: string;
+  street_number?: string;
+  address_complement?: string;
+  email?: string;
+  photo_url?: string;
+}
+
+router.get('/', async (req: AuthedRequest, res: Response) => {
+  try {
+    const classId = req.query.class_id ? parseInt(req.query.class_id as string, 10) : undefined;
+
+    if (classId !== undefined) {
+      const cls = await verifyClassOwnership(classId, req.user!.userId);
+      if (!cls) {
+        return res.status(404).json({ error: 'Classe introuvable' });
+      }
+      const students = await prisma.student.findMany({
+        where: { class_id: classId },
+        orderBy: { lastname: 'asc' },
+      });
+      return res.json(students);
+    }
+
+    const ownClasses = await prisma.class.findMany({
+      where: { user_id: req.user!.userId },
+      select: { id: true },
+    });
+    const ownClassIds = ownClasses.map((c: { id: number }) => c.id);
+
+    const { classIds: sharedClassIds } = await getSharedClassIds(req.user!.userId);
+    const allClassIds = [...new Set([...ownClassIds, ...sharedClassIds])];
+
+    if (allClassIds.length === 0) {
+      return res.json([]);
+    }
+
+    const students = await prisma.student.findMany({
+      where: { class_id: { in: allClassIds } },
+      orderBy: { lastname: 'asc' },
+    });
+    return res.json(students);
+  } catch (err) {
+    console.error('Get students error:', err);
+    return res.status(500).json({ error: 'Erreur serveur' });
+  }
+});
+
+router.post('/', async (req: AuthedRequest, res: Response) => {
+  try {
+    const { class_id, lastname, firstname, birthdate, notes } = req.body as StudentBody;
+
+    if (!class_id || !lastname || !firstname) {
+      return res.status(400).json({ error: 'Classe, nom et prénom sont obligatoires' });
+    }
+
+    const cls = await verifyClassWrite(class_id, req.user!.userId);
+    if (!cls) {
+      return res.status(403).json({ error: 'Accès non autorisé ou classe introuvable' });
+    }
+
+    const student = await prisma.student.create({
+      data: {
+        class_id,
+        lastname,
+        firstname,
+        birthdate: birthdate || '',
+        notes: notes || '',
+        gender: (req.body as StudentBody).gender ?? '',
+        avs_number: (req.body as StudentBody).avs_number ?? '',
+        native_language: (req.body as StudentBody).native_language ?? '',
+        spoken_language: (req.body as StudentBody).spoken_language ?? '',
+        religion: (req.body as StudentBody).religion ?? '',
+        nationality: (req.body as StudentBody).nationality ?? '',
+        residence_country: (req.body as StudentBody).residence_country ?? '',
+        commune: (req.body as StudentBody).commune ?? '',
+        npa: (req.body as StudentBody).npa ?? '',
+        street: (req.body as StudentBody).street ?? '',
+        street_number: (req.body as StudentBody).street_number ?? '',
+        address_complement: (req.body as StudentBody).address_complement ?? '',
+        email: (req.body as StudentBody).email ?? '',
+        photo_url: (req.body as StudentBody).photo_url ?? '',
+      },
+    });
+
+    return res.status(201).json(student);
+  } catch (err) {
+    console.error('Create student error:', err);
+    return res.status(500).json({ error: 'Erreur serveur' });
+  }
+});
+
+router.put('/:id', async (req: AuthedRequest, res: Response) => {
+  try {
+    const id = parseInt(req.params.id, 10);
+    if (isNaN(id)) {
+      return res.status(400).json({ error: 'ID invalide' });
+    }
+
+    const existing = await prisma.student.findUnique({ where: { id } });
+    if (!existing) {
+      return res.status(404).json({ error: 'Élève introuvable' });
+    }
+
+    const cls = await verifyClassWrite(existing.class_id, req.user!.userId);
+    if (!cls) {
+      return res.status(403).json({ error: 'Accès non autorisé' });
+    }
+
+    const { class_id, lastname, firstname, birthdate, notes,
+            gender, avs_number, native_language, spoken_language, religion,
+            nationality, residence_country, commune, npa, street, street_number,
+            address_complement, email, photo_url } = req.body as StudentBody;
+
+    if (class_id !== undefined && class_id !== existing.class_id) {
+      const newCls = await verifyClassOwnership(class_id, req.user!.userId);
+      if (!newCls) {
+        return res.status(404).json({ error: 'Classe de destination introuvable' });
+      }
+    }
+
+    const updated = await prisma.student.update({
+      where: { id },
+      data: {
+        ...(class_id !== undefined && { class_id }),
+        ...(lastname !== undefined && { lastname }),
+        ...(firstname !== undefined && { firstname }),
+        ...(birthdate !== undefined && { birthdate }),
+        ...(notes !== undefined && { notes }),
+        ...(gender !== undefined && { gender }),
+        ...(avs_number !== undefined && { avs_number }),
+        ...(native_language !== undefined && { native_language }),
+        ...(spoken_language !== undefined && { spoken_language }),
+        ...(religion !== undefined && { religion }),
+        ...(nationality !== undefined && { nationality }),
+        ...(residence_country !== undefined && { residence_country }),
+        ...(commune !== undefined && { commune }),
+        ...(npa !== undefined && { npa }),
+        ...(street !== undefined && { street }),
+        ...(street_number !== undefined && { street_number }),
+        ...(address_complement !== undefined && { address_complement }),
+        ...(email !== undefined && { email }),
+        ...(photo_url !== undefined && { photo_url }),
+      },
+    });
+
+    return res.json(updated);
+  } catch (err) {
+    console.error('Update student error:', err);
+    return res.status(500).json({ error: 'Erreur serveur' });
+  }
+});
+
+router.delete('/:id', async (req: AuthedRequest, res: Response) => {
+  try {
+    const id = parseInt(req.params.id, 10);
+    if (isNaN(id)) {
+      return res.status(400).json({ error: 'ID invalide' });
+    }
+
+    const existing = await prisma.student.findUnique({ where: { id } });
+    if (!existing) {
+      return res.status(404).json({ error: 'Élève introuvable' });
+    }
+
+    const cls = await verifyClassWrite(existing.class_id, req.user!.userId);
+    if (!cls) {
+      return res.status(403).json({ error: 'Accès non autorisé' });
+    }
+
+    await prisma.student.delete({ where: { id } });
+
+    return res.json({ message: 'Élève supprimé avec succès' });
+  } catch (err) {
+    console.error('Delete student error:', err);
+    return res.status(500).json({ error: 'Erreur serveur' });
+  }
+});
+
+export default router;

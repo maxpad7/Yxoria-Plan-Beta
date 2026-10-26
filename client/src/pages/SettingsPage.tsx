@@ -1,0 +1,687 @@
+import { useState, useEffect, useRef, useCallback } from 'react';
+import {
+  Shield, Download, Upload, HardDriveDownload, Clock, Trash2,
+  AlertTriangle, CheckCircle, Loader2, Settings2, Calendar, FileArchive,
+  Palette, SlidersHorizontal, Bell,
+} from 'lucide-react';
+import AppLayout from '@/components/AppLayout';
+import { useAuth } from '@/lib/auth-context';
+import { useTheme } from '@/lib/theme-context';
+import { useMenuPref } from '@/lib/menu-preferences';
+import { useNotesPref } from '@/lib/notes-preferences';
+import { useReminders } from '@/lib/reminders-context';
+import {
+  backupApi,
+  type BackupFileItem,
+  type AutoBackupConfig,
+  type BackupCreateResult,
+} from '@/lib/api';
+
+type Tab = 'sauvegardes' | 'auto' | 'preferences';
+
+export default function SettingsPage() {
+  const { isAdmin } = useAuth();
+  const [tab, setTab] = useState<Tab>('sauvegardes');
+
+  const tabs: { key: Tab; label: string; icon: React.ReactNode; adminOnly?: boolean }[] = [
+    { key: 'sauvegardes', label: 'Sauvegardes', icon: <HardDriveDownload className="h-4 w-4" />, adminOnly: true },
+    { key: 'auto', label: 'Sauvegarde automatique', icon: <Clock className="h-4 w-4" />, adminOnly: true },
+    { key: 'preferences', label: 'Préférences', icon: <Settings2 className="h-4 w-4" /> },
+  ];
+
+  const visibleTabs = tabs.filter((t) => !t.adminOnly || isAdmin);
+
+  // Non-admins land on preferences tab
+  useEffect(() => {
+    if (!isAdmin && tab !== 'preferences') setTab('preferences');
+  }, [isAdmin, tab]);
+
+  return (
+    <AppLayout
+      title="Paramètres"
+      subtitle="Préférences et sauvegardes"
+      actions={isAdmin ? (
+        <span className="badge badge-accent">
+          <Shield className="w-3.5 h-3.5" />
+          Administrateur
+        </span>
+      ) : undefined}
+    >
+      <div className="flex gap-2 mb-6 border-b border-slate-200">
+        {visibleTabs.map((t) => (
+          <TabButton key={t.key} active={tab === t.key} onClick={() => setTab(t.key)} icon={t.icon} label={t.label} />
+        ))}
+      </div>
+
+      {tab === 'sauvegardes' && isAdmin && <SauvegardesTab />}
+      {tab === 'auto' && isAdmin && <AutoBackupTab />}
+      {tab === 'preferences' && <PreferencesInfoTab />}
+    </AppLayout>
+  );
+}
+
+function TabButton({ active, onClick, icon, label }: { active: boolean; onClick: () => void; icon: React.ReactNode; label: string }) {
+  return (
+    <button
+      onClick={onClick}
+      className={`flex items-center gap-2 px-4 py-2.5 text-sm font-medium border-b-2 transition ${
+        active
+          ? 'border-primary-600 text-primary-700'
+          : 'border-transparent text-slate-500 hover:text-slate-700 hover:border-slate-300'
+      }`}
+    >
+      {icon}
+      {label}
+    </button>
+  );
+}
+
+// ─── Sauvegardes Tab ──────────────────────────────────────────────────
+function SauvegardesTab() {
+  const [backups, setBackups] = useState<BackupFileItem[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [creating, setCreating] = useState(false);
+  const [lastCreated, setLastCreated] = useState<BackupCreateResult | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [success, setSuccess] = useState<string | null>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const [restoreFile, setRestoreFile] = useState<File | null>(null);
+  const [restoreConfirm, setRestoreConfirm] = useState(false);
+  const [restoring, setRestoring] = useState(false);
+
+  const reload = useCallback(async () => {
+    setLoading(true);
+    try {
+      const data = await backupApi.list();
+      setBackups(data);
+    } catch {
+      setError('Impossible de charger la liste des sauvegardes');
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => { reload(); }, [reload]);
+
+  async function handleCreate() {
+    setCreating(true);
+    setError(null);
+    setSuccess(null);
+    try {
+      const result = await backupApi.create();
+      setLastCreated(result);
+      setSuccess(`Sauvegarde créée : ${result.filename}`);
+      await reload();
+    } catch {
+      setError('Erreur lors de la création de la sauvegarde');
+    } finally {
+      setCreating(false);
+    }
+  }
+
+  async function handleDelete(filename: string) {
+    if (!confirm(`Supprimer la sauvegarde ${filename} ?`)) return;
+    try {
+      await backupApi.delete(filename);
+      setBackups((prev) => prev.filter((b) => b.filename !== filename));
+    } catch {
+      setError('Erreur lors de la suppression');
+    }
+  }
+
+  function handleFileSelect(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (!file.name.endsWith('.zip')) {
+      setError('Veuillez sélectionner un fichier ZIP');
+      return;
+    }
+    setRestoreFile(file);
+    setRestoreConfirm(true);
+    setError(null);
+  }
+
+  async function handleRestore() {
+    if (!restoreFile) return;
+    setRestoring(true);
+    setError(null);
+    try {
+      const base64 = await fileToBase64(restoreFile);
+      const result = await backupApi.restore(base64);
+      setSuccess(`Restauration réussie. ${result.message}`);
+      setRestoreConfirm(false);
+      setRestoreFile(null);
+      if (fileInputRef.current) fileInputRef.current.value = '';
+      await reload();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Erreur lors de la restauration');
+    } finally {
+      setRestoring(false);
+    }
+  }
+
+  return (
+    <div className="space-y-6">
+      {/* Actions card */}
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
+          <div className="flex items-start gap-4">
+            <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-primary-50">
+              <Download className="h-6 w-6 text-primary-600" />
+            </div>
+            <div className="flex-1">
+              <h3 className="text-lg font-semibold text-slate-900">Créer une sauvegarde</h3>
+              <p className="text-sm text-slate-500 mt-1">
+                Génère un fichier ZIP contenant l'intégralité des données.
+              </p>
+              <button
+                onClick={handleCreate}
+                disabled={creating}
+                className="btn btn-primary mt-4"
+              >
+                {creating ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}
+                {creating ? 'Création...' : 'Créer une sauvegarde'}
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
+          <div className="flex items-start gap-4">
+            <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-amber-50">
+              <Upload className="h-6 w-6 text-amber-600" />
+            </div>
+            <div className="flex-1">
+              <h3 className="text-lg font-semibold text-slate-900">Restaurer une sauvegarde</h3>
+              <p className="text-sm text-slate-500 mt-1">
+                Sélectionnez un fichier ZIP pour restaurer les données.
+              </p>
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept=".zip"
+                onChange={handleFileSelect}
+                className="hidden"
+              />
+              <button
+                onClick={() => fileInputRef.current?.click()}
+                className="btn btn-secondary mt-4"
+              >
+                <Upload className="h-4 w-4" />
+                Restaurer une sauvegarde
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Messages */}
+      {error && (
+        <div className="rounded-xl bg-danger-50 border border-danger-200 px-4 py-3 flex items-center gap-3">
+          <AlertTriangle className="h-5 w-5 text-danger-600 flex-shrink-0" />
+          <p className="text-sm text-danger-700">{error}</p>
+        </div>
+      )}
+      {success && (
+        <div className="rounded-xl bg-success-50 border border-success-200 px-4 py-3 flex items-center gap-3">
+          <CheckCircle className="h-5 w-5 text-success-600 flex-shrink-0" />
+          <p className="text-sm text-success-700">{success}</p>
+        </div>
+      )}
+
+      {/* Last created backup info */}
+      {lastCreated && (
+        <div className="rounded-2xl border border-primary-200 bg-primary-50/50 p-5">
+          <h4 className="font-semibold text-primary-900 mb-3 flex items-center gap-2">
+            <FileArchive className="h-5 w-5" />
+            Dernière sauvegarde créée
+          </h4>
+          <div className="grid grid-cols-2 md:grid-cols-5 gap-3 text-sm">
+            <Stat label="Fichier" value={lastCreated.filename} />
+            <Stat label="Version" value={lastCreated.meta.version} />
+            <Stat label="Utilisateurs" value={String(lastCreated.meta.counts.users)} />
+            <Stat label="Classes" value={String(lastCreated.meta.counts.classes)} />
+            <Stat label="Élèves" value={String(lastCreated.meta.counts.students)} />
+          </div>
+          <button
+            onClick={() => backupApi.download(lastCreated.filename)}
+            className="btn btn-sm btn-primary mt-4"
+          >
+            <Download className="h-3.5 w-3.5" />
+            Télécharger
+          </button>
+        </div>
+      )}
+
+      {/* Backups list */}
+      <div className="rounded-2xl border border-slate-200 bg-white shadow-sm overflow-hidden">
+        <div className="px-6 py-4 border-b border-slate-100">
+          <h3 className="font-semibold text-slate-900">Sauvegardes stockées sur le serveur</h3>
+          <p className="text-sm text-slate-500 mt-0.5">
+            Emplacement : <code className="text-xs bg-slate-100 px-1.5 py-0.5 rounded">/backups/</code>
+          </p>
+        </div>
+        {loading ? (
+          <div className="px-6 py-12 text-center text-slate-400">
+            <Loader2 className="h-6 w-6 animate-spin mx-auto" />
+          </div>
+        ) : backups.length === 0 ? (
+          <div className="px-6 py-12 text-center text-slate-400">
+            Aucune sauvegarde pour le moment
+          </div>
+        ) : (
+          <div className="divide-y divide-slate-100">
+            {backups.map((b) => (
+              <div key={b.filename} className="flex items-center justify-between px-6 py-3 hover:bg-slate-50 transition">
+                <div className="flex items-center gap-3 min-w-0">
+                  <FileArchive className="h-5 w-5 text-slate-400 flex-shrink-0" />
+                  <div className="min-w-0">
+                    <p className="text-sm font-medium text-slate-900 truncate">{b.filename}</p>
+                    <p className="text-xs text-slate-400">
+                      {formatBytes(b.size)} · {new Date(b.createdDate).toLocaleString('fr-CH')}
+                      {b.auto && <span className="ml-2 badge badge-accent text-[10px] py-0.5">Auto</span>}
+                    </p>
+                  </div>
+                </div>
+                <div className="flex items-center gap-1 flex-shrink-0">
+                  <button
+                    onClick={() => backupApi.download(b.filename)}
+                    className="p-2 rounded-lg text-slate-400 hover:text-primary-600 hover:bg-primary-50 transition"
+                    title="Télécharger"
+                  >
+                    <Download className="h-4 w-4" />
+                  </button>
+                  <button
+                    onClick={() => handleDelete(b.filename)}
+                    className="p-2 rounded-lg text-slate-400 hover:text-danger-600 hover:bg-danger-50 transition"
+                    title="Supprimer"
+                  >
+                    <Trash2 className="h-4 w-4" />
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {/* Restore confirmation modal */}
+      {restoreConfirm && restoreFile && (
+        <div className="fixed inset-0 z-[300] flex items-center justify-center p-4">
+          <div className="absolute inset-0 bg-slate-900/50 backdrop-blur-sm" onClick={() => !restoring && setRestoreConfirm(false)} />
+          <div className="relative w-full max-w-md rounded-2xl bg-white shadow-2xl overflow-hidden ring-1 ring-black/5 animate-slide-up">
+            <div className="px-6 py-5">
+              <div className="flex items-center gap-3 mb-4">
+                <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-danger-50">
+                  <AlertTriangle className="h-5 w-5 text-danger-600" />
+                </div>
+                <h2 className="text-lg font-semibold text-slate-900">Confirmer la restauration</h2>
+              </div>
+              <p className="text-sm text-slate-600 mb-3">
+                Cette opération <strong className="text-danger-600">remplacera les données actuelles</strong> par le contenu du fichier :
+              </p>
+              <div className="rounded-xl bg-slate-50 px-3 py-2 mb-4">
+                <p className="text-sm font-medium text-slate-700">{restoreFile.name}</p>
+                <p className="text-xs text-slate-400">{formatBytes(restoreFile.size)}</p>
+              </div>
+              <p className="text-sm text-slate-600 mb-4">
+                La structure du fichier sera vérifiée avant la restauration. Un fichier corrompu, incomplet ou incompatible sera refusé.
+              </p>
+            </div>
+            <div className="flex items-center justify-end gap-3 border-t border-slate-100 px-6 py-4 bg-slate-50/50">
+              <button
+                onClick={() => { setRestoreConfirm(false); setRestoreFile(null); if (fileInputRef.current) fileInputRef.current.value = ''; }}
+                disabled={restoring}
+                className="btn btn-md btn-secondary"
+              >
+                Annuler
+              </button>
+              <button
+                onClick={handleRestore}
+                disabled={restoring}
+                className="btn btn-md btn-danger"
+              >
+                {restoring ? <Loader2 className="h-4 w-4 animate-spin" /> : <Upload className="h-4 w-4" />}
+                {restoring ? 'Restauration...' : 'Restaurer'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ─── Auto Backup Tab ──────────────────────────────────────────────────
+function AutoBackupTab() {
+  const [config, setConfig] = useState<AutoBackupConfig | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [running, setRunning] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [success, setSuccess] = useState<string | null>(null);
+
+  useEffect(() => {
+    (async () => {
+      try {
+        const c = await backupApi.getAutoConfig();
+        setConfig(c);
+      } catch {
+        setError('Impossible de charger la configuration');
+      }
+    })();
+  }, []);
+
+  async function handleSave() {
+    if (!config) return;
+    setSaving(true);
+    setError(null);
+    try {
+      await backupApi.setAutoConfig(config);
+      setSuccess('Configuration enregistrée');
+    } catch {
+      setError("Erreur lors de l'enregistrement");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function handleRunNow() {
+    setRunning(true);
+    setError(null);
+    setSuccess(null);
+    try {
+      const result = await backupApi.autoRun();
+      setSuccess(`Sauvegarde automatique créée : ${result.filename}`);
+    } catch {
+      setError('Erreur lors de la sauvegarde automatique');
+    } finally {
+      setRunning(false);
+    }
+  }
+
+  if (!config) {
+    return <div className="text-center py-12 text-slate-400"><Loader2 className="h-6 w-6 animate-spin mx-auto" /></div>;
+  }
+
+  return (
+    <div className="space-y-6">
+      {error && (
+        <div className="rounded-xl bg-danger-50 border border-danger-200 px-4 py-3 flex items-center gap-3">
+          <AlertTriangle className="h-5 w-5 text-danger-600 flex-shrink-0" />
+          <p className="text-sm text-danger-700">{error}</p>
+        </div>
+      )}
+      {success && (
+        <div className="rounded-xl bg-success-50 border border-success-200 px-4 py-3 flex items-center gap-3">
+          <CheckCircle className="h-5 w-5 text-success-600 flex-shrink-0" />
+          <p className="text-sm text-success-700">{success}</p>
+        </div>
+      )}
+
+      <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
+        <h3 className="text-lg font-semibold text-slate-900 mb-1">Configuration de la sauvegarde automatique</h3>
+        <p className="text-sm text-slate-500 mb-6">
+          Les sauvegardes automatiques sont stockées sur le serveur dans <code className="text-xs bg-slate-100 px-1.5 py-0.5 rounded">/backups/</code>. Les plus anciennes sont supprimées automatiquement.
+        </p>
+
+        <div className="space-y-5">
+          {/* Frequency */}
+          <div>
+            <label className="block text-sm font-medium text-slate-700 mb-2">Fréquence</label>
+            <div className="grid grid-cols-3 gap-2">
+              {([
+                { value: 'disabled', label: 'Désactivée' },
+                { value: 'daily', label: 'Quotidienne' },
+                { value: 'weekly', label: 'Hebdomadaire' },
+              ] as const).map((opt) => (
+                <button
+                  key={opt.value}
+                  onClick={() => setConfig({
+                    ...config,
+                    frequency: opt.value,
+                    enabled: opt.value !== 'disabled',
+                  })}
+                  className={`rounded-xl border px-4 py-3 text-sm font-medium transition ${
+                    config.frequency === opt.value
+                      ? 'border-primary-600 bg-primary-50 text-primary-700 ring-1 ring-primary-200'
+                      : 'border-slate-200 text-slate-600 hover:border-slate-300'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Time */}
+          <div>
+            <label className="block text-sm font-medium text-slate-700 mb-2">Heure</label>
+            <input
+              type="time"
+              value={config.time}
+              onChange={(e) => setConfig({ ...config, time: e.target.value })}
+              disabled={config.frequency === 'disabled'}
+              className="input-base w-32"
+            />
+            <p className="text-xs text-slate-400 mt-1">Par défaut : 22h00</p>
+          </div>
+
+          {/* Max keep */}
+          <div>
+            <label className="block text-sm font-medium text-slate-700 mb-2">Conservation maximum</label>
+            <input
+              type="number"
+              min={1}
+              max={100}
+              value={config.maxKeep}
+              onChange={(e) => setConfig({ ...config, maxKeep: parseInt(e.target.value) || 30 })}
+              className="input-base w-32"
+            />
+            <p className="text-xs text-slate-400 mt-1">30 sauvegardes maximum par défaut</p>
+          </div>
+
+          <div className="flex items-center gap-3 pt-2">
+            <button onClick={handleSave} disabled={saving} className="btn btn-primary">
+              {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle className="h-4 w-4" />}
+              {saving ? 'Enregistrement...' : 'Enregistrer'}
+            </button>
+            <button onClick={handleRunNow} disabled={running} className="btn btn-secondary">
+              {running ? <Loader2 className="h-4 w-4 animate-spin" /> : <Calendar className="h-4 w-4" />}
+              {running ? 'Création...' : 'Lancer maintenant'}
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ─── Preferences Info Tab ─────────────────────────────────────────────
+function PreferencesInfoTab() {
+  const { themeId, themes, setThemeId } = useTheme();
+  const { pref, reset: resetMenu } = useMenuPref();
+  const { pref: notesPref, setShowDetailedAverages, setShowOverallAverage } = useNotesPref();
+  const { soundEnabled, repeatCount, toggleSound, setRepeatCount } = useReminders();
+
+  return (
+    <div className="space-y-6">
+      {/* Theme */}
+      <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
+        <div className="flex items-center gap-3 mb-4">
+          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-primary-50">
+            <Palette className="h-5 w-5 text-primary-600" />
+          </div>
+          <div>
+            <h3 className="text-lg font-semibold text-slate-900">Thème de couleur</h3>
+            <p className="text-sm text-slate-500">La couleur de l'interface, synchronisée avec votre compte</p>
+          </div>
+        </div>
+        <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+          {themes.map((t) => (
+            <button
+              key={t.id}
+              onClick={() => setThemeId(t.id as never)}
+              className={`flex items-center gap-2 rounded-xl px-3 py-2.5 text-sm font-medium transition ${
+                themeId === t.id
+                  ? 'bg-primary-50 text-primary-700 ring-1 ring-primary-200'
+                  : 'text-slate-600 hover:bg-slate-50'
+              }`}
+            >
+              <span
+                className="h-5 w-5 rounded-full flex-shrink-0 ring-2 ring-white shadow-sm"
+                style={{ background: `linear-gradient(135deg, ${t.primary[600]}, ${t.secondary[500]})` }}
+              />
+              <span className="truncate">{t.label}</span>
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* Menu */}
+      <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
+        <div className="flex items-center gap-3 mb-4">
+          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-primary-50">
+            <SlidersHorizontal className="h-5 w-5 text-primary-600" />
+          </div>
+          <div className="flex-1">
+            <h3 className="text-lg font-semibold text-slate-900">Personnalisation du menu</h3>
+            <p className="text-sm text-slate-500">Ordre des onglets et onglets masqués</p>
+          </div>
+        </div>
+        <div className="space-y-1 text-sm">
+          <div className="flex items-center justify-between py-1.5">
+            <span className="text-slate-600">Onglets visibles</span>
+            <span className="font-medium text-slate-900">{pref.order.length - pref.hidden.length} / {pref.order.length}</span>
+          </div>
+          <div className="flex items-center justify-between py-1.5">
+            <span className="text-slate-600">Onglets masqués</span>
+            <span className="font-medium text-slate-900">{pref.hidden.length}</span>
+          </div>
+        </div>
+        <p className="text-xs text-slate-400 mt-3">
+          Utilisez le bouton « Menu » dans la barre supérieure pour réorganiser les onglets.
+        </p>
+      </div>
+
+      {/* Notes preferences */}
+      <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
+        <div className="flex items-center gap-3 mb-4">
+          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-primary-50">
+            <Shield className="h-5 w-5 text-primary-600" />
+          </div>
+          <div>
+            <h3 className="text-lg font-semibold text-slate-900">Préférences Notes</h3>
+            <p className="text-sm text-slate-500">Affichage des moyennes</p>
+          </div>
+        </div>
+        <div className="space-y-3">
+          <ToggleRow
+            label="Moyennes détaillées"
+            desc="Afficher les moyennes par discipline au centième"
+            checked={notesPref.showDetailedAverages}
+            onChange={setShowDetailedAverages}
+          />
+          <ToggleRow
+            label="Moyenne générale"
+            desc="Afficher la moyenne générale de l'élève"
+            checked={notesPref.showOverallAverage}
+            onChange={setShowOverallAverage}
+          />
+        </div>
+      </div>
+
+      {/* Reminders preferences */}
+      <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
+        <div className="flex items-center gap-3 mb-4">
+          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-primary-50">
+            <Bell className="h-5 w-5 text-primary-600" />
+          </div>
+          <div>
+            <h3 className="text-lg font-semibold text-slate-900">Rappels</h3>
+            <p className="text-sm text-slate-500">Paramètres audio</p>
+          </div>
+        </div>
+        <div className="space-y-3">
+          <ToggleRow
+            label="Son activé"
+            desc="Jouer un son à l'heure du rappel"
+            checked={soundEnabled}
+            onChange={toggleSound}
+          />
+          <div>
+            <label className="block text-sm font-medium text-slate-700 mb-2">Nombre de répétitions</label>
+            <div className="flex gap-2">
+              {[1, 2, 3, 5].map((n) => (
+                <button
+                  key={n}
+                  onClick={() => setRepeatCount(n as never)}
+                  className={`rounded-lg px-4 py-2 text-sm font-medium transition ${
+                    repeatCount === n
+                      ? 'bg-primary-600 text-white'
+                      : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                  }`}
+                >
+                  {n}×
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Sync info */}
+      <div className="rounded-xl bg-primary-50 border border-primary-200 px-4 py-3">
+        <p className="text-sm text-primary-800">
+          Toutes vos préférences sont enregistrées sur votre compte. Vous les retrouvez en vous connectant depuis n'importe quel ordinateur.
+        </p>
+      </div>
+    </div>
+  );
+}
+
+function ToggleRow({ label, desc, checked, onChange }: { label: string; desc: string; checked: boolean; onChange: (v: boolean) => void }) {
+  return (
+    <div className="flex items-center justify-between py-1.5">
+      <div>
+        <p className="text-sm font-medium text-slate-900">{label}</p>
+        <p className="text-xs text-slate-500">{desc}</p>
+      </div>
+      <button
+        onClick={() => onChange(!checked)}
+        className={`relative inline-flex h-6 w-11 items-center rounded-full transition ${
+          checked ? 'bg-primary-600' : 'bg-slate-300'
+        }`}
+      >
+        <span className={`inline-block h-4 w-4 transform rounded-full bg-white transition ${checked ? 'translate-x-6' : 'translate-x-1'}`} />
+      </button>
+    </div>
+  );
+}
+
+function Stat({ label, value }: { label: string; value: string }) {
+  return (
+    <div>
+      <p className="text-xs text-slate-400 uppercase tracking-wide">{label}</p>
+      <p className="text-sm font-medium text-slate-900 truncate">{value}</p>
+    </div>
+  );
+}
+
+function formatBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} o`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} Ko`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} Mo`;
+}
+
+function fileToBase64(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const result = reader.result as string;
+      const base64 = result.split(',')[1];
+      resolve(base64);
+    };
+    reader.onerror = reject;
+    reader.readAsDataURL(file);
+  });
+}

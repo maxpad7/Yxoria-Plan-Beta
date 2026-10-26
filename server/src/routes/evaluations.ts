@@ -1,0 +1,204 @@
+import { Router, Response } from 'express';
+import prisma from '../lib/prisma.js';
+import { authMiddleware, AuthedRequest } from '../middleware/auth.js';
+import { getAccessibleShares, hasSharedAccess } from '../lib/share-helpers.js';
+
+const router = Router();
+
+router.use(authMiddleware);
+
+interface EvaluationBody {
+  school_year_id?: number | null;
+  class_id?: number;
+  title?: string;
+  discipline?: string;
+  custom_discipline?: string;
+  evaluation_type?: string;
+  evaluation_date?: string;
+  coefficient?: number;
+  semester?: number;
+  remarks?: string;
+}
+
+interface GradeBody {
+  grades?: { student_id: number; score: number; remark?: string }[];
+}
+
+async function withGrades(ev: Record<string, unknown>): Promise<Record<string, unknown>> {
+  const grades = await prisma.grade.findMany({ where: { evaluation_id: ev.id as number } });
+  return { ...ev, grades };
+}
+
+async function withGradesAll(evs: Record<string, unknown>[]): Promise<Record<string, unknown>[]> {
+  return Promise.all(evs.map(withGrades));
+}
+
+router.get('/', async (req: AuthedRequest, res: Response) => {
+  try {
+    const schoolYearId = req.query.school_year_id ? parseInt(req.query.school_year_id as string, 10) : undefined;
+    const classId = req.query.class_id ? parseInt(req.query.class_id as string, 10) : undefined;
+
+    const where: { user_id: number; school_year_id?: number; class_id?: number } = { user_id: req.user!.userId };
+    if (schoolYearId !== undefined) where.school_year_id = schoolYearId;
+    if (classId !== undefined) where.class_id = classId;
+
+    const evaluations = await prisma.evaluation.findMany({
+      where,
+      orderBy: { evaluation_date: 'desc' },
+    });
+
+    const shares = await getAccessibleShares(req.user!.userId, schoolYearId ?? undefined);
+    let sharedEv: typeof evaluations = [];
+    if (shares.length > 0) {
+      const ownerShare = new Map<number, number[]>();
+      for (const s of shares) { const arr = ownerShare.get(s.owner_user_id) ?? []; arr.push(...s.class_ids); ownerShare.set(s.owner_user_id, arr); }
+      for (const [ownerId, clsIds] of ownerShare) {
+        const evWhere: Record<string, unknown> = { user_id: ownerId };
+        if (classId !== undefined) evWhere.class_id = classId;
+        const items = await prisma.evaluation.findMany({ where: evWhere as any, orderBy: { evaluation_date: 'desc' } });
+        sharedEv.push(...items.filter((e: any) => e.class_id !== null && clsIds.includes(e.class_id)));
+      }
+    }
+    const ownIds = new Set(evaluations.map((e: any) => e.id));
+    const merged = [...evaluations, ...sharedEv.filter((e: any) => !ownIds.has(e.id))];
+
+    return res.json(await withGradesAll(merged as unknown as Record<string, unknown>[]));
+  } catch (err) {
+    console.error('Get evaluations error:', err);
+    return res.status(500).json({ error: 'Erreur serveur' });
+  }
+});
+
+router.post('/', async (req: AuthedRequest, res: Response) => {
+  try {
+    const body = req.body as EvaluationBody & GradeBody;
+
+    if (!body.title || !body.class_id || !body.evaluation_date) {
+      return res.status(400).json({ error: 'Titre, classe et date sont obligatoires' });
+    }
+    if (!body.discipline) {
+      return res.status(400).json({ error: 'La discipline est obligatoire' });
+    }
+
+    const evaluation = await prisma.evaluation.create({
+      data: {
+        user_id: req.user!.userId,
+        school_year_id: body.school_year_id ?? null,
+        class_id: body.class_id,
+        title: body.title,
+        discipline: body.discipline ?? '',
+        custom_discipline: body.custom_discipline ?? '',
+        evaluation_type: body.evaluation_type ?? 'summative',
+        evaluation_date: body.evaluation_date,
+        coefficient: body.coefficient ?? 1,
+        semester: body.semester ?? 1,
+        remarks: body.remarks ?? '',
+      },
+    });
+
+    if (body.grades && body.grades.length > 0) {
+      for (const g of body.grades) {
+        await prisma.grade.create({
+          data: { evaluation_id: evaluation.id, student_id: g.student_id, score: g.score, remark: g.remark ?? '' },
+        });
+      }
+    }
+
+    const refreshed = await prisma.evaluation.findUnique({ where: { id: evaluation.id } });
+    return res.status(201).json(await withGrades(refreshed as unknown as Record<string, unknown>));
+  } catch (err) {
+    console.error('Create evaluation error:', err);
+    return res.status(500).json({ error: 'Erreur serveur' });
+  }
+});
+
+router.put('/:id', async (req: AuthedRequest, res: Response) => {
+  try {
+    const id = parseInt(req.params.id, 10);
+    if (isNaN(id)) return res.status(400).json({ error: 'ID invalide' });
+
+    const existing = await prisma.evaluation.findUnique({ where: { id } });
+    if (!existing) return res.status(404).json({ error: 'Évaluation introuvable' });
+    const canEdit = existing.user_id === req.user!.userId || (existing.class_id !== null && await hasSharedAccess(req.user!.userId, existing.class_id, 'write'));
+    if (!canEdit) return res.status(403).json({ error: 'Accès non autorisé' });
+
+    const body = req.body as EvaluationBody;
+
+    const updated = await prisma.evaluation.update({
+      where: { id },
+      data: {
+        ...(body.title !== undefined && { title: body.title }),
+        ...(body.discipline !== undefined && { discipline: body.discipline }),
+        ...(body.custom_discipline !== undefined && { custom_discipline: body.custom_discipline }),
+        ...(body.evaluation_type !== undefined && { evaluation_type: body.evaluation_type }),
+        ...(body.evaluation_date !== undefined && { evaluation_date: body.evaluation_date }),
+        ...(body.coefficient !== undefined && { coefficient: body.coefficient }),
+        ...(body.semester !== undefined && { semester: body.semester }),
+        ...(body.remarks !== undefined && { remarks: body.remarks }),
+        ...(body.class_id !== undefined && { class_id: body.class_id }),
+        ...(body.school_year_id !== undefined && { school_year_id: body.school_year_id }),
+      },
+    });
+
+    return res.json(await withGrades(updated as unknown as Record<string, unknown>));
+  } catch (err) {
+    console.error('Update evaluation error:', err);
+    return res.status(500).json({ error: 'Erreur serveur' });
+  }
+});
+
+router.post('/:id/grades', async (req: AuthedRequest, res: Response) => {
+  try {
+    const id = parseInt(req.params.id, 10);
+    if (isNaN(id)) return res.status(400).json({ error: 'ID invalide' });
+
+    const existing = await prisma.evaluation.findUnique({ where: { id } });
+    if (!existing) return res.status(404).json({ error: 'Évaluation introuvable' });
+    const canEdit = existing.user_id === req.user!.userId || (existing.class_id !== null && await hasSharedAccess(req.user!.userId, existing.class_id, 'write'));
+    if (!canEdit) return res.status(403).json({ error: 'Accès non autorisé' });
+
+    const { grades } = req.body as GradeBody;
+    if (!grades || !Array.isArray(grades)) {
+      return res.status(400).json({ error: 'Notes manquantes' });
+    }
+
+    for (const g of grades) {
+      const existingGrade = await prisma.grade.findUnique({
+        where: { evaluation_id_student_id: { evaluation_id: id, student_id: g.student_id } },
+      });
+      if (existingGrade) {
+        await prisma.grade.update({ where: { id: existingGrade.id }, data: { score: g.score, remark: g.remark ?? '' } });
+      } else {
+        await prisma.grade.create({ data: { evaluation_id: id, student_id: g.student_id, score: g.score, remark: g.remark ?? '' } });
+      }
+    }
+
+    const refreshed = await prisma.evaluation.findUnique({ where: { id } });
+    return res.json(await withGrades(refreshed as unknown as Record<string, unknown>));
+  } catch (err) {
+    console.error('Save grades error:', err);
+    return res.status(500).json({ error: 'Erreur serveur' });
+  }
+});
+
+router.delete('/:id', async (req: AuthedRequest, res: Response) => {
+  try {
+    const id = parseInt(req.params.id, 10);
+    if (isNaN(id)) return res.status(400).json({ error: 'ID invalide' });
+
+    const existing = await prisma.evaluation.findUnique({ where: { id } });
+    if (!existing) return res.status(404).json({ error: 'Évaluation introuvable' });
+    const canEdit = existing.user_id === req.user!.userId || (existing.class_id !== null && await hasSharedAccess(req.user!.userId, existing.class_id, 'write'));
+    if (!canEdit) return res.status(403).json({ error: 'Accès non autorisé' });
+
+    await prisma.grade.deleteMany({ where: { evaluation_id: id } });
+    await prisma.compensation.deleteMany({ where: { evaluation_id: id } });
+    await prisma.evaluation.delete({ where: { id } });
+    return res.json({ message: 'Évaluation supprimée avec succès' });
+  } catch (err) {
+    console.error('Delete evaluation error:', err);
+    return res.status(500).json({ error: 'Erreur serveur' });
+  }
+});
+
+export default router;

@@ -1,0 +1,140 @@
+import express from 'express';
+import cors from 'cors';
+import dotenv from 'dotenv';
+import path from 'path';
+import fs from 'fs';
+import authRoutes from './routes/auth.js';
+import classRoutes from './routes/classes.js';
+import studentRoutes from './routes/students.js';
+import studentContactRoutes from './routes/student-contacts.js';
+import studentSupportRoutes from './routes/student-supports.js';
+import planRoutes from './routes/plans.js';
+import scheduleRoutes from './routes/schedules.js';
+import journalRoutes from './routes/journal.js';
+import schoolYearRoutes from './routes/school-years.js';
+import observationRoutes from './routes/observations.js';
+import absenceRoutes from './routes/absences.js';
+import homeworkRoutes from './routes/homework.js';
+import homeworkOverrideRoutes from './routes/homework-overrides.js';
+import homeworkOptionsRoutes from './routes/homework-options.js';
+import homeworkStudentWeekRoutes from './routes/homework-student-week.js';
+import trackingRoutes from './routes/tracking.js';
+import scheduleExceptionRoutes from './routes/schedule-exceptions.js';
+import evaluationRoutes from './routes/evaluations.js';
+import compensationRoutes from './routes/compensations.js';
+import dashboardPreferenceRoutes from './routes/dashboard-preferences.js';
+import perObjectiveRoutes from './routes/per-objectives.js';
+import shareRoutes from './routes/shares.js';
+import passationRoutes from './routes/passation.js';
+import reminderRoutes from './routes/reminders.js';
+import backupRoutes from './routes/backup.js';
+import userPreferenceRoutes from './routes/user-preferences.js';
+import prisma from './lib/prisma.js';
+import { startAutoBackupScheduler } from './lib/backup-scheduler.js';
+
+// Load .env from multiple candidate locations (local dev / Infomaniak deploy)
+const envCandidates = ['../.env', './.env', '.env'];
+for (const p of envCandidates) {
+  if (fs.existsSync(path.resolve(process.cwd(), p))) {
+    dotenv.config({ path: p });
+    break;
+  }
+}
+
+const isProduction = process.env.NODE_ENV === 'production';
+
+const app = express();
+const PORT = process.env.PORT ? parseInt(process.env.PORT, 10) : 3000;
+
+app.use(cors());
+app.use(express.json({ limit: '10mb' }));
+
+app.get('/api/health', (_req, res) => {
+  res.json({ status: 'ok', service: 'yxoria-plan-server' });
+});
+
+app.use('/api/auth', authRoutes);
+app.use('/api/classes', classRoutes);
+app.use('/api/students', studentRoutes);
+app.use('/api/student-contacts', studentContactRoutes);
+app.use('/api/student-supports', studentSupportRoutes);
+app.use('/api/plans', planRoutes);
+app.use('/api/schedules', scheduleRoutes);
+app.use('/api/journal', journalRoutes);
+app.use('/api/school-years', schoolYearRoutes);
+app.use('/api/observations', observationRoutes);
+app.use('/api/absences', absenceRoutes);
+app.use('/api/homework', homeworkRoutes);
+app.use('/api/homework-overrides', homeworkOverrideRoutes);
+app.use('/api/homework-options', homeworkOptionsRoutes);
+app.use('/api/homework-student-week', homeworkStudentWeekRoutes);
+app.use('/api/tracking', trackingRoutes);
+app.use('/api/schedule-exceptions', scheduleExceptionRoutes);
+app.use('/api/evaluations', evaluationRoutes);
+app.use('/api/compensations', compensationRoutes);
+app.use('/api/dashboard-preferences', dashboardPreferenceRoutes);
+app.use('/api/per-objectives', perObjectiveRoutes);
+app.use('/api/shares', shareRoutes);
+app.use('/api/passation', passationRoutes);
+app.use('/api/reminders', reminderRoutes);
+app.use('/api/backup', backupRoutes);
+app.use('/api/user-preferences', userPreferenceRoutes);
+
+// Serve React static files in production (single-service deploy)
+if (isProduction) {
+  const clientDist = path.resolve(process.cwd(), 'client/dist');
+  const clientDistAlt = path.resolve(process.cwd(), '../client/dist');
+  const distDir = fs.existsSync(clientDist) ? clientDist : clientDistAlt;
+  if (fs.existsSync(distDir)) {
+    app.use(express.static(distDir));
+    // SPA fallback: non-API routes return index.html so client-side routing works
+    app.get('*', (_req, res) => {
+      res.sendFile(path.join(distDir, 'index.html'));
+    });
+    console.log(`[STATIC] Servant les fichiers du client depuis ${distDir}`);
+  } else {
+    console.warn(`[STATIC] client/dist introuvable (${distDir}). Le client React ne sera pas servi.`);
+    console.warn('[STATIC] Construisez le client avec `npm run build` avant de démarrer en production.');
+  }
+}
+
+app.listen(PORT, async () => {
+  console.log(`Server running on http://localhost:${PORT}`);
+
+  // Seed admin accounts ONLY in non-production (dev convenience)
+  if (!isProduction) {
+    try {
+      const bcrypt = (await import('bcryptjs')).default;
+      const SALT_ROUNDS = 10;
+      const adminAccounts = [
+        { firstname: 'Maxpad', lastname: 'Officiel', email: 'maxpad7.officiel@gmail.com', password: 'admin123' },
+        { firstname: 'Maxime', lastname: 'Ding', email: 'maxime.ding@edufr.ch', password: 'Admin2024!' },
+      ];
+      for (const acc of adminAccounts) {
+        const existing = await (prisma as any).user.findUnique({ where: { email: acc.email } });
+        if (existing) {
+          console.log(`[SEED] Admin compte déjà existant: ${acc.email} (ID=${existing.id})`);
+          continue;
+        }
+        const passwordHash = bcrypt.hashSync(acc.password, SALT_ROUNDS);
+        const user = await (prisma as any).user.create({
+          data: {
+            firstname: acc.firstname,
+            lastname: acc.lastname,
+            email: acc.email,
+            password_hash: passwordHash,
+            role: 'admin',
+            is_active: true,
+          },
+        });
+        console.log(`[SEED] Admin compte créé: ${acc.email} (ID=${user.id})`);
+      }
+    } catch (err) {
+      console.error('[SEED] Erreur lors de la création du compte admin:', err);
+    }
+  }
+
+  // Start auto-backup scheduler
+  startAutoBackupScheduler();
+  console.log('[BACKUP] Planificateur de sauvegarde automatique démarré');
+});

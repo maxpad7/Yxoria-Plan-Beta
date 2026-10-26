@@ -1,0 +1,636 @@
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import { useSearchParams } from 'react-router-dom';
+import {
+  Loader2, Calendar, Clock, ChevronLeft, ChevronRight,
+  Download, CircleDot, CalendarX, Check,
+} from 'lucide-react';
+
+import AppLayout from '@/components/AppLayout';
+import { schedulesApi, journalApi, classesApi, scheduleExceptionsApi, type ClassScheduleItem, type ClassScheduleSlot, type ClassItem, type ScheduleExceptionItem, type JournalEntry as ApiJournalEntry } from '@/lib/api';
+import { GRID_DAYS, OTHER_DISCIPLINE, START_HOUR, END_HOUR, HOUR_HEIGHT, timeToGridMinutes } from '@/lib/schedule-types';
+import { LessonContent, LessonStatus } from '@/lib/journal-types';
+import { PDF_PRINT_FOOTER_CSS, pdfPrintFooterHtml, PDF_PAGE_MARGIN_BOTTOM } from '@/lib/pdf-footer';
+import { useSchoolYear } from '@/lib/school-year-context';
+import LessonDetailModal from '@/components/LessonDetailModal';
+
+function displayDiscipline(d: string, custom: string): string {
+  if (d === OTHER_DISCIPLINE && custom.trim()) return custom.trim();
+  return d;
+}
+
+function getWeekDates(weekOffset: number): { monday: Date; friday: Date; dates: Date[] } {
+  const today = new Date();
+  const dayOfWeek = today.getDay();
+  const monday = new Date(today);
+  monday.setDate(today.getDate() - dayOfWeek + 1 + weekOffset * 7);
+  monday.setHours(0, 0, 0, 0);
+
+  const dates: Date[] = [];
+  for (let i = 0; i < 5; i++) {
+    const d = new Date(monday);
+    d.setDate(monday.getDate() + i);
+    dates.push(d);
+  }
+
+  const friday = dates[4];
+  return { monday, friday, dates };
+}
+
+function formatDate(d: Date): string {
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+function formatDateLabel(d: Date): string {
+  return d.toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' });
+}
+
+interface LessonWithSchedule extends ClassScheduleSlot {
+  classScheduleId: number;
+  classId: number;
+  className: string;
+  isSharedClass?: boolean;
+  journalEntry?: ApiJournalEntry;
+  lessonDate: string;
+  exceptions?: ScheduleExceptionItem[];
+  replacedByException?: ScheduleExceptionItem;
+}
+
+function dateInRange(dateStr: string, start: string, end: string): boolean {
+  return dateStr >= start && dateStr <= end;
+}
+
+function timeOverlaps(s1Start: string, s1End: string, s2Start: string, s2End: string): boolean {
+  return s1Start < s2End && s2Start < s1End;
+}
+
+function exceptionDisplayName(exc: ScheduleExceptionItem): string {
+  if (exc.title.trim()) return exc.title.trim();
+  if (exc.custom_type.trim()) return exc.custom_type.trim();
+  return exc.type;
+}
+
+export default function JournalPage() {
+  const [classes, setClasses] = useState<ClassItem[]>([]);
+  const [schedules, setSchedules] = useState<ClassScheduleItem[]>([]);
+  const [journals, setJournals] = useState<ApiJournalEntry[]>([]);
+  const [exceptions, setExceptions] = useState<ScheduleExceptionItem[]>([]);
+  const [weekOffset, setWeekOffset] = useState(0);
+  const [loading, setLoading] = useState(true);
+  const [loadingSchedules, setLoadingSchedules] = useState(false);
+  const [selectedLesson, setSelectedLesson] = useState<LessonWithSchedule | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [searchParams, setSearchParams] = useSearchParams();
+
+  const { monday, friday, dates } = useMemo(() => getWeekDates(weekOffset), [weekOffset]);
+  const weekLabel = `${monday.toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' })} – ${friday.toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' })}`;
+
+  const { activeYearId } = useSchoolYear();
+
+  const loadClasses = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const data = await classesApi.list(activeYearId ?? undefined);
+      setClasses(data.filter((c) => !c.archived));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Erreur lors du chargement');
+    } finally {
+      setLoading(false);
+    }
+  }, [activeYearId]);
+
+  const loadSchedulesAndJournals = useCallback(async () => {
+    setLoadingSchedules(true);
+    setError(null);
+    try {
+      const allSchedules = await schedulesApi.listClassSchedules();
+      setSchedules(allSchedules);
+
+      const allJournals = await journalApi.listAll();
+      setJournals(allJournals);
+
+      const excData = await scheduleExceptionsApi.list(activeYearId ? { school_year_id: activeYearId } : undefined);
+      setExceptions(excData);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Erreur lors du chargement');
+    } finally {
+      setLoadingSchedules(false);
+    }
+  }, [activeYearId]);
+
+  useEffect(() => {
+    loadClasses();
+  }, [loadClasses]);
+
+  useEffect(() => {
+    loadSchedulesAndJournals();
+  }, [loadSchedulesAndJournals]);
+
+  useEffect(() => {
+    const onFocus = () => loadSchedulesAndJournals();
+    window.addEventListener('focus', onFocus);
+    return () => window.removeEventListener('focus', onFocus);
+  }, [loadSchedulesAndJournals]);
+
+  const lessonsByDay = useMemo(() => {
+    const map: Record<string, LessonWithSchedule[]> = {};
+    for (const day of GRID_DAYS) map[day] = [];
+
+    const dateStrs = dates.map(formatDate);
+
+    for (const sch of schedules) {
+      for (const slot of sch.slots) {
+        if (!GRID_DAYS.includes(slot.day as typeof GRID_DAYS[number])) continue;
+
+        const dayIndex = GRID_DAYS.indexOf(slot.day as typeof GRID_DAYS[number]);
+        const lessonDate = dateStrs[dayIndex];
+
+        const cls = classes.find((c) => c.id === sch.class_id);
+        const className = cls?.name ?? '';
+        const isSharedClass = cls ? (cls as any).shared === true : false;
+
+        const journalEntry = journals.find(
+          (j) => j.class_schedule_id === sch.id && j.slot_id === slot.id && j.lesson_date === lessonDate,
+        );
+
+        const dayExceptions = exceptions.filter(
+          (exc) => dateInRange(lessonDate, exc.start_date, exc.end_date),
+        );
+
+        const replacement = dayExceptions.find((exc) => {
+          if (!exc.affects_slots) return false;
+          if (exc.class_id !== null && exc.class_id !== sch.class_id) return false;
+          if (exc.all_day) return true;
+          if (!exc.start_time || !exc.end_time) return true;
+          return timeOverlaps(slot.start_time, slot.end_time, exc.start_time, exc.end_time);
+        });
+
+        const entry: LessonWithSchedule = {
+          ...slot,
+          classScheduleId: sch.id,
+          classId: sch.class_id,
+          className,
+          isSharedClass,
+          journalEntry,
+          lessonDate,
+          exceptions: dayExceptions,
+        };
+
+        if (replacement) {
+          entry.replacedByException = replacement;
+          entry.discipline = exceptionDisplayName(replacement);
+          entry.custom_discipline = '';
+          entry.bg_color = (replacement.color || '#f59e0b') + '15';
+          entry.border_color = replacement.color || '#f59e0b';
+          if (replacement.location) entry.room = replacement.location;
+        }
+
+        map[slot.day].push(entry);
+      }
+    }
+
+    for (const day of GRID_DAYS) {
+      map[day].sort((a, b) => a.start_time.localeCompare(b.start_time));
+    }
+
+    return map;
+  }, [schedules, journals, classes, dates, exceptions]);
+
+  // Deep-link: open a specific lesson from URL params (date + slot + cs).
+  const deepLinkDate = searchParams.get('date');
+  const deepLinkSlot = searchParams.get('slot');
+  const deepLinkCs = searchParams.get('cs');
+
+  // If a date param is present, snap weekOffset so the requested date is visible.
+  useEffect(() => {
+    if (!deepLinkDate) return;
+    const requested = new Date(deepLinkDate + 'T00:00:00');
+    if (isNaN(requested.getTime())) return;
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    const diffDays = Math.round((requested.getTime() - today.getTime()) / 86400000);
+    const targetWeek = Math.floor(diffDays / 7);
+    setWeekOffset((cur) => (cur === targetWeek ? cur : targetWeek));
+  }, [deepLinkDate]);
+
+  // Once schedules + journals are loaded, find the matching lesson and open it.
+  const attemptedDeepLinkRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!deepLinkDate || !deepLinkSlot || !deepLinkCs) return;
+    if (loadingSchedules) return;
+    const key = `${deepLinkDate}|${deepLinkSlot}|${deepLinkCs}`;
+    if (attemptedDeepLinkRef.current === key) return;
+    attemptedDeepLinkRef.current = key;
+
+    const csId = parseInt(deepLinkCs, 10);
+    for (const day of GRID_DAYS) {
+      const found = (lessonsByDay[day] ?? []).find(
+        (l) => l.classScheduleId === csId && l.id === deepLinkSlot && l.lessonDate === deepLinkDate,
+      );
+      if (found) {
+        setSelectedLesson(found);
+        return;
+      }
+    }
+  }, [deepLinkDate, deepLinkSlot, deepLinkCs, loadingSchedules, lessonsByDay]);
+
+  // Clear deep-link params once consumed so navigation history stays clean.
+  useEffect(() => {
+    if (deepLinkDate || deepLinkSlot || deepLinkCs) {
+      const next = new URLSearchParams(searchParams);
+      next.delete('date'); next.delete('slot'); next.delete('cs');
+      setSearchParams(next, { replace: true });
+    }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [attemptedDeepLinkRef.current]);
+
+  async function handleSaveLesson(lesson: LessonWithSchedule, content: LessonContent, status: LessonStatus) {
+    try {
+      if (lesson.journalEntry) {
+        const updated = await journalApi.update(lesson.journalEntry.id, { status, content });
+        setJournals((prev) => prev.map((j) => (j.id === updated.id ? updated : j)));
+      } else {
+        const created = await journalApi.upsert({
+          class_schedule_id: lesson.classScheduleId,
+          slot_id: lesson.id,
+          lesson_date: lesson.lessonDate,
+          status,
+          content,
+        });
+        setJournals((prev) => [created, ...prev]);
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Erreur lors de la sauvegarde');
+    }
+  }
+
+  function exportDayPdf(day: string, lessons: LessonWithSchedule[]) {
+    const dayIndex = GRID_DAYS.indexOf(day as typeof GRID_DAYS[number]);
+    const dateStr = formatDateLabel(dates[dayIndex]);
+
+    const w = window.open('', '_blank');
+    if (!w) return;
+
+    const html = generateDayPdfHtml(day, dateStr, lessons);
+    w.document.write(html);
+    w.document.close();
+    w.focus();
+    setTimeout(() => { w.print(); }, 300);
+  }
+
+  const hours: number[] = [];
+  for (let h = START_HOUR; h <= END_HOUR; h++) hours.push(h);
+  const gridHeight = (END_HOUR - START_HOUR) * HOUR_HEIGHT;
+
+  if (loading) {
+    return (
+      <AppLayout title="Journal de classe" subtitle="Journal de classe hebdomadaire">
+        <div className="flex items-center justify-center py-20">
+          <Loader2 className="h-8 w-8 animate-spin text-slate-300" />
+        </div>
+      </AppLayout>
+    );
+  }
+
+  return (
+    <AppLayout title="Journal de classe" subtitle="Journal de classe hebdomadaire">
+      {error && (
+        <div className="mb-6 rounded-xl border border-danger-200 bg-danger-50 px-4 py-3 text-sm text-danger-700">
+          {error}
+          <button onClick={() => setError(null)} className="ml-2 text-rose-400 hover:text-danger-600">
+            ×
+          </button>
+        </div>
+      )}
+
+      <div className="mb-6 flex items-center justify-between gap-4">
+        <div className="flex items-center gap-3">
+          <button
+            onClick={() => setWeekOffset((w) => w - 1)}
+            className="inline-flex items-center justify-center w-9 h-9 rounded-lg border border-slate-200 bg-white text-slate-600 transition hover:bg-slate-50"
+          >
+            <ChevronLeft className="h-4 w-4" />
+          </button>
+          <div className="text-sm font-medium text-slate-700 min-w-[140px] text-center">{weekLabel}</div>
+          <button
+            onClick={() => setWeekOffset((w) => w + 1)}
+            className="inline-flex items-center justify-center w-9 h-9 rounded-lg border border-slate-200 bg-white text-slate-600 transition hover:bg-slate-50"
+          >
+            <ChevronRight className="h-4 w-4" />
+          </button>
+          {weekOffset !== 0 && (
+            <button
+              onClick={() => setWeekOffset(0)}
+              className="ml-2 text-xs text-primary-600 hover:text-primary-700 transition"
+            >
+              Aujourd'hui
+            </button>
+          )}
+        </div>
+        {loadingSchedules && <Loader2 className="h-5 w-5 animate-spin text-slate-300" />}
+      </div>
+
+      {schedules.length === 0 ? (
+        <div className="rounded-2xl border-2 border-dashed border-slate-200 bg-white py-16 text-center">
+          <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-slate-100">
+            <Calendar className="h-7 w-7 text-slate-400" />
+          </div>
+          <p className="mt-4 text-sm font-medium text-slate-600">Aucun horaire trouvé</p>
+          <p className="mt-1 text-sm text-slate-400">Créez un horaire dans le module Horaires pour alimenter le journal</p>
+        </div>
+      ) : (
+        <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-sm">
+          <div className="min-w-[900px]">
+            {/* Day headers */}
+            <div className="grid border-b border-slate-200 bg-slate-50/50" style={{ gridTemplateColumns: `56px repeat(${GRID_DAYS.length}, 1fr)` }}>
+              <div className="px-1 py-2 text-[10px] font-semibold text-slate-400 text-center border-r border-slate-200">
+                Heure
+              </div>
+              {GRID_DAYS.map((day, dayIdx) => {
+                const dayLessons = lessonsByDay[day] ?? [];
+                return (
+                  <div
+                    key={day}
+                    className="py-2 text-center border-r border-slate-200 last:border-r-0 flex items-center justify-center gap-2"
+                  >
+                    <div>
+                      <div className="text-xs font-semibold text-slate-700">{day}</div>
+                      <div className="text-[10px] text-slate-400">{formatDateLabel(dates[dayIdx])}</div>
+                    </div>
+                    {dayLessons.length > 0 && (
+                      <button
+                        onClick={() => exportDayPdf(day, dayLessons)}
+                        className="inline-flex items-center justify-center w-6 h-6 rounded-md text-slate-400 hover:text-primary-600 hover:bg-primary-50 transition"
+                        title="Télécharger la journée PDF"
+                      >
+                        <Download className="h-3 w-3" />
+                      </button>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* Time grid */}
+            <div className="relative grid" style={{ gridTemplateColumns: `56px repeat(${GRID_DAYS.length}, 1fr)` }}>
+              {/* Hour column */}
+              <div className="relative border-r border-slate-200" style={{ height: gridHeight }}>
+                {hours.slice(0, -1).map((h) => (
+                  <div
+                    key={h}
+                    className="absolute left-0 right-0 border-b border-slate-100 px-1 text-[10px] text-slate-400 text-right pr-2"
+                    style={{ top: (h - START_HOUR) * HOUR_HEIGHT, height: HOUR_HEIGHT }}
+                  >
+                    {String(h).padStart(2, '0')}h00
+                  </div>
+                ))}
+              </div>
+
+              {/* Day columns */}
+              {GRID_DAYS.map((day, dayIdx) => {
+                const dayLessons = lessonsByDay[day] ?? [];
+                const lessonDateStr = formatDate(dates[dayIdx]);
+                const dayExceptions = exceptions.filter(
+                  (exc) => dateInRange(lessonDateStr, exc.start_date, exc.end_date),
+                );
+                const nonAffecting = dayExceptions.filter((e) => !e.affects_slots);
+
+                return (
+                  <div
+                    key={day}
+                    className="relative border-r border-slate-200 last:border-r-0"
+                    style={{ height: gridHeight }}
+                  >
+                    {/* Hour lines */}
+                    {hours.slice(0, -1).map((h) => (
+                      <div
+                        key={h}
+                        className="absolute left-0 right-0 border-b border-slate-100"
+                        style={{ top: (h - START_HOUR) * HOUR_HEIGHT, height: HOUR_HEIGHT }}
+                      />
+                    ))}
+
+                    {/* Non-affecting exceptions at top */}
+                    {nonAffecting.length > 0 && (
+                      <div className="absolute left-1 right-1 top-1 z-20 space-y-1">
+                        {nonAffecting.map((exc) => (
+                          <div
+                            key={exc.id}
+                            className="flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[9px] font-medium"
+                            style={{ backgroundColor: (exc.color || '#f59e0b') + '15', color: exc.color || '#f59e0b' }}
+                          >
+                            <CalendarX className="h-2.5 w-2.5 flex-shrink-0" />
+                            <span className="truncate">{exc.title || exc.custom_type || exc.type}</span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+
+                    {/* Lesson cards */}
+                    {dayLessons.map((lesson) => {
+                      const status = lesson.journalEntry?.status as LessonStatus | undefined;
+                      const isCompleted = status === 'completed';
+                      const isDraft = status === 'draft';
+                      const dispName = displayDiscipline(lesson.discipline, lesson.custom_discipline);
+                      const lessonContent = lesson.journalEntry?.content as LessonContent | undefined;
+                      const cardBg = lessonContent?.bg_color || lesson.bg_color;
+                      const cardBorder = lessonContent?.border_color || lesson.border_color;
+
+                      const startMin = timeToGridMinutes(lesson.start_time);
+                      const endMin = timeToGridMinutes(lesson.end_time);
+                      const top = (startMin / 60) * HOUR_HEIGHT;
+                      const height = Math.max(((endMin - startMin) / 60) * HOUR_HEIGHT, 28);
+                      const isShort = height < 44;
+                      const isVeryShort = height < 30;
+
+                      return (
+                        <button
+                          key={lesson.id}
+                          onClick={() => setSelectedLesson(lesson)}
+                          className="absolute left-1 right-1 rounded-lg border-2 overflow-hidden z-10 transition hover:shadow-md hover:z-20 group text-left"
+                          style={{
+                            top,
+                            height,
+                            backgroundColor: cardBg,
+                            borderColor: cardBorder,
+                          }}
+                        >
+                          <div className="flex items-start justify-between gap-1 px-1.5 pt-1">
+                            <div className="flex items-center gap-0.5 text-[9px] font-semibold text-slate-500">
+                              <Clock className="h-2.5 w-2.5" />
+                              {lesson.start_time}
+                            </div>
+                            <div className="flex items-center gap-0.5">
+                              {lesson.replacedByException && (
+                                <span className="inline-flex items-center gap-0.5 rounded-full px-1 py-0.5 text-[8px] font-medium border" style={{ backgroundColor: (lesson.replacedByException.color || '#f59e0b') + '20', borderColor: (lesson.replacedByException.color || '#f59e0b') + '60', color: lesson.replacedByException.color || '#f59e0b' }}>
+                                  <CalendarX className="h-2 w-2" />
+                                </span>
+                              )}
+                              {isCompleted && (
+                                <span className="inline-flex items-center justify-center rounded-full bg-emerald-500 border border-emerald-600 w-4 h-4 text-white shadow-sm">
+                                  <Check className="h-2.5 w-2.5 stroke-[3]" />
+                                </span>
+                              )}
+                              {isDraft && (
+                                <span className="inline-flex items-center rounded-full bg-orange-50 border border-orange-200 px-1 py-0.5 text-[8px] font-medium text-orange-700">
+                                  <CircleDot className="h-2 w-2" />
+                                </span>
+                              )}
+                              {!status && !lesson.replacedByException && (
+                                <span className="inline-flex items-center rounded-full bg-slate-50 border border-slate-200 px-1 py-0.5 text-[8px] font-medium text-slate-400">
+                                  <CircleDot className="h-2 w-2" />
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                          <div className="px-1.5 mt-0.5 text-[10px] font-bold text-slate-800 leading-tight truncate">{dispName}</div>
+                          {!isVeryShort && lesson.className && (
+                            <div className="px-1.5 mt-0.5 text-[9px] text-slate-500 truncate flex items-center gap-0.5">
+                              {lesson.isSharedClass && <span title="Classe partagée">👥</span>}
+                              {lesson.className}
+                            </div>
+                          )}
+                          {!isShort && lesson.room && (
+                            <div className="px-1.5 mt-0.5 text-[8px] text-slate-400 truncate">Salle: {lesson.room}</div>
+                          )}
+                        </button>
+                      );
+                    })}
+
+                    {dayLessons.length === 0 && nonAffecting.length === 0 && (
+                      <div className="absolute inset-2 rounded-lg border-2 border-dashed border-slate-100 flex items-center justify-center text-xs text-slate-300 pointer-events-none">
+                        Libre
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {selectedLesson && (
+        <LessonDetailModal
+          lesson={selectedLesson}
+          classes={classes}
+          onClose={() => setSelectedLesson(null)}
+          onSave={(content, status) => {
+            handleSaveLesson(selectedLesson, content, status);
+            setSelectedLesson(null);
+          }}
+        />
+      )}
+    </AppLayout>
+  );
+}
+
+function generateDayPdfHtml(day: string, dateStr: string, lessons: LessonWithSchedule[]): string {
+  const lessonsHtml = lessons.map((lesson) => {
+    const content = lesson.journalEntry?.content as LessonContent | undefined;
+    const dispName = displayDiscipline(lesson.discipline, lesson.custom_discipline);
+    const status = lesson.journalEntry?.status === 'completed' ? 'Terminé' : lesson.journalEntry?.status === 'draft' ? 'Brouillon' : 'Nouveau';
+    const isReplaced = !!lesson.replacedByException;
+    const specificsText = content?.specifics?.trim()
+      || (!isReplaced && !content && lesson.recurring_specifics?.trim())
+      || '';
+
+    const disciplines = content?.is_interdisciplinary && content.additional_disciplines.length > 0
+      ? [dispName, ...content.additional_disciplines].join(', ')
+      : dispName;
+
+    const perObjLabels = content?.per_objectives?.length
+      ? content.per_objectives.map((code) => {
+          return code;
+        }).join(', ')
+      : '';
+
+    const observationsHtml = content?.observations?.length
+      ? content.observations.map((o) => `<div class="obs-item"><span class="obs-student">${o.student_name}:</span> <span class="obs-text">${o.text}</span></div>`).join('')
+      : '<div class="obs-empty">Aucune observation</div>';
+
+    const interventionStyle = 'border-left: 3px solid #8b5cf6; background: #f5f3ff; padding: 6px 10px; margin-top: 4px; border-radius: 0 4px 4px 0;';
+
+    const operationalIntervention = content?.has_operational_intervention && content?.intervention_operational?.trim()
+      ? `<div style="${interventionStyle}"><div class="phase-label" style="color: #7c3aed;">Commentaires intervenant</div><div class="phase-content">${content.intervention_operational}</div></div>`
+      : '';
+
+    const phasesHtml = [
+      { label: 'Ouverture', value: content?.opening, intervention: content?.has_opening_intervention ? content?.intervention_opening : '' },
+      { label: 'Déroulement', value: content?.main_activity, intervention: content?.has_main_intervention ? content?.intervention_main : '' },
+      { label: 'Transition', value: content?.transition, intervention: '' },
+      { label: 'Clôture', value: content?.closing, intervention: content?.has_closing_intervention ? content?.intervention_closing : '' },
+    ].filter((p) => p.value?.trim() || p.intervention?.trim()).map((p) =>
+      `<div class="phase"><div class="phase-label">${p.label}</div>${p.value?.trim() ? `<div class="phase-content">${p.value}</div>` : ''}${p.intervention?.trim() ? `<div style="${interventionStyle}"><div class="phase-label" style="color: #7c3aed;">Commentaires intervenant</div><div class="phase-content">${p.intervention}</div></div>` : ''}</div>`
+    ).join('');
+
+    return `
+      <div class="lesson">
+        <div class="lesson-header">
+          <div class="lesson-time">${lesson.start_time} – ${lesson.end_time}</div>
+          <div class="lesson-status status-${lesson.journalEntry?.status ?? 'new'}">${status}</div>
+        </div>
+        <div class="lesson-title">${disciplines}</div>
+        <div class="lesson-meta">
+          <span>Classe : ${lesson.className || '—'}</span>
+          <span>Salle : ${lesson.room || '—'}</span>
+        </div>
+        ${specificsText ? `<div class="section"><div class="section-title">Spécificités</div><div class="section-content">${specificsText}</div></div>` : ''}
+        ${perObjLabels ? `<div class="section"><div class="section-title">Objectifs PER</div><div class="section-content">${perObjLabels}</div></div>` : ''}
+        ${content?.operational_objectives ? `<div class="section"><div class="section-title">Objectifs opérationnels</div><div class="section-content">${content.operational_objectives}</div></div>` : ''}
+        ${operationalIntervention ? `<div class="section">${operationalIntervention}</div>` : ''}
+        ${content?.differentiation ? `<div class="section"><div class="section-title">Différenciation</div><div class="section-content">${content.differentiation}</div></div>` : ''}
+        ${phasesHtml ? `<div class="section"><div class="section-title">Déroulement de la leçon</div>${phasesHtml}</div>` : ''}
+        <div class="section"><div class="section-title">Observations</div>${observationsHtml}</div>
+      </div>
+    `;
+  }).join('');
+
+  return `<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<title>Journal de classe - ${day} ${dateStr}</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; color: #1e293b; padding: 24px; max-width: 800px; margin: 0 auto; }
+  h1 { font-size: 20px; color: #2563eb; margin-bottom: 4px; }
+  .date { font-size: 14px; color: #64748b; margin-bottom: 24px; }
+  .lesson { border: 1px solid #e2e8f0; border-radius: 8px; padding: 16px; margin-bottom: 16px; page-break-inside: avoid; }
+  .lesson-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+  .lesson-time { font-size: 13px; font-weight: 600; color: #475569; }
+  .lesson-status { font-size: 11px; padding: 2px 8px; border-radius: 12px; font-weight: 500; }
+  .status-completed { background: #d1fae5; color: #065f46; }
+  .status-draft { background: #ffedd5; color: #9a3412; }
+  .status-new { background: #f1f5f9; color: #64748b; }
+  .lesson-title { font-size: 16px; font-weight: 700; color: #1e293b; margin-bottom: 4px; }
+  .lesson-meta { font-size: 12px; color: #64748b; margin-bottom: 12px; display: flex; gap: 16px; }
+  .section { margin-top: 12px; }
+  .section-title { font-size: 11px; font-weight: 600; color: #2563eb; margin-bottom: 4px; text-transform: uppercase; letter-spacing: 0.5px; }
+  .section-content { font-size: 13px; color: #334155; white-space: pre-wrap; }
+  .phase { margin-bottom: 8px; padding-left: 12px; border-left: 3px solid #e2e8f0; }
+  .phase-label { font-size: 11px; font-weight: 600; color: #475569; margin-bottom: 2px; }
+  .phase-content { font-size: 13px; color: #334155; white-space: pre-wrap; }
+  .obs-item { font-size: 12px; color: #334155; margin-bottom: 4px; }
+  .obs-student { font-weight: 600; color: #1e293b; }
+  .obs-text { color: #475569; }
+  .obs-empty { font-size: 12px; color: #94a3b8; font-style: italic; }
+  ${PDF_PRINT_FOOTER_CSS}
+  @media print {
+    body { padding: 0; }
+    ${PDF_PAGE_MARGIN_BOTTOM}
+  }
+</style>
+</head>
+<body>
+  <img src="${window.location.origin}/Yxoria_Plan.png" alt="Yxoria Plan" style="width:88px;height:88px;object-fit:contain;display:block;margin-bottom:14px">
+  <h1>Journal de classe</h1>
+  <div class="date">${day} ${dateStr}</div>
+  ${lessonsHtml}
+  ${pdfPrintFooterHtml()}
+</body>
+</html>`;
+}

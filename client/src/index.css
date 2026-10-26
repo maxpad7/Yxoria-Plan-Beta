@@ -1,0 +1,192 @@
+@import url('https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&display=swap');
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html {
+    font-family: 'Poppins', ui-sans-serif, system-ui, -apple-system, sans-serif;
+  }
+  body {
+    @apply text-slate-700 antialiased;
+    background-color: #f1f5f9;
+    background-image:
+      radial-gradient(at 0% 0%, var(--color-primary-600, #2563eb) / 0.06, transparent 50%),
+      radial-gradient(at 98% 1%, color-mix(in srgb, var(--color-secondary-500, #06b6d4) 6%, transparent), transparent 50%),
+      radial-gradient(at 50% 100%, color-mix(in srgb, var(--color-primary-500, #3b82f6) 4%, transparent), transparent 50%);
+    background-attachment: fixed;
+  }
+  h1, h2, h3, h4 {
+    @apply text-slate-900;
+  }
+}
+
+@layer components {
+  /* ---- Premium Cards ---- */
+  .card {
+    @apply rounded-2xl border border-slate-200/70 bg-white shadow-card;
+  }
+  .card-premium {
+    @apply rounded-2xl border border-slate-200/60 bg-white shadow-card transition-all duration-300;
+    background-image: linear-gradient(135deg, rgb(255 255 255 / 0.8) 0%, rgb(255 255 255 / 1) 100%);
+  }
+  .card-premium:hover {
+    @apply border-primary-200 shadow-card-hover;
+    transform: translateY(-2px);
+  }
+  .card-hover {
+    @apply transition-all duration-300 hover:shadow-card-hover hover:border-primary-200;
+  }
+  .card-glow {
+    @apply rounded-2xl border border-primary-100/60 bg-white shadow-card;
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--color-primary-600, #2563eb) 3%, transparent), 0 4px 6px -1px color-mix(in srgb, var(--color-primary-600, #2563eb) 4%, transparent), 0 2px 4px -2px color-mix(in srgb, var(--color-primary-600, #2563eb) 3%, transparent);
+  }
+  .card-pad {
+    @apply p-5;
+  }
+
+  /* Gradient accent strip for top of cards */
+  .card-accent-top {
+    @apply relative overflow-hidden;
+  }
+  .card-accent-top::before {
+    content: '';
+    @apply absolute top-0 left-0 right-0 h-1;
+    background: linear-gradient(to right, var(--color-primary-600, #2563eb), var(--color-secondary-500, #06b6d4), var(--color-primary-700, #1d4ed8));
+  }
+
+  /* ---- Premium Buttons ---- */
+  .btn {
+    @apply inline-flex items-center justify-center gap-2 rounded-xl text-sm font-semibold transition-all duration-200 disabled:opacity-50 disabled:cursor-not-allowed focus:outline-none focus:ring-2 focus:ring-offset-1;
+  }
+  .btn-sm {
+    @apply px-3 py-1.5 text-xs;
+  }
+  .btn-md {
+    @apply px-4 py-2.5;
+  }
+  .btn-primary {
+    @apply text-white shadow-sm;
+    background: linear-gradient(135deg, var(--color-primary-600, #2563eb) 0%, var(--color-primary-700, #1d4ed8) 100%);
+  }
+  .btn-primary:hover {
+    background: linear-gradient(135deg, var(--color-primary-700, #1d4ed8) 0%, var(--color-primary-800, #1e40af) 100%);
+    box-shadow: 0 4px 14px 0 color-mix(in srgb, var(--color-primary-600, #2563eb) 35%, transparent);
+    transform: translateY(-1px);
+  }
+  .btn-secondary {
+    @apply border border-slate-200 bg-white text-slate-700 hover:border-primary-300 hover:text-primary-700;
+  }
+  .btn-secondary:hover {
+    @apply bg-primary-50;
+  }
+  .btn-danger {
+    @apply text-white shadow-sm;
+    background: linear-gradient(135deg, #ef4444 0%, #dc2626 100%);
+  }
+  .btn-danger:hover {
+    box-shadow: 0 4px 14px 0 rgb(239 68 68 / 0.3);
+    transform: translateY(-1px);
+  }
+  .btn-success {
+    @apply text-white shadow-sm;
+    background: linear-gradient(135deg, #22c55e 0%, #16a34a 100%);
+  }
+  .btn-success:hover {
+    box-shadow: 0 4px 14px 0 rgb(34 197 94 / 0.3);
+    transform: translateY(-1px);
+  }
+  .btn-ghost {
+    @apply text-slate-600 hover:bg-slate-100 hover:text-slate-900;
+  }
+
+  /* ---- Premium Inputs ---- */
+  .input-base {
+    @apply w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 transition-all duration-150;
+  }
+  .input-base:focus {
+    @apply border-primary-500 outline-none;
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-primary-600, #2563eb) 12%, transparent);
+  }
+  .input-lg {
+    @apply px-4 py-3;
+  }
+  .label-base {
+    @apply block text-sm font-medium text-slate-700 mb-1.5;
+  }
+
+  /* ---- Premium Badges ---- */
+  .badge {
+    @apply inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-semibold;
+  }
+  .badge-primary {
+    @apply bg-primary-50 text-primary-700 ring-1 ring-inset ring-primary-200;
+  }
+  .badge-secondary {
+    @apply bg-secondary-50 text-secondary-700 ring-1 ring-inset ring-secondary-200;
+  }
+  .badge-accent {
+    @apply bg-accent-50 text-accent-700 ring-1 ring-inset ring-accent-200;
+  }
+  .badge-pink {
+    @apply bg-pinkaccent-50 text-pinkaccent-700 ring-1 ring-inset ring-pinkaccent-200;
+  }
+  .badge-success {
+    @apply bg-success-50 text-success-700 ring-1 ring-inset ring-success-200;
+  }
+  .badge-warning {
+    @apply bg-warning-50 text-warning-700 ring-1 ring-inset ring-warning-200;
+  }
+  .badge-danger {
+    @apply bg-danger-50 text-danger-700 ring-1 ring-inset ring-danger-200;
+  }
+  .badge-slate {
+    @apply bg-slate-100 text-slate-600 ring-1 ring-inset ring-slate-200;
+  }
+
+  /* ---- Premium Tables ---- */
+  .table-base {
+    @apply w-full text-sm;
+  }
+  .table-base thead th {
+    @apply px-4 py-3.5 text-left text-xs font-semibold uppercase tracking-wide text-slate-500 border-b border-slate-200;
+    background: linear-gradient(to bottom, #f8fafc, #f1f5f9);
+  }
+  .table-base tbody td {
+    @apply px-4 py-3 border-b border-slate-100 text-slate-700;
+  }
+  .table-base tbody tr {
+    @apply transition-colors hover:bg-primary-50/50;
+  }
+
+  /* ---- Page header accent ---- */
+  .page-title-accent {
+    @apply relative;
+  }
+  .page-title-accent::before {
+    content: '';
+    @apply absolute -left-3 top-1 bottom-1 w-1 rounded-full;
+    background: linear-gradient(to bottom, var(--color-primary-600, #2563eb), var(--color-secondary-500, #06b6d4));
+  }
+
+  /* ---- Navigation pills ---- */
+  .nav-pill {
+    @apply flex items-center gap-2 px-3.5 py-2 text-sm font-semibold rounded-xl transition-all duration-200 whitespace-nowrap;
+  }
+  .nav-pill-active {
+    @apply text-white;
+    background: linear-gradient(135deg, var(--color-primary-600, #2563eb) 0%, var(--color-secondary-500, #06b6d4) 100%);
+    box-shadow: 0 2px 8px -2px color-mix(in srgb, var(--color-primary-600, #2563eb) 40%, transparent);
+  }
+  .nav-pill-inactive {
+    @apply text-slate-600 hover:bg-white hover:text-primary-700;
+  }
+  .nav-pill-group-active {
+    @apply text-primary-700 bg-primary-50;
+  }
+
+  .schedule-grid-wrapper {
+    @apply relative isolate;
+  }
+}

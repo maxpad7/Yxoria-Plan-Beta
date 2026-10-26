@@ -1,0 +1,178 @@
+import { Router, Response } from 'express';
+import prisma from '../lib/prisma.js';
+import { authMiddleware, AuthedRequest } from '../middleware/auth.js';
+import { getAccessibleShares } from '../lib/share-helpers.js';
+
+const router = Router();
+
+router.use(authMiddleware);
+
+interface ClassBody {
+  name?: string;
+  level?: string;
+  school_year?: string;
+  school_year_id?: number | null;
+  description?: string;
+  archived?: boolean;
+}
+
+// Returns a flat array: own classes + accepted shared classes merged together.
+// Shared classes are marked with `shared: true`, owner info, and permission.
+router.get('/', async (req: AuthedRequest, res: Response) => {
+  try {
+    const schoolYearId = req.query.school_year_id ? parseInt(req.query.school_year_id as string, 10) : undefined;
+    const where: { user_id: number; school_year_id?: number } = { user_id: req.user!.userId };
+    if (schoolYearId !== undefined) where.school_year_id = schoolYearId;
+
+    const ownClasses = await prisma.class.findMany({
+      where,
+      orderBy: { created_at: 'desc' },
+    });
+
+    // Only accepted shares matching the active school year
+    const shares = await getAccessibleShares(req.user!.userId, schoolYearId ?? undefined);
+    if (shares.length === 0) {
+      return res.json(ownClasses);
+    }
+
+    const ownerClassMap = new Map<number, number[]>();
+    const permissionByClass = new Map<number, { owner_user_id: number; permission: 'read' | 'write'; share_id: number }>();
+    for (const s of shares) {
+      const arr = ownerClassMap.get(s.owner_user_id) ?? [];
+      for (const cid of s.class_ids) {
+        arr.push(cid);
+        const existing = permissionByClass.get(cid);
+        if (!existing || (s.permission === 'write' && existing.permission === 'read')) {
+          permissionByClass.set(cid, { owner_user_id: s.owner_user_id, permission: s.permission, share_id: s.share_id });
+        }
+      }
+      ownerClassMap.set(s.owner_user_id, arr);
+    }
+
+    const sharedClassEntries: any[] = [];
+    for (const [ownerId, classIds] of ownerClassMap) {
+      const owner = await (prisma as any).user.findUnique({ where: { id: ownerId } });
+      for (const cid of classIds) {
+        const meta = permissionByClass.get(cid);
+        if (!meta) continue;
+        const cls = await prisma.class.findUnique({ where: { id: cid } });
+        if (!cls) continue;
+        sharedClassEntries.push({
+          ...cls,
+          shared: true,
+          owner_user_id: ownerId,
+          owner_name: owner ? `${owner.firstname} ${owner.lastname}` : '—',
+          owner_email: owner ? owner.email : '—',
+          share_permission: meta.permission,
+          share_id: meta.share_id,
+        });
+      }
+    }
+
+    const ownIds = new Set(ownClasses.map((c: any) => c.id));
+    const dedupShared = sharedClassEntries.filter((c) => !ownIds.has(c.id));
+    const merged = [...ownClasses, ...dedupShared];
+
+    return res.json(merged);
+  } catch (err) {
+    console.error('Get classes error:', err);
+    return res.status(500).json({ error: 'Erreur serveur' });
+  }
+});
+
+router.post('/', async (req: AuthedRequest, res: Response) => {
+  try {
+    const { name, level, school_year, school_year_id, description } = req.body as ClassBody;
+
+    if (!name || !level || !school_year) {
+      return res.status(400).json({ error: 'Nom, niveau et année scolaire sont obligatoires' });
+    }
+
+    const newClass = await prisma.class.create({
+      data: {
+        user_id: req.user!.userId,
+        school_year_id: school_year_id ?? null,
+        name,
+        level,
+        school_year,
+        description: description || '',
+        archived: false,
+      },
+    });
+
+    return res.status(201).json(newClass);
+  } catch (err) {
+    console.error('Create class error:', err);
+    return res.status(500).json({ error: 'Erreur serveur' });
+  }
+});
+
+async function canModifyClass(userId: number, classId: number): Promise<boolean> {
+  const existing = await prisma.class.findUnique({ where: { id: classId } });
+  if (!existing) return false;
+  return existing.user_id === userId;
+}
+
+router.put('/:id', async (req: AuthedRequest, res: Response) => {
+  try {
+    const id = parseInt(req.params.id, 10);
+    if (isNaN(id)) {
+      return res.status(400).json({ error: 'ID invalide' });
+    }
+
+    if (!(await canModifyClass(req.user!.userId, id))) {
+      return res.status(403).json({ error: 'Accès non autorisé' });
+    }
+
+    const existing = await prisma.class.findUnique({ where: { id } });
+    if (!existing) {
+      return res.status(404).json({ error: 'Classe introuvable' });
+    }
+
+    const { name, level, school_year, school_year_id, description, archived } = req.body as ClassBody;
+
+    const updated = await prisma.class.update({
+      where: { id },
+      data: {
+        ...(name !== undefined && { name }),
+        ...(level !== undefined && { level }),
+        ...(school_year !== undefined && { school_year }),
+        ...(school_year_id !== undefined && { school_year_id }),
+        ...(description !== undefined && { description }),
+        ...(archived !== undefined && { archived }),
+      },
+    });
+
+    return res.json(updated);
+  } catch (err) {
+    console.error('Update class error:', err);
+    return res.status(500).json({ error: 'Erreur serveur' });
+  }
+});
+
+router.delete('/:id', async (req: AuthedRequest, res: Response) => {
+  try {
+    const id = parseInt(req.params.id, 10);
+    if (isNaN(id)) {
+      return res.status(400).json({ error: 'ID invalide' });
+    }
+
+    if (!(await canModifyClass(req.user!.userId, id))) {
+      return res.status(403).json({ error: 'Accès non autorisé' });
+    }
+
+    const existing = await prisma.class.findUnique({ where: { id } });
+    if (!existing) {
+      return res.status(404).json({ error: 'Classe introuvable' });
+    }
+
+    await prisma.class.delete({ where: { id } });
+
+    return res.json({ message: 'Classe supprimée avec succès' });
+  } catch (err) {
+    console.error('Delete class error:', err);
+    return res.status(500).json({ error: 'Erreur serveur' });
+  }
+});
+
+export default router;

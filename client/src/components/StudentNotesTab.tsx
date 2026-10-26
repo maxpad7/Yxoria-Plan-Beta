@@ -1,0 +1,219 @@
+import { useState, useEffect, useMemo } from 'react';
+import {
+  BookOpen, Loader2, FileDown, TrendingUp, GraduationCap,
+} from 'lucide-react';
+import {
+  evaluationsApi, studentsApi,
+  type EvaluationItem, type StudentItem,
+} from '@/lib/api';
+import { useSchoolYear } from '@/lib/school-year-context';
+import { useNotesPref } from '@/lib/notes-preferences';
+import { PDF_PRINT_FOOTER_CSS, pdfPrintFooterHtml, PDF_PAGE_MARGIN_BOTTOM } from '@/lib/pdf-footer';
+import {
+  computeStudentAverages, semesterLabel, scoreColor, formatHundredth,
+  SEMESTERS,
+} from '@/lib/notes-averages';
+
+interface StudentNotesTabProps {
+  studentId: number;
+  classId: number;
+  yearName: string;
+  onError: (msg: string) => void;
+}
+
+export default function StudentNotesTab({ studentId, classId, yearName, onError }: StudentNotesTabProps) {
+  const { activeYearId } = useSchoolYear();
+  const { pref } = useNotesPref();
+  const [evaluations, setEvaluations] = useState<EvaluationItem[]>([]);
+  const [student, setStudent] = useState<StudentItem | null>(null);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    let cancelled = false;
+    async function load() {
+      setLoading(true);
+      try {
+        const [evs, stu] = await Promise.all([
+          evaluationsApi.list(activeYearId ? { school_year_id: activeYearId } : undefined),
+          studentsApi.list(classId),
+        ]);
+        if (cancelled) return;
+        const studentEvs = evs
+          .filter((e) => e.class_id === classId)
+          .map((e) => ({ ...e, grades: (e.grades ?? []).filter((g) => g.student_id === studentId) }));
+        setEvaluations(studentEvs);
+        setStudent(stu.find((s) => s.id === studentId) ?? null);
+      } catch (err) {
+        if (!cancelled) onError(err instanceof Error ? err.message : 'Erreur');
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    }
+    load();
+    return () => { cancelled = true; };
+  }, [studentId, classId, activeYearId, onError]);
+
+  const averages = useMemo(() => computeStudentAverages(evaluations, studentId), [evaluations, studentId]);
+
+  const hasAnyAverages = SEMESTERS.some((sem) => {
+    const a = averages[sem];
+    return a && Object.keys(a.disciplines).length > 0;
+  });
+
+  function exportPdf() {
+    if (!student) return;
+    const semHtml = SEMESTERS.map((sem) => {
+      const a = averages[sem];
+      if (!a || Object.keys(a.disciplines).length === 0) return '';
+      const discRows = Object.entries(a.disciplines).sort(([x], [y]) => x.localeCompare(y)).map(([disc, pair]) => {
+        const realPart = pref.showDetailedAverages
+          ? `<span class="real">Réelle ${formatHundredth(pair.real)}</span>`
+          : '';
+        return `<div class="disc-row"><span class="disc-name">${disc}</span><span class="disc-official">${pair.official}</span>${realPart}</div>`;
+      }).join('');
+      const overallBlock = pref.showOverallAverage && a.overall
+        ? `<div class="overall-row"><span class="overall-label">Moyenne générale</span><span class="overall-value">${a.overall.official}</span>${pref.showDetailedAverages ? `<span class="real">Réelle ${formatHundredth(a.overall.real)}</span>` : ''}</div>`
+        : '';
+      return `
+        <div class="semester">
+          <div class="sem-title">${semesterLabel(sem)}</div>
+          ${discRows}
+          ${overallBlock}
+        </div>
+      `;
+    }).filter(Boolean).join('');
+
+    const w = window.open('', '_blank');
+    if (!w) return;
+    w.document.write(`<!DOCTYPE html>
+<html lang="fr"><head><meta charset="UTF-8">
+<title>Notes - ${student.lastname} ${student.firstname}</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; color: #1e293b; padding: 24px; max-width: 700px; margin: 0 auto; }
+  h1 { font-size: 22px; color: #2563eb; margin-bottom: 4px; }
+  .meta { font-size: 13px; color: #64748b; margin-bottom: 8px; }
+  .export-date { font-size: 11px; color: #94a3b8; margin-bottom: 20px; }
+  .semester { margin-bottom: 20px; border: 1px solid #e2e8f0; border-radius: 12px; padding: 16px; }
+  .sem-title { font-size: 16px; font-weight: 700; color: #2563eb; margin-bottom: 12px; padding-bottom: 8px; border-bottom: 2px solid #e2e8f0; }
+  .disc-row { display: flex; justify-content: space-between; align-items: center; padding: 6px 0; border-bottom: 1px solid #f1f5f9; }
+  .disc-name { font-weight: 500; color: #475569; flex: 1; }
+  .disc-official { font-size: 18px; font-weight: 800; color: #2563eb; margin-left: auto; }
+  .real { font-size: 12px; color: #94a3b8; margin-left: 12px; }
+  .overall-row { display: flex; justify-content: space-between; align-items: center; padding: 10px 0 4px; margin-top: 8px; border-top: 2px solid #2563eb; }
+  .overall-label { font-weight: 700; color: #1e293b; text-transform: uppercase; font-size: 12px; letter-spacing: 1px; flex: 1; }
+  .overall-value { font-size: 22px; font-weight: 800; color: #2563eb; margin-left: auto; }
+  ${PDF_PRINT_FOOTER_CSS}
+  @media print { body { padding: 12px; } ${PDF_PAGE_MARGIN_BOTTOM} }
+</style>
+</head><body>
+  <img src="${window.location.origin}/Yxoria_Plan.png" alt="Yxoria Plan" style="width:88px;height:88px;object-fit:contain;display:block;margin-bottom:14px">
+  <h1>Notes</h1>
+  <div class="meta">${student.lastname} ${student.firstname} — Année: ${yearName}</div>
+  <div class="export-date">Exporté le ${new Date().toLocaleDateString('fr-FR')} · maxpad.ch</div>
+  ${semHtml || '<p style="color:#94a3b8">Aucune note enregistrée.</p>'}
+  ${pdfPrintFooterHtml()}
+</body></html>`);
+    w.document.close();
+    w.focus();
+    setTimeout(() => { w.print(); }, 300);
+  }
+
+  if (loading) {
+    return (
+      <div className="flex items-center justify-center py-20">
+        <Loader2 className="h-8 w-8 animate-spin text-slate-300" />
+      </div>
+    );
+  }
+
+  if (!hasAnyAverages) {
+    return (
+      <div className="rounded-2xl border-2 border-dashed border-slate-200 bg-white py-16 text-center">
+        <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-slate-100">
+          <GraduationCap className="h-7 w-7 text-slate-400" />
+        </div>
+        <p className="mt-4 text-sm font-medium text-slate-600">Aucune note</p>
+        <p className="mt-1 text-sm text-slate-400">Cet élève n'a pas encore de notes pour cette année</p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-5">
+      <div className="flex items-center justify-between">
+        <h3 className="text-lg font-bold text-slate-900">Moyennes par semestre</h3>
+        <button
+          onClick={exportPdf}
+          className="inline-flex items-center gap-2 rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-600 transition hover:bg-slate-50"
+        >
+          <FileDown className="h-4 w-4" /> PDF Notes
+        </button>
+      </div>
+
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        {SEMESTERS.map((sem) => {
+          const a = averages[sem];
+          if (!a || Object.keys(a.disciplines).length === 0) {
+            return (
+              <div key={sem} className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+                <h4 className="font-semibold text-slate-900 mb-3 flex items-center gap-2">
+                  <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-emerald-100 text-xs font-bold text-emerald-700">{sem}</span>
+                  {semesterLabel(sem)}
+                </h4>
+                <p className="text-sm text-slate-400">Aucune note comptabilisée</p>
+              </div>
+            );
+          }
+          return (
+            <div key={sem} className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+              <h4 className="font-semibold text-slate-900 mb-4 flex items-center gap-2">
+                <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-emerald-100 text-xs font-bold text-emerald-700">{sem}</span>
+                {semesterLabel(sem)}
+              </h4>
+              <div className="space-y-2.5">
+                {Object.entries(a.disciplines).sort(([x], [y]) => x.localeCompare(y)).map(([disc, pair]) => (
+                  <div key={disc} className="flex items-center justify-between py-1.5 border-b border-slate-50 last:border-0">
+                    <span className="flex items-center gap-2 text-sm text-slate-600">
+                      <BookOpen className="h-3.5 w-3.5 text-slate-400" />
+                      {disc}
+                    </span>
+                    <div className="flex items-baseline gap-2">
+                      <span className={`text-base font-bold rounded px-2 py-0.5 ${scoreColor(pair.official)}`}>
+                        {pair.official}
+                      </span>
+                      {pref.showDetailedAverages && (
+                        <span className="text-xs text-slate-400">réelle: {formatHundredth(pair.real)}</span>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+              {pref.showOverallAverage && a.overall && (
+                <div className="mt-4 pt-3 border-t-2 border-primary-200 flex items-center justify-between">
+                  <span className="flex items-center gap-1.5 text-xs font-bold text-slate-700 uppercase tracking-wide">
+                    <TrendingUp className="h-4 w-4 text-primary-600" /> Moyenne générale
+                  </span>
+                  <div className="flex items-baseline gap-2">
+                    <span className={`text-xl font-bold rounded-lg px-2.5 py-0.5 ${scoreColor(a.overall.official)}`}>
+                      {a.overall.official}
+                    </span>
+                    {pref.showDetailedAverages && (
+                      <span className="text-xs text-slate-400">réelle: {formatHundredth(a.overall.real)}</span>
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </div>
+
+      {!pref.showOverallAverage && (
+        <p className="text-xs text-slate-400">
+          La moyenne générale n'est pas affichée. Activez-la dans les paramètres du module Notes.
+        </p>
+      )}
+    </div>
+  );
+}
