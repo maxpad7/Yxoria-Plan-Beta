@@ -1,17 +1,8 @@
-import { PrismaClient } from '@prisma/client';
-import { createMemoryClient, MemoryPrismaClient } from '../lib/memory-db.js';
+import '../lib/env.js';
+import prisma from '../lib/prisma.js';
 import bcrypt from 'bcryptjs';
 
-type DbClient = PrismaClient | MemoryPrismaClient;
-
-function isDatabaseConfigured(): boolean {
-  const url = process.env.DATABASE_URL;
-  if (!url || url.trim() === '') return false;
-  if (url.includes('your-') || url.includes('placeholder') || url.includes('password@localhost')) {
-    return false;
-  }
-  return true;
-}
+type DbClient = typeof prisma;
 
 interface SeedObjective {
   code: string;
@@ -92,8 +83,8 @@ async function getOrCreateAdminUser(db: DbClient): Promise<number> {
 }
 
 async function seed() {
-  const db: DbClient = isDatabaseConfigured() ? new PrismaClient() : createMemoryClient();
-  const mode = isDatabaseConfigured() ? 'Prisma/MySQL' : 'mémoire locale';
+  const db = prisma;
+  const mode = process.env.DATABASE_URL && !process.env.DATABASE_URL.includes('placeholder') ? 'Prisma/MySQL' : 'mémoire locale';
   console.log(`\n[SEED] Mode: ${mode}`);
   console.log(`[SEED] Importation des objectifs PER Cycle 1...`);
 
@@ -144,9 +135,7 @@ async function seed() {
   }
   console.log(`========================================\n`);
 
-  if (isDatabaseConfigured()) {
-    await (db as PrismaClient).$disconnect();
-  }
+  await (db as any).$disconnect();
 }
 
 seed().catch((err) => {
