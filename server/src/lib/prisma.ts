@@ -1,3 +1,4 @@
+import './env.js';
 import { PrismaClient } from '@prisma/client';
 import { createMemoryClient, MemoryPrismaClient } from './memory-db.js';
 

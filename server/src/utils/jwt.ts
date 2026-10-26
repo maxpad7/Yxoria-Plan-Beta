@@ -1,3 +1,4 @@
+import '../lib/env.js';
 import jwt, { SignOptions } from 'jsonwebtoken';
 
 const isProduction = process.env.NODE_ENV === 'production';

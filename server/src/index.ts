@@ -1,6 +1,6 @@
 import express from 'express';
 import cors from 'cors';
-import dotenv from 'dotenv';
+import './lib/env.js';
 import path from 'path';
 import fs from 'fs';
 import authRoutes from './routes/auth.js';
@@ -32,15 +32,7 @@ import userPreferenceRoutes from './routes/user-preferences.js';
 import prisma from './lib/prisma.js';
 import { startAutoBackupScheduler } from './lib/backup-scheduler.js';
 
-// Load .env from multiple candidate locations (local dev / Infomaniak deploy)
-const envCandidates = ['../.env', './.env', '.env'];
-for (const p of envCandidates) {
-  if (fs.existsSync(path.resolve(process.cwd(), p))) {
-    dotenv.config({ path: p });
-    break;
-  }
-}
-
+// .env is loaded by ./lib/env.js (imported above) before any module reads process.env.
 const isProduction = process.env.NODE_ENV === 'production';
 
 const app = express();
