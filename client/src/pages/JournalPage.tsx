@@ -153,8 +153,10 @@ export default function JournalPage() {
         const isSharedClass = cls ? (cls as any).shared === true : false;
 
         const journalEntry = journals.find(
-          (j) => j.class_schedule_id === sch.id && j.slot_id === slot.id && j.lesson_date === lessonDate,
-        );
+  (j) => j.schedule_id === sch.id &&
+         j.slot_id === slot.id &&
+         j.lesson_date === lessonDate,
+);
 
         const dayExceptions = exceptions.filter(
           (exc) => dateInRange(lessonDate, exc.start_date, exc.end_date),

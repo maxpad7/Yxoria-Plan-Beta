@@ -51,7 +51,6 @@ router.get('/', async (req: AuthedRequest, res: Response) => {
     const sharedExc: typeof ownExceptions = [];
     if (accessibleClassIds.size > 0) {
       const sharedWhere: Record<string, unknown> = {
-        scope: 'class',
         class_id: { in: Array.from(accessibleClassIds) },
       };
       if (classId !== undefined) sharedWhere.class_id = classId;
@@ -69,7 +68,10 @@ router.get('/', async (req: AuthedRequest, res: Response) => {
     return res.json(merged);
   } catch (err) {
     console.error('Get schedule exceptions error:', err);
-    return res.status(500).json({ error: 'Erreur serveur' });
+    return res.status(500).json({
+  error: String(err)
+});
+
   }
 });
 

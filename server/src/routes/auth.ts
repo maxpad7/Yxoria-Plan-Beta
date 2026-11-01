@@ -20,6 +20,35 @@ router.post('/register', async (req: Request, res: Response) => {
   try {
     const { firstname, lastname, email, password } = req.body as RegisterBody;
 
+const normalizedEmail = email.toLowerCase();
+
+const adminEmails = [
+  "maxpad7.officiel@gmail.com",
+  "maxime.ding@edufr.ch",
+  "maxipading@gmail.com",
+];
+
+const betaEmails = [
+  "angela.giordano@edufr.ch",
+  "alex.trian@edufr.ch",
+  "time.sartoni@edufr.ch",
+  "maxime.alt@edufr.ch",
+  "floriane.moosmann@edufr.ch",
+];
+
+if (
+  !adminEmails.includes(normalizedEmail) &&
+  !betaEmails.includes(normalizedEmail)
+) {
+  return res.status(403).json({
+    error: "Cette adresse email n'est pas autorisée à participer à la bêta."
+  });
+}
+
+const role = adminEmails.includes(normalizedEmail)
+  ? 'admin'
+  : 'user';
+
     if (!firstname || !lastname || !email || !password) {
       return res.status(400).json({ error: 'Tous les champs sont obligatoires' });
     }
@@ -41,7 +70,7 @@ router.post('/register', async (req: Request, res: Response) => {
         lastname,
         email,
         password_hash: passwordHash,
-        role: 'user',
+        role,
         is_active: true,
       },
     });

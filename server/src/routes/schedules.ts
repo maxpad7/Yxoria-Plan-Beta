@@ -110,7 +110,11 @@ router.get('/class/:classId', async (req: AuthedRequest, res: Response) => {
       return res.status(403).json({ error: 'Accès non autorisé' });
     }
 
-    const classSchedule = await (prisma as any).classSchedule.findUnique({ where: { class_id: classId } });
+const schedules = await prisma.schedule.findMany({
+  where: { class_id: classId }
+});
+
+const classSchedule = schedules[0] ?? null;
     return res.json(classSchedule);
   } catch (err) {
     console.error('Get class schedule error:', err);
@@ -131,7 +135,7 @@ router.get('/class', async (req: AuthedRequest, res: Response) => {
 
     if (allClassIds.size === 0) return res.json([]);
 
-    const classSchedules = await (prisma as any).classSchedule.findMany({
+const classSchedules = await prisma.schedule.findMany({
       where: { class_id: { in: Array.from(allClassIds) } },
     });
     return res.json(classSchedules);
@@ -156,12 +160,32 @@ router.put('/class/:classId', async (req: AuthedRequest, res: Response) => {
     }
 
     const { slots } = req.body as { slots?: unknown };
-    const classSchedule = await (prisma as any).classSchedule.upsert({
-      where: { class_id: classId },
-      create: { class_id: classId, slots: (slots ?? []) as never },
-      update: { slots: (slots ?? []) as never },
-    });
-    return res.json(classSchedule);
+
+const schedules = await prisma.schedule.findMany({
+  where: { class_id: classId }
+});
+
+let classSchedule = schedules[0] ?? null;
+
+if (!classSchedule) {
+  classSchedule = await prisma.schedule.create({
+    data: {
+      user_id: req.user!.userId,
+      class_id: classId,
+      name: `Classe ${classId}`,
+      slots: (slots ?? []) as never,
+    },
+  });
+} else {
+  classSchedule = await prisma.schedule.update({
+    where: { id: classSchedule.id },
+    data: {
+      slots: (slots ?? []) as never,
+    },
+  });
+}
+
+return res.json(classSchedule);
   } catch (err) {
     console.error('Update class schedule error:', err);
     return res.status(500).json({ error: 'Erreur serveur' });

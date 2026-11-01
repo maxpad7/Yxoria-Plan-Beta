@@ -8,7 +8,7 @@ const router = Router();
 router.use(authMiddleware);
 
 async function verifyClassScheduleAccess(classScheduleId: number, userId: number, write: boolean) {
-  const classSchedule = await (prisma as any).classSchedule.findUnique({ where: { id: classScheduleId } });
+  const classSchedule = await prisma.schedule.findUnique({ where: { id: classScheduleId } });
   if (!classSchedule) return null;
 
   const cls = await (prisma as any).class.findUnique({ where: { id: classSchedule.class_id } });
@@ -40,7 +40,9 @@ router.get('/', async (req: AuthedRequest, res: Response) => {
       if (!classSchedule) {
         return res.status(404).json({ error: 'Horaire de classe introuvable' });
       }
-      const where: { class_schedule_id: number; slot_id?: string; lesson_date?: string } = { class_schedule_id: classScheduleId };
+      const where: { schedule_id: number; slot_id?: string; lesson_date?: string } = {
+  schedule_id: classScheduleId
+};
       if (slotId) where.slot_id = slotId;
       if (lessonDate) where.lesson_date = lessonDate;
 
@@ -63,21 +65,24 @@ router.get('/', async (req: AuthedRequest, res: Response) => {
     const allClassIds = [...ownClassIds, ...Array.from(shareClassIds)];
     if (allClassIds.length === 0) return res.json([]);
 
-    const classSchedules = await (prisma as any).classSchedule.findMany({
-      where: { class_id: { in: allClassIds } },
-      select: { id: true },
-    });
-    const classScheduleIds = classSchedules.map((cs: { id: number }) => cs.id);
+  const classSchedules = await prisma.schedule.findMany({
+  where: { class_id: { in: allClassIds } },
+  select: { id: true },
+});
+
+const classScheduleIds = classSchedules.map((cs: { id: number }) => cs.id);
     if (classScheduleIds.length === 0) return res.json([]);
 
     const journals = await (prisma as any).journal.findMany({
-      where: { class_schedule_id: { in: classScheduleIds } },
+      where: { schedule_id: { in: classScheduleIds } },
       orderBy: { created_at: 'desc' },
     });
     return res.json(journals);
   } catch (err) {
     console.error('Get journals error:', err);
-    return res.status(500).json({ error: 'Erreur serveur' });
+    return res.status(500).json({
+  error: String(err)
+});
   }
 });
 
@@ -94,22 +99,44 @@ router.post('/', async (req: AuthedRequest, res: Response) => {
       return res.status(404).json({ error: 'Horaire de classe introuvable ou accès insuffisant' });
     }
 
-    const journal = await (prisma as any).journal.create({
-      data: {
-        user_id: req.user!.userId,
-        schedule_id: null,
-        class_schedule_id,
-        slot_id,
-        lesson_date,
-        status: status ?? 'draft',
-        content: (content ?? {}) as never,
-      },
-    });
+    const existingJournal = await (prisma as any).journal.findFirst({
+  where: {
+    schedule_id: class_schedule_id,
+    slot_id,
+    lesson_date,
+  },
+});
 
-    return res.status(201).json(journal);
+let journal;
+
+if (existingJournal) {
+  journal = await (prisma as any).journal.update({
+    where: { id: existingJournal.id },
+    data: {
+      status: status ?? existingJournal.status,
+      content: (content ?? {}) as never,
+    },
+  });
+} else {
+  journal = await (prisma as any).journal.create({
+    data: {
+      user_id: req.user!.userId,
+      schedule_id: class_schedule_id,
+      slot_id,
+      lesson_date,
+      status: status ?? 'draft',
+      content: (content ?? {}) as never,
+    },
+  });
+}
+
+return res.status(201).json(journal);
   } catch (err) {
     console.error('Create journal error:', err);
-    return res.status(500).json({ error: 'Erreur serveur' });
+    return res.status(500).json({
+  error: String(err)
+});
+
   }
 });
 
@@ -121,8 +148,8 @@ router.put('/:id', async (req: AuthedRequest, res: Response) => {
     const existing = await (prisma as any).journal.findUnique({ where: { id } });
     if (!existing) return res.status(404).json({ error: 'Journal introuvable' });
 
-    if (existing.class_schedule_id) {
-      const classSchedule = await verifyClassScheduleAccess(existing.class_schedule_id, req.user!.userId, true);
+    if (existing.schedule_id) {
+      const classSchedule = await verifyClassScheduleAccess(existing.schedule_id, req.user!.userId, true);
       if (!classSchedule) {
         return res.status(403).json({ error: 'Accès non autorisé' });
       }
