@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useMemo, type ReactNode, type ComponentType, type FormEvent } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef, type ReactNode, type ComponentType, type FormEvent, type TextareaHTMLAttributes } from 'react';
 import {
   X, Save, Download, Clock, Users, LayoutGrid, BookOpen,
   Trash2, FileText, CalendarX, ClipboardCheck, Plus, User, CheckSquare, UsersRound,
@@ -507,12 +507,12 @@ export default function LessonDetailModal({ lesson, classes, onClose, onSave }: 
                 Pré-rempli depuis l'horaire — modifiable
               </div>
             )}
-            <textarea
+            <AutoTextarea
               value={content.specifics}
               onChange={(e) => update('specifics', e.target.value)}
               placeholder="Notes spécifiques à cette leçon..."
               rows={3}
-              className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-700 focus:border-primary-400 focus:outline-none focus:ring-1 focus:ring-primary-400 resize-y"
+              className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-700 focus:border-primary-400 focus:outline-none focus:ring-1 focus:ring-primary-400"
             />
             <div className="mt-3 flex items-center gap-2">
               <button
@@ -544,23 +544,23 @@ export default function LessonDetailModal({ lesson, classes, onClose, onSave }: 
 
           {/* Section 4: Objectifs opérationnels */}
           <Section title="Objectif(s) opérationnel(s)" icon={FileText}>
-            <textarea
+            <AutoTextarea
               value={content.operational_objectives}
               onChange={(e) => update('operational_objectives', e.target.value)}
               placeholder="Objectifs opérationnels de la leçon..."
               rows={3}
-              className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-700 focus:border-primary-400 focus:outline-none focus:ring-1 focus:ring-primary-400 resize-y"
+              className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-700 focus:border-primary-400 focus:outline-none focus:ring-1 focus:ring-primary-400"
             />
           </Section>
 
           {/* Section 5: Différenciation */}
           <Section title="Différenciation" icon={FileText}>
-            <textarea
+            <AutoTextarea
               value={content.differentiation}
               onChange={(e) => update('differentiation', e.target.value)}
               placeholder="Mesures de différenciation pédagogique..."
               rows={3}
-              className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-700 focus:border-primary-400 focus:outline-none focus:ring-1 focus:ring-primary-400 resize-y"
+              className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-700 focus:border-primary-400 focus:outline-none focus:ring-1 focus:ring-primary-400"
             />
           </Section>
 
@@ -620,12 +620,12 @@ export default function LessonDetailModal({ lesson, classes, onClose, onSave }: 
                     <span className="text-sm font-medium text-slate-700">{item.label}</span>
                   </label>
                   {content[item.hasKey] && (
-                    <textarea
+                    <AutoTextarea
                       value={content[item.textKey]}
                       onChange={(e) => update(item.textKey, e.target.value)}
                       placeholder={`Intervention pour : ${item.label}...`}
                       rows={2}
-                      className="mt-2 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-700 focus:border-primary-400 focus:outline-none focus:ring-1 focus:ring-primary-400 resize-y"
+                      className="mt-2 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-700 focus:border-primary-400 focus:outline-none focus:ring-1 focus:ring-primary-400"
                     />
                   )}
                 </div>
@@ -1170,12 +1170,12 @@ export default function LessonDetailModal({ lesson, classes, onClose, onSave }: 
 
               <div>
                 <label className="block text-xs font-medium text-slate-600 mb-1">Description</label>
-                <textarea
+                <AutoTextarea
                   value={trackingDescription}
                   onChange={(e) => setTrackingDescription(e.target.value)}
                   placeholder="Description du suivi..."
                   rows={2}
-                  className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-700 focus:border-primary-400 focus:outline-none focus:ring-1 focus:ring-primary-400 resize-y"
+                  className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-700 focus:border-primary-400 focus:outline-none focus:ring-1 focus:ring-primary-400"
                 />
               </div>
 
@@ -1404,13 +1404,13 @@ export default function LessonDetailModal({ lesson, classes, onClose, onSave }: 
 
               <div>
                 <label className="block text-sm font-medium text-slate-700 mb-1.5">Observation</label>
-                <textarea
+                <AutoTextarea
                   value={bulkObservationText}
                   onChange={(e) => setBulkObservationText(e.target.value)}
                   placeholder="Saisissez votre observation (appliquée à tous les élèves sélectionnés)..."
                   rows={4}
                   autoFocus
-                  className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-700 focus:border-primary-400 focus:outline-none focus:ring-1 focus:ring-primary-400 resize-y"
+                  className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-700 focus:border-primary-400 focus:outline-none focus:ring-1 focus:ring-primary-400"
                 />
               </div>
             </div>
@@ -1462,16 +1462,35 @@ function InfoField({ label, value }: { label: string; value: string }) {
   );
 }
 
+function AutoTextarea({ value, className = '', rows = 2, ...rest }: TextareaHTMLAttributes<HTMLTextAreaElement> & { value: string }) {
+  const ref = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = `${el.scrollHeight}px`;
+  }, [value]);
+  return (
+    <textarea
+      ref={ref}
+      value={value}
+      rows={rows}
+      className={`overflow-hidden resize-none ${className}`}
+      {...rest}
+    />
+  );
+}
+
 function PhaseField({ label, value, onChange }: { label: string; value: string; onChange: (v: string) => void }) {
   return (
     <div>
       <label className="block text-xs font-medium text-slate-600 mb-1">{label}</label>
-      <textarea
+      <AutoTextarea
         value={value}
         onChange={(e) => onChange(e.target.value)}
         placeholder={`Description de cette phase...`}
         rows={2}
-        className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-700 focus:border-primary-400 focus:outline-none focus:ring-1 focus:ring-primary-400 resize-y"
+        className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-700 focus:border-primary-400 focus:outline-none focus:ring-1 focus:ring-primary-400"
       />
     </div>
   );
