@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Loader2, MessageSquarePlus, Pencil, Trash2 } from 'lucide-react';
 import ConfirmDialog from '@/components/ConfirmDialog';
+import AutoTextarea from '@/components/AutoTextarea';
 import { useAuth } from '@/lib/auth-context';
 import {
   interviewCommentsApi, INTERVIEW_COMMENT_ROLES,
@@ -216,12 +217,12 @@ export default function InterviewCommentsSection({ interviewId, teamLabels, canC
                     />
                   </div>
                 </div>
-                <textarea
+                <AutoTextarea
                   value={content}
                   onChange={(e) => setContent(e.target.value)}
                   placeholder="Commentaire complémentaire..."
                   rows={2}
-                  className="w-full rounded-lg border border-slate-200 px-2.5 py-1.5 text-sm focus:border-primary-400 focus:outline-none focus:ring-1 focus:ring-primary-400 resize-y"
+                  className="w-full rounded-lg border border-slate-200 px-2.5 py-1.5 text-sm focus:border-primary-400 focus:outline-none focus:ring-1 focus:ring-primary-400"
                 />
                 {error && <p className="text-xs text-danger-600">{error}</p>}
                 <div className="flex items-center justify-end gap-2">

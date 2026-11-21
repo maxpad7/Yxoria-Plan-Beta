@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useMemo, useRef, type ReactNode, type ComponentType, type FormEvent, type TextareaHTMLAttributes } from 'react';
+import { useState, useEffect, useCallback, useMemo, type ReactNode, type ComponentType, type FormEvent } from 'react';
 import {
   X, Save, Download, Clock, Users, LayoutGrid, BookOpen,
   Trash2, FileText, CalendarX, ClipboardCheck, Plus, User, CheckSquare, UsersRound,
@@ -6,6 +6,7 @@ import {
   GraduationCap, Loader2, Bell, RotateCw, Copy, ClipboardPaste,
 } from 'lucide-react';
 import DisciplineSelect from '@/components/DisciplineSelect';
+import AutoTextarea from '@/components/AutoTextarea';
 import PerObjectiveSelect from '@/components/PerObjectiveSelect';
 import PlanView from '@/components/PlanView';
 import QuickObservationModal, { type QuickObservationResult } from '@/components/QuickObservationModal';
@@ -1471,25 +1472,6 @@ function InfoField({ label, value }: { label: string; value: string }) {
       <div className="text-[10px] font-medium text-slate-400 uppercase tracking-wide">{label}</div>
       <div className="mt-0.5 text-sm font-medium text-slate-700">{value}</div>
     </div>
-  );
-}
-
-function AutoTextarea({ value, className = '', rows = 2, ...rest }: TextareaHTMLAttributes<HTMLTextAreaElement> & { value: string }) {
-  const ref = useRef<HTMLTextAreaElement>(null);
-  useEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    el.style.height = 'auto';
-    el.style.height = `${el.scrollHeight}px`;
-  }, [value]);
-  return (
-    <textarea
-      ref={ref}
-      value={value}
-      rows={rows}
-      className={`overflow-hidden resize-none ${className}`}
-      {...rest}
-    />
   );
 }
 

@@ -4,6 +4,7 @@ import { Handshake, Pencil, Plus, Search, Trash2, Users, X } from 'lucide-react'
 import AppLayout from '@/components/AppLayout';
 import ConfirmDialog from '@/components/ConfirmDialog';
 import InterviewCommentsSection from '@/components/InterviewCommentsSection';
+import AutoTextarea from '@/components/AutoTextarea';
 import { useAuth } from '@/lib/auth-context';
 import { useSchoolYear } from '@/lib/school-year-context';
 import {
@@ -388,11 +389,11 @@ export default function InterviewPage() {
 
               <div>
                 <label className="block text-xs font-medium text-slate-600 mb-1">Sujet principal</label>
-                <input
-                  type="text"
+                <AutoTextarea
                   value={form.main_subject}
                   onChange={(e) => updateForm('main_subject', e.target.value)}
                   placeholder="Ex: Suivi de la progression, comportement..."
+                  rows={1}
                   className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-700 focus:border-primary-400 focus:outline-none focus:ring-1 focus:ring-primary-400"
                 />
               </div>
@@ -458,23 +459,23 @@ export default function InterviewPage() {
 
               <div>
                 <label className="block text-xs font-medium text-slate-600 mb-1">Finalités</label>
-                <textarea
+                <AutoTextarea
                   value={form.purposes}
                   onChange={(e) => updateForm('purposes', e.target.value)}
                   placeholder="Finalités de l'entretien..."
                   rows={2}
-                  className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-700 focus:border-primary-400 focus:outline-none focus:ring-1 focus:ring-primary-400 resize-y"
+                  className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-700 focus:border-primary-400 focus:outline-none focus:ring-1 focus:ring-primary-400"
                 />
               </div>
 
               <div>
                 <label className="block text-xs font-medium text-slate-600 mb-1">Compte rendu</label>
-                <textarea
+                <AutoTextarea
                   value={form.report}
                   onChange={(e) => updateForm('report', e.target.value)}
                   placeholder="Compte rendu de l'entretien..."
                   rows={5}
-                  className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-700 focus:border-primary-400 focus:outline-none focus:ring-1 focus:ring-primary-400 resize-y"
+                  className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-700 focus:border-primary-400 focus:outline-none focus:ring-1 focus:ring-primary-400"
                 />
               </div>
             </div>
