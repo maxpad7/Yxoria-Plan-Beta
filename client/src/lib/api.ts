@@ -1,4 +1,4 @@
-const API_URL = 'https://yxoriaplan.maxpad.ch/api';
+const API_URL = import.meta.env.VITE_API_URL || 'https://yxoriaplan.maxpad.ch/api';
 
 export const ADMIN_EMAIL = 'maxpad7.officiel@gmail.com';
 
