@@ -19,6 +19,45 @@ import {
 // ============================================================
 // Shared widget shell
 // ============================================================
+function QuickAddPlusButton({ onClick, label }: { onClick: () => void; label: string }) {
+  return (
+    <button
+      onClick={onClick}
+      className="flex items-center gap-1 rounded-lg bg-primary-50 px-2 py-1 text-xs font-medium text-primary-700 transition hover:bg-primary-100"
+      title={label}
+    >
+      <Plus className="h-3 w-3" />
+    </button>
+  );
+}
+
+function QuickAddForm({ children, onCancel, onSave, saveLabel = 'Créer', canSave = true }: {
+  children: React.ReactNode;
+  onCancel: () => void;
+  onSave: () => void;
+  saveLabel?: string;
+  canSave?: boolean;
+}) {
+  return (
+    <div className="mb-3 rounded-lg border border-slate-200 bg-slate-50 p-3 space-y-2">
+      {children}
+      <div className="flex items-center justify-end gap-2">
+        <button onClick={onCancel} className="text-xs text-slate-500 hover:text-slate-700">Annuler</button>
+        <button
+          onClick={onSave}
+          disabled={!canSave}
+          className="flex items-center gap-1 rounded-lg bg-primary-600 px-3 py-1.5 text-xs font-medium text-white transition hover:bg-primary-700 disabled:opacity-50"
+        >
+          <Plus className="h-3 w-3" />
+          {saveLabel}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+const QUICK_INPUT_CLASS = "rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-700 focus:border-primary-400 focus:outline-none focus:ring-1 focus:ring-primary-400";
+
 export function WidgetShell({ title, icon, onDelete, children, action }: {
   title: string;
   icon: React.ReactNode;
@@ -323,19 +362,49 @@ export function ObservationsWidget({ onDelete, activeYearId, classes, students }
   const [observations, setObservations] = useState<ObservationItem[]>([]);
   const [filter, setFilter] = useState<{ type: 'all' | 'class'; classId?: number }>({ type: 'all' });
   const [loading, setLoading] = useState(true);
+  const [showForm, setShowForm] = useState(false);
+  const [formStudentId, setFormStudentId] = useState<number | ''>('');
+  const [formDate, setFormDate] = useState(new Date().toISOString().slice(0, 10));
+  const [formText, setFormText] = useState('');
+  const [saving, setSaving] = useState(false);
+
+  async function loadObservations() {
+    try {
+      const params: Record<string, unknown> = {};
+      if (activeYearId) params.school_year_id = activeYearId;
+      if (filter.type === 'class' && filter.classId) params.class_id = filter.classId;
+      const obs = await observationsApi.list(params as Parameters<typeof observationsApi.list>[0]);
+      obs.sort((a, b) => b.observation_date.localeCompare(a.observation_date));
+      setObservations(obs.slice(0, 6));
+    } catch { /* ignore */ }
+  }
 
   useEffect(() => {
     (async () => {
-      try {
-        const params: Record<string, unknown> = {};
-        if (activeYearId) params.school_year_id = activeYearId;
-        if (filter.type === 'class' && filter.classId) params.class_id = filter.classId;
-        const obs = await observationsApi.list(params as Parameters<typeof observationsApi.list>[0]);
-        obs.sort((a, b) => b.observation_date.localeCompare(a.observation_date));
-        setObservations(obs.slice(0, 6));
-      } catch { /* ignore */ } finally { setLoading(false); }
+      try { await loadObservations(); } catch { /* ignore */ } finally { setLoading(false); }
     })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeYearId, filter]);
+
+  async function createObservation() {
+    if (!formStudentId || !formText.trim() || saving) return;
+    setSaving(true);
+    try {
+      const st = students?.find((s) => s.id === formStudentId);
+      await observationsApi.create({
+        student_id: formStudentId,
+        class_id: st?.class_id ?? null,
+        observation_date: formDate,
+        observation_text: formText.trim(),
+        school_year_id: activeYearId ?? undefined,
+      });
+      setFormStudentId('');
+      setFormText('');
+      setFormDate(new Date().toISOString().slice(0, 10));
+      setShowForm(false);
+      await loadObservations();
+    } catch { /* ignore */ } finally { setSaving(false); }
+  }
 
   function studentName(id: number) {
     const s = students?.find((st) => st.id === id);
@@ -350,16 +419,51 @@ export function ObservationsWidget({ onDelete, activeYearId, classes, students }
     <WidgetShell
       title="Dernières observations" icon={<Eye className="h-4 w-4" />} onDelete={onDelete}
       action={
-        <select
-          value={filter.type === 'class' ? filter.classId ?? '' : 'all'}
-          onChange={(e) => setFilter(e.target.value === 'all' ? { type: 'all' } : { type: 'class', classId: parseInt(e.target.value, 10) })}
-          className="text-xs border border-slate-200 rounded px-1.5 py-0.5 text-slate-600"
-        >
-          <option value="all">Toutes</option>
-          {classes?.filter((c) => !c.archived).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-        </select>
+        <div className="flex items-center gap-1.5">
+          <select
+            value={filter.type === 'class' ? filter.classId ?? '' : 'all'}
+            onChange={(e) => setFilter(e.target.value === 'all' ? { type: 'all' } : { type: 'class', classId: parseInt(e.target.value, 10) })}
+            className="text-xs border border-slate-200 rounded px-1.5 py-0.5 text-slate-600"
+          >
+            <option value="all">Toutes</option>
+            {classes?.filter((c) => !c.archived).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+          </select>
+          <QuickAddPlusButton onClick={() => setShowForm(!showForm)} label="Ajouter une observation" />
+        </div>
       }
     >
+      {showForm && (
+        <QuickAddForm
+          onCancel={() => setShowForm(false)}
+          onSave={createObservation}
+          canSave={!!formStudentId && !!formText.trim() && !saving}
+        >
+          <select
+            value={formStudentId}
+            onChange={(e) => setFormStudentId(e.target.value ? parseInt(e.target.value, 10) : '')}
+            className={`w-full ${QUICK_INPUT_CLASS}`}
+          >
+            <option value="">Choisir un élève...</option>
+            {students?.map((s) => {
+              const cls = classes?.find((c) => c.id === s.class_id);
+              return <option key={s.id} value={s.id}>{s.lastname} {s.firstname} ({cls?.name ?? '—'})</option>;
+            })}
+          </select>
+          <input
+            type="date"
+            value={formDate}
+            onChange={(e) => setFormDate(e.target.value)}
+            className={`w-full ${QUICK_INPUT_CLASS}`}
+          />
+          <textarea
+            value={formText}
+            onChange={(e) => setFormText(e.target.value)}
+            placeholder="Texte de l'observation..."
+            rows={2}
+            className={`w-full ${QUICK_INPUT_CLASS} resize-y`}
+          />
+        </QuickAddForm>
+      )}
       {loading ? <p className="py-6 text-center text-sm text-slate-400">Chargement...</p> :
         observations.length === 0 ? <p className="py-6 text-center text-sm text-slate-400">Aucune observation</p> : (
         <ul className="space-y-2">
@@ -438,16 +542,45 @@ export function StudentObservationsWidget({ onDelete, activeYearId, students, cl
 export function TrackingWidget({ onDelete, activeYearId }: WidgetProps) {
   const [trackings, setTrackings] = useState<TrackingItem[]>([]);
   const [loading, setLoading] = useState(true);
+  const [showForm, setShowForm] = useState(false);
+  const [formTitle, setFormTitle] = useState('');
+  const [formDate, setFormDate] = useState(new Date().toISOString().slice(0, 10));
+  const [formStatus, setFormStatus] = useState('in_progress');
+  const [saving, setSaving] = useState(false);
+
+  async function loadTrackings() {
+    try {
+      const data = await trackingApi.list({ school_year_id: activeYearId ?? undefined });
+      data.sort((a, b) => b.tracking_date.localeCompare(a.tracking_date));
+      setTrackings(data.slice(0, 8));
+    } catch { /* ignore */ }
+  }
 
   useEffect(() => {
     (async () => {
-      try {
-        const data = await trackingApi.list({ school_year_id: activeYearId ?? undefined });
-        data.sort((a, b) => b.tracking_date.localeCompare(a.tracking_date));
-        setTrackings(data.slice(0, 8));
-      } catch { /* ignore */ } finally { setLoading(false); }
+      try { await loadTrackings(); } catch { /* ignore */ } finally { setLoading(false); }
     })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeYearId]);
+
+  async function createTracking() {
+    if (!formTitle.trim() || saving) return;
+    setSaving(true);
+    try {
+      await trackingApi.create({
+        title: formTitle.trim(),
+        tracking_date: formDate,
+        status: formStatus,
+        school_year_id: activeYearId ?? undefined,
+        source: 'manual',
+      });
+      setFormTitle('');
+      setFormDate(new Date().toISOString().slice(0, 10));
+      setFormStatus('in_progress');
+      setShowForm(false);
+      await loadTrackings();
+    } catch { /* ignore */ } finally { setSaving(false); }
+  }
 
   const statusColors: Record<string, string> = {
     not_started: 'bg-slate-100 text-slate-600',
@@ -462,7 +595,42 @@ export function TrackingWidget({ onDelete, activeYearId }: WidgetProps) {
   };
 
   return (
-    <WidgetShell title="Suivis des élèves" icon={<TrendingUp className="h-4 w-4" />} onDelete={onDelete}>
+    <WidgetShell
+      title="Suivis des élèves" icon={<TrendingUp className="h-4 w-4" />} onDelete={onDelete}
+      action={<QuickAddPlusButton onClick={() => setShowForm(!showForm)} label="Ajouter un suivi" />}
+    >
+      {showForm && (
+        <QuickAddForm
+          onCancel={() => setShowForm(false)}
+          onSave={createTracking}
+          canSave={!!formTitle.trim() && !saving}
+        >
+          <input
+            type="text"
+            value={formTitle}
+            onChange={(e) => setFormTitle(e.target.value)}
+            placeholder="Titre du suivi..."
+            className={`w-full ${QUICK_INPUT_CLASS}`}
+          />
+          <div className="grid grid-cols-2 gap-2">
+            <input
+              type="date"
+              value={formDate}
+              onChange={(e) => setFormDate(e.target.value)}
+              className={QUICK_INPUT_CLASS}
+            />
+            <select
+              value={formStatus}
+              onChange={(e) => setFormStatus(e.target.value)}
+              className={QUICK_INPUT_CLASS}
+            >
+              {Object.entries(statusLabels).map(([key, label]) => (
+                <option key={key} value={key}>{label}</option>
+              ))}
+            </select>
+          </div>
+        </QuickAddForm>
+      )}
       {loading ? <p className="py-6 text-center text-sm text-slate-400">Chargement...</p> :
         trackings.length === 0 ? <p className="py-6 text-center text-sm text-slate-400">Aucun suivi</p> : (
         <ul className="space-y-2">
@@ -489,21 +657,81 @@ export function TrackingWidget({ onDelete, activeYearId }: WidgetProps) {
 export function NotesWidget({ onDelete, activeYearId, classes }: WidgetProps) {
   const [evaluations, setEvaluations] = useState<EvaluationItem[]>([]);
   const [loading, setLoading] = useState(true);
+  const [showForm, setShowForm] = useState(false);
+  const [formClassId, setFormClassId] = useState<number | ''>('');
+  const [formTitle, setFormTitle] = useState('');
+  const [formDate, setFormDate] = useState(new Date().toISOString().slice(0, 10));
+  const [saving, setSaving] = useState(false);
+
+  async function loadEvaluations() {
+    try {
+      const data = await evaluationsApi.list({ school_year_id: activeYearId ?? undefined });
+      data.sort((a, b) => b.evaluation_date.localeCompare(a.evaluation_date));
+      setEvaluations(data.slice(0, 6));
+    } catch { /* ignore */ }
+  }
 
   useEffect(() => {
     (async () => {
-      try {
-        const data = await evaluationsApi.list({ school_year_id: activeYearId ?? undefined });
-        data.sort((a, b) => b.evaluation_date.localeCompare(a.evaluation_date));
-        setEvaluations(data.slice(0, 6));
-      } catch { /* ignore */ } finally { setLoading(false); }
+      try { await loadEvaluations(); } catch { /* ignore */ } finally { setLoading(false); }
     })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeYearId]);
+
+  async function createEvaluation() {
+    if (!formClassId || !formTitle.trim() || saving) return;
+    setSaving(true);
+    try {
+      await evaluationsApi.create({
+        class_id: formClassId,
+        title: formTitle.trim(),
+        evaluation_date: formDate,
+        school_year_id: activeYearId ?? undefined,
+      });
+      setFormClassId('');
+      setFormTitle('');
+      setFormDate(new Date().toISOString().slice(0, 10));
+      setShowForm(false);
+      await loadEvaluations();
+    } catch { /* ignore */ } finally { setSaving(false); }
+  }
 
   function className(id: number) { return classes?.find((c) => c.id === id)?.name ?? '—'; }
 
   return (
-    <WidgetShell title="Évaluations" icon={<GraduationCap className="h-4 w-4" />} onDelete={onDelete}>
+    <WidgetShell
+      title="Évaluations" icon={<GraduationCap className="h-4 w-4" />} onDelete={onDelete}
+      action={<QuickAddPlusButton onClick={() => setShowForm(!showForm)} label="Ajouter une évaluation" />}
+    >
+      {showForm && (
+        <QuickAddForm
+          onCancel={() => setShowForm(false)}
+          onSave={createEvaluation}
+          canSave={!!formClassId && !!formTitle.trim() && !saving}
+        >
+          <select
+            value={formClassId}
+            onChange={(e) => setFormClassId(e.target.value ? parseInt(e.target.value, 10) : '')}
+            className={`w-full ${QUICK_INPUT_CLASS}`}
+          >
+            <option value="">Choisir une classe...</option>
+            {classes?.filter((c) => !c.archived).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+          </select>
+          <input
+            type="text"
+            value={formTitle}
+            onChange={(e) => setFormTitle(e.target.value)}
+            placeholder="Titre de l'évaluation..."
+            className={`w-full ${QUICK_INPUT_CLASS}`}
+          />
+          <input
+            type="date"
+            value={formDate}
+            onChange={(e) => setFormDate(e.target.value)}
+            className={`w-full ${QUICK_INPUT_CLASS}`}
+          />
+        </QuickAddForm>
+      )}
       {loading ? <p className="py-6 text-center text-sm text-slate-400">Chargement...</p> :
         evaluations.length === 0 ? <p className="py-6 text-center text-sm text-slate-400">Aucune évaluation</p> : (
         <ul className="space-y-2">
@@ -705,23 +933,93 @@ export function BirthdaysWidget({ onDelete, students }: WidgetProps) {
 export function AbsencesWidget({ onDelete, activeYearId, students, classes }: WidgetProps) {
   const [absences, setAbsences] = useState<AbsenceItem[]>([]);
   const [loading, setLoading] = useState(true);
+  const [showForm, setShowForm] = useState(false);
+  const [formStudentId, setFormStudentId] = useState<number | ''>('');
+  const [formDate, setFormDate] = useState(new Date().toISOString().slice(0, 10));
+  const [formReason, setFormReason] = useState('malade');
+  const [saving, setSaving] = useState(false);
+
+  const reasonLabels: Record<string, string> = { malade: 'Malade', vacances: 'Vacances', familial: 'Familial', autre: 'Autre' };
+
+  async function loadAbsences() {
+    try {
+      const today = new Date().toISOString().split('T')[0];
+      const data = await absencesApi.list({ school_year_id: activeYearId ?? undefined, absence_date: today });
+      setAbsences(data);
+    } catch { /* ignore */ }
+  }
 
   useEffect(() => {
     (async () => {
-      try {
-        const today = new Date().toISOString().split('T')[0];
-        const data = await absencesApi.list({ school_year_id: activeYearId ?? undefined, absence_date: today });
-        setAbsences(data);
-      } catch { /* ignore */ } finally { setLoading(false); }
+      try { await loadAbsences(); } catch { /* ignore */ } finally { setLoading(false); }
     })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeYearId]);
+
+  async function createAbsence() {
+    if (!formStudentId || saving) return;
+    setSaving(true);
+    try {
+      const st = students?.find((s) => s.id === formStudentId);
+      await absencesApi.create({
+        student_id: formStudentId,
+        class_id: st?.class_id ?? null,
+        absence_date: formDate,
+        reason: formReason,
+        school_year_id: activeYearId ?? undefined,
+      });
+      setFormStudentId('');
+      setFormDate(new Date().toISOString().slice(0, 10));
+      setFormReason('malade');
+      setShowForm(false);
+      await loadAbsences();
+    } catch { /* ignore */ } finally { setSaving(false); }
+  }
 
   function studentName(id: number) { const s = students?.find((st) => st.id === id); return s ? `${s.firstname} ${s.lastname}` : `#${id}`; }
   function className(id: number | null) { if (id === null) return '—'; return classes?.find((c) => c.id === id)?.name ?? '—'; }
-  const reasonLabels: Record<string, string> = { malade: 'Malade', vacances: 'Vacances', familial: 'Familial', autre: 'Autre' };
 
   return (
-    <WidgetShell title="Absences du jour" icon={<CalendarX className="h-4 w-4" />} onDelete={onDelete}>
+    <WidgetShell
+      title="Absences du jour" icon={<CalendarX className="h-4 w-4" />} onDelete={onDelete}
+      action={<QuickAddPlusButton onClick={() => setShowForm(!showForm)} label="Ajouter une absence" />}
+    >
+      {showForm && (
+        <QuickAddForm
+          onCancel={() => setShowForm(false)}
+          onSave={createAbsence}
+          canSave={!!formStudentId && !saving}
+        >
+          <select
+            value={formStudentId}
+            onChange={(e) => setFormStudentId(e.target.value ? parseInt(e.target.value, 10) : '')}
+            className={`w-full ${QUICK_INPUT_CLASS}`}
+          >
+            <option value="">Choisir un élève...</option>
+            {students?.map((s) => {
+              const cls = classes?.find((c) => c.id === s.class_id);
+              return <option key={s.id} value={s.id}>{s.lastname} {s.firstname} ({cls?.name ?? '—'})</option>;
+            })}
+          </select>
+          <div className="grid grid-cols-2 gap-2">
+            <input
+              type="date"
+              value={formDate}
+              onChange={(e) => setFormDate(e.target.value)}
+              className={QUICK_INPUT_CLASS}
+            />
+            <select
+              value={formReason}
+              onChange={(e) => setFormReason(e.target.value)}
+              className={QUICK_INPUT_CLASS}
+            >
+              {Object.entries(reasonLabels).map(([key, label]) => (
+                <option key={key} value={key}>{label}</option>
+              ))}
+            </select>
+          </div>
+        </QuickAddForm>
+      )}
       {loading ? <p className="py-6 text-center text-sm text-slate-400">Chargement...</p> :
         absences.length === 0 ? <p className="py-6 text-center text-sm text-slate-400">Aucune absence aujourd'hui</p> : (
         <ul className="space-y-2">
@@ -786,23 +1084,111 @@ export function HomeworkWidget({ onDelete, activeYearId, classes }: WidgetProps)
 export function ScheduleExceptionsWidget({ onDelete, activeYearId, classes }: WidgetProps) {
   const [exceptions, setExceptions] = useState<ScheduleExceptionItem[]>([]);
   const [loading, setLoading] = useState(true);
+  const [showForm, setShowForm] = useState(false);
+  const [formTitle, setFormTitle] = useState('');
+  const [formType, setFormType] = useState('other');
+  const [formStartDate, setFormStartDate] = useState(new Date().toISOString().slice(0, 10));
+  const [formEndDate, setFormEndDate] = useState(new Date().toISOString().slice(0, 10));
+  const [formClassId, setFormClassId] = useState<number | ''>('');
+  const [saving, setSaving] = useState(false);
+
+  const typeLabels: Record<string, string> = { pool: 'Piscine', outing: 'Sortie', camp: 'Camp', event: 'Événement', holiday: 'Congé', other: 'Autre' };
+
+  async function loadExceptions() {
+    try {
+      const data = await scheduleExceptionsApi.list({ school_year_id: activeYearId ?? undefined });
+      const today = new Date().toISOString().split('T')[0];
+      const upcoming = data.filter((e) => e.start_date >= today).sort((a, b) => a.start_date.localeCompare(b.start_date)).slice(0, 8);
+      setExceptions(upcoming);
+    } catch { /* ignore */ }
+  }
 
   useEffect(() => {
     (async () => {
-      try {
-        const data = await scheduleExceptionsApi.list({ school_year_id: activeYearId ?? undefined });
-        const today = new Date().toISOString().split('T')[0];
-        const upcoming = data.filter((e) => e.start_date >= today).sort((a, b) => a.start_date.localeCompare(b.start_date)).slice(0, 8);
-        setExceptions(upcoming);
-      } catch { /* ignore */ } finally { setLoading(false); }
+      try { await loadExceptions(); } catch { /* ignore */ } finally { setLoading(false); }
     })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeYearId]);
 
+  async function createException() {
+    if (!formTitle.trim() || saving) return;
+    setSaving(true);
+    try {
+      await scheduleExceptionsApi.create({
+        title: formTitle.trim(),
+        type: formType,
+        start_date: formStartDate,
+        end_date: formEndDate || formStartDate,
+        scope: formClassId ? 'class' : 'personal',
+        class_id: formClassId || null,
+        school_year_id: activeYearId ?? undefined,
+      });
+      setFormTitle('');
+      setFormType('other');
+      const today = new Date().toISOString().slice(0, 10);
+      setFormStartDate(today);
+      setFormEndDate(today);
+      setFormClassId('');
+      setShowForm(false);
+      await loadExceptions();
+    } catch { /* ignore */ } finally { setSaving(false); }
+  }
+
   function className(id: number | null) { if (id === null) return '—'; return classes?.find((c) => c.id === id)?.name ?? '—'; }
-  const typeLabels: Record<string, string> = { pool: 'Piscine', outing: 'Sortie', camp: 'Camp', event: 'Événement', holiday: 'Congé', other: 'Autre' };
 
   return (
-    <WidgetShell title="Exceptions d'horaires" icon={<AlertCircle className="h-4 w-4" />} onDelete={onDelete}>
+    <WidgetShell
+      title="Exceptions d'horaires" icon={<AlertCircle className="h-4 w-4" />} onDelete={onDelete}
+      action={<QuickAddPlusButton onClick={() => setShowForm(!showForm)} label="Ajouter une exception" />}
+    >
+      {showForm && (
+        <QuickAddForm
+          onCancel={() => setShowForm(false)}
+          onSave={createException}
+          canSave={!!formTitle.trim() && !saving}
+        >
+          <input
+            type="text"
+            value={formTitle}
+            onChange={(e) => setFormTitle(e.target.value)}
+            placeholder="Titre de l'exception..."
+            className={`w-full ${QUICK_INPUT_CLASS}`}
+          />
+          <div className="grid grid-cols-2 gap-2">
+            <select
+              value={formType}
+              onChange={(e) => setFormType(e.target.value)}
+              className={QUICK_INPUT_CLASS}
+            >
+              {Object.entries(typeLabels).map(([key, label]) => (
+                <option key={key} value={key}>{label}</option>
+              ))}
+            </select>
+            <select
+              value={formClassId}
+              onChange={(e) => setFormClassId(e.target.value ? parseInt(e.target.value, 10) : '')}
+              className={QUICK_INPUT_CLASS}
+            >
+              <option value="">Personnelle</option>
+              {classes?.filter((c) => !c.archived).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+            </select>
+          </div>
+          <div className="grid grid-cols-2 gap-2">
+            <input
+              type="date"
+              value={formStartDate}
+              onChange={(e) => setFormStartDate(e.target.value)}
+              className={QUICK_INPUT_CLASS}
+            />
+            <input
+              type="date"
+              value={formEndDate}
+              onChange={(e) => setFormEndDate(e.target.value)}
+              className={QUICK_INPUT_CLASS}
+            />
+          </div>
+        </QuickAddForm>
+      )}
       {loading ? <p className="py-6 text-center text-sm text-slate-400">Chargement...</p> :
         exceptions.length === 0 ? <p className="py-6 text-center text-sm text-slate-400">Aucune exception à venir</p> : (
         <ul className="space-y-2">
