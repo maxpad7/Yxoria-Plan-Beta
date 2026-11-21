@@ -42,6 +42,7 @@ model User {
   todoTasks            TodoTask[]
   carnetNotes          CarnetNote[]
   daySummaries         DaySummary[]
+  classTeamMembers     ClassTeamMember[]
   userPreference       UserPreference?
 
   @@map("users")
@@ -103,6 +104,7 @@ model Class {
   scheduleExceptions ScheduleException[]
   evaluations     Evaluation[]
   shareClasses    ShareClass[]
+  teamMembers     ClassTeamMember[]
 
   @@map("classes")
 }
@@ -696,4 +698,21 @@ model DaySummary {
   @@unique([user_id, summary_date])
   @@index([user_id])
   @@map("day_summaries")
+}
+
+model ClassTeamMember {
+  id         Int      @id @default(autoincrement())
+  user_id    Int
+  class_id   Int
+  role       String   @db.VarChar(50)
+  name       String   @db.VarChar(150)
+  created_at DateTime @default(now())
+  updated_at DateTime @updatedAt
+
+  user  User  @relation(fields: [user_id], references: [id], onDelete: Cascade)
+  class Class @relation(fields: [class_id], references: [id], onDelete: Cascade)
+
+  @@index([user_id])
+  @@index([class_id])
+  @@map("class_team_members")
 }

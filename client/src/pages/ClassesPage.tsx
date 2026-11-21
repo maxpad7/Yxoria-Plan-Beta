@@ -20,7 +20,7 @@ import {
 import AppLayout from '@/components/AppLayout';
 import ClassScheduleEditor from '@/components/ClassScheduleEditor';
 import ClassCardActions from '@/components/ClassCardActions';
-import { classesApi, type ClassItem, type SharedClass } from '@/lib/api';
+import { classesApi, CLASS_TEAM_ROLES, type ClassItem, type ClassTeamMemberData, type SharedClass } from '@/lib/api';
 import { useSchoolYear } from '@/lib/school-year-context';
 import { useNavigate } from 'react-router-dom';
 
@@ -29,6 +29,7 @@ interface ClassFormData {
   level: string;
   school_year: string;
   description: string;
+  team: ClassTeamMemberData[];
 }
 
 const EMPTY_FORM: ClassFormData = {
@@ -36,6 +37,7 @@ const EMPTY_FORM: ClassFormData = {
   level: '',
   school_year: '',
   description: '',
+  team: [],
 };
 
 const CURRENT_YEAR = '2025-2026';
@@ -117,6 +119,7 @@ export default function ClassesPage() {
       level: cls.level,
       school_year: cls.school_year,
       description: cls.description,
+      team: (cls.team ?? []).map((m) => ({ role: m.role, name: m.name })),
     });
     setEditingId(cls.id);
     setError(null);
@@ -422,6 +425,63 @@ export default function ClassesPage() {
                   rows={3}
                   className="w-full rounded-lg border border-slate-200 px-3 py-2.5 text-sm text-slate-700 placeholder:text-slate-400 focus:border-primary-400 focus:outline-none focus:ring-1 focus:ring-primary-400 resize-none"
                 />
+              </div>
+
+              {/* Équipe de classe (YP-34 Phase 1) */}
+              <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-4">
+                <div className="mb-3 flex items-center justify-between">
+                  <label className="block text-sm font-semibold text-slate-700">Équipe de classe</label>
+                  <button
+                    type="button"
+                    onClick={() => setForm({ ...form, team: [...form.team, { role: 'Titulaire', name: '' }] })}
+                    className="btn btn-sm btn-secondary"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    Ajouter un membre
+                  </button>
+                </div>
+                {form.team.length === 0 ? (
+                  <p className="text-xs text-slate-400">Aucun membre pour le moment. Ajoutez le titulaire, l'AVS, le logopédiste...</p>
+                ) : (
+                  <div className="space-y-2">
+                    {form.team.map((member, idx) => (
+                      <div key={idx} className="flex items-center gap-2">
+                        <select
+                          value={member.role}
+                          onChange={(e) => {
+                            const team = [...form.team];
+                            team[idx] = { ...team[idx], role: e.target.value };
+                            setForm({ ...form, team });
+                          }}
+                          className="w-44 flex-shrink-0 rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-sm text-slate-700 focus:border-primary-400 focus:outline-none focus:ring-1 focus:ring-primary-400"
+                        >
+                          {CLASS_TEAM_ROLES.map((role) => (
+                            <option key={role} value={role}>{role}</option>
+                          ))}
+                        </select>
+                        <input
+                          type="text"
+                          value={member.name}
+                          onChange={(e) => {
+                            const team = [...form.team];
+                            team[idx] = { ...team[idx], name: e.target.value };
+                            setForm({ ...form, team });
+                          }}
+                          placeholder="Nom de la personne"
+                          className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-700 placeholder:text-slate-400 focus:border-primary-400 focus:outline-none focus:ring-1 focus:ring-primary-400"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setForm({ ...form, team: form.team.filter((_, i) => i !== idx) })}
+                          className="flex-shrink-0 rounded-lg p-1.5 text-slate-400 transition hover:bg-danger-50 hover:text-danger-600"
+                          title="Retirer ce membre"
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
 
               {error && (

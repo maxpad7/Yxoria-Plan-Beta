@@ -31,9 +31,28 @@ export interface ClassItem {
   description: string;
   archived: boolean;
   is_primary?: boolean;
+  team?: ClassTeamMemberData[];
   created_at: string;
   updated_at: string;
 }
+
+export interface ClassTeamMemberData {
+  role: string;
+  name: string;
+}
+
+export const CLASS_TEAM_ROLES = [
+  'Titulaire',
+  'Titulaire 2',
+  'Titulaire 3',
+  'Enseignant spécialisé',
+  'Logopédiste',
+  'Psychologue',
+  'Psychomotricien',
+  'AVS',
+  'Intervenant',
+  'Autre',
+] as const;
 
 export interface SharedClass extends ClassItem {
   shared: true;
@@ -306,10 +325,10 @@ export const classesApi = {
   list: (schoolYearId?: number) =>
     request<(ClassItem | SharedClass)[]>(schoolYearId ? `/classes?school_year_id=${schoolYearId}` : '/classes'),
 
-  create: (body: { name: string; level: string; school_year: string; school_year_id?: number | null; description?: string }) =>
+  create: (body: { name: string; level: string; school_year: string; school_year_id?: number | null; description?: string; team?: ClassTeamMemberData[] }) =>
     request<ClassItem>('/classes', { method: 'POST', body: JSON.stringify(body) }),
 
-  update: (id: number, body: Partial<{ name: string; level: string; school_year: string; school_year_id: number | null; description: string; archived: boolean; is_primary: boolean }>) =>
+  update: (id: number, body: Partial<{ name: string; level: string; school_year: string; school_year_id: number | null; description: string; archived: boolean; is_primary: boolean; team: ClassTeamMemberData[] }>) =>
     request<ClassItem>(`/classes/${id}`, { method: 'PUT', body: JSON.stringify(body) }),
 
   delete: (id: number) =>

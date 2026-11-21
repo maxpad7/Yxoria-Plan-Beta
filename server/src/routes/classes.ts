@@ -15,6 +15,7 @@ interface ClassBody {
   description?: string;
   archived?: boolean;
   is_primary?: boolean;
+  team?: { role: string; name: string }[];
 }
 
 // Returns a flat array: own classes + accepted shared classes merged together.
@@ -30,10 +31,25 @@ router.get('/', async (req: AuthedRequest, res: Response) => {
       orderBy: { created_at: 'desc' },
     });
 
+    const ownClassIds = ownClasses.map((c: any) => c.id);
+    const teamByClass = new Map<number, { role: string; name: string }[]>();
+    if (ownClassIds.length > 0) {
+      const members = await prisma.classTeamMember.findMany({
+        where: { user_id: req.user!.userId, class_id: { in: ownClassIds } },
+        orderBy: { id: 'asc' },
+      } as never);
+      for (const m of members as unknown as { class_id: number; role: string; name: string }[]) {
+        const arr = teamByClass.get(m.class_id) ?? [];
+        arr.push({ role: m.role, name: m.name });
+        teamByClass.set(m.class_id, arr);
+      }
+    }
+    const ownWithTeam = (ownClasses as any[]).map((c) => ({ ...c, team: teamByClass.get(c.id) ?? [] }));
+
     // Only accepted shares matching the active school year
     const shares = await getAccessibleShares(req.user!.userId, schoolYearId ?? undefined);
     if (shares.length === 0) {
-      return res.json(ownClasses);
+      return res.json(ownWithTeam);
     }
 
     const ownerClassMap = new Map<number, number[]>();
@@ -73,7 +89,7 @@ router.get('/', async (req: AuthedRequest, res: Response) => {
 
     const ownIds = new Set(ownClasses.map((c: any) => c.id));
     const dedupShared = sharedClassEntries.filter((c) => !ownIds.has(c.id));
-    const merged = [...ownClasses, ...dedupShared];
+    const merged = [...ownWithTeam, ...dedupShared];
 
     return res.json(merged);
   } catch (err) {
@@ -84,7 +100,7 @@ router.get('/', async (req: AuthedRequest, res: Response) => {
 
 router.post('/', async (req: AuthedRequest, res: Response) => {
   try {
-    const { name, level, school_year, school_year_id, description } = req.body as ClassBody;
+    const { name, level, school_year, school_year_id, description, team } = req.body as ClassBody;
 
     if (!name || !level || !school_year) {
       return res.status(400).json({ error: 'Nom, niveau et année scolaire sont obligatoires' });
@@ -102,7 +118,20 @@ router.post('/', async (req: AuthedRequest, res: Response) => {
       },
     });
 
-    return res.status(201).json(newClass);
+    if (Array.isArray(team) && team.length > 0) {
+      await prisma.classTeamMember.createMany({
+        data: team
+          .filter((m) => m && typeof m.role === 'string' && m.role && typeof m.name === 'string' && m.name.trim())
+          .map((m) => ({
+            user_id: req.user!.userId,
+            class_id: newClass.id,
+            role: m.role,
+            name: m.name.trim(),
+          })),
+      } as never);
+    }
+
+    return res.status(201).json({ ...newClass, team: team ?? [] });
   } catch (err) {
     console.error('Create class error:', err);
     return res.status(500).json({ error: 'Erreur serveur' });
@@ -131,7 +160,7 @@ router.put('/:id', async (req: AuthedRequest, res: Response) => {
       return res.status(404).json({ error: 'Classe introuvable' });
     }
 
-    const { name, level, school_year, school_year_id, description, archived, is_primary } = req.body as ClassBody;
+    const { name, level, school_year, school_year_id, description, archived, is_primary, team } = req.body as ClassBody;
 
     // Une seule classe principale par utilisateur : on retire l'étoile des autres avant de la poser.
     if (is_primary === true) {
@@ -153,6 +182,22 @@ router.put('/:id', async (req: AuthedRequest, res: Response) => {
         ...(is_primary !== undefined && { is_primary }),
       },
     });
+
+    if (Array.isArray(team)) {
+      await prisma.classTeamMember.deleteMany({ where: { class_id: id } } as never);
+      const validMembers = team
+        .filter((m) => m && typeof m.role === 'string' && m.role && typeof m.name === 'string' && m.name.trim());
+      if (validMembers.length > 0) {
+        await prisma.classTeamMember.createMany({
+          data: validMembers.map((m) => ({
+            user_id: req.user!.userId,
+            class_id: id,
+            role: m.role,
+            name: m.name.trim(),
+          })),
+        } as never);
+      }
+    }
 
     return res.json(updated);
   } catch (err) {

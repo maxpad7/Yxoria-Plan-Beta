@@ -1513,7 +1513,7 @@ export interface ScheduleExceptionRecord {
   id: number;
   user_id: number;
   school_year_id: number | null;
-  scope: string; // 'personal' | 'class'
+  scope?: string; // 'personal' | 'class' — dérivé de class_id, pas une colonne
   title: string;
   type: string;
   custom_type: string;
@@ -1580,7 +1580,13 @@ class MemoryScheduleExceptionModel {
   async create({ data }: { data: Omit<ScheduleExceptionRecord, 'id' | 'created_at' | 'updated_at'> }): Promise<ScheduleExceptionRecord> {
     const id = this.nextId++;
     const now = new Date();
-    const record: ScheduleExceptionRecord = { id, ...data, created_at: now, updated_at: now };
+    const record: ScheduleExceptionRecord = {
+      id,
+      ...data,
+      scope: data.scope ?? (data.class_id !== null && data.class_id !== undefined ? 'class' : 'personal'),
+      created_at: now,
+      updated_at: now,
+    };
     this.records.set(id, record);
     return record;
   }
@@ -2757,6 +2763,66 @@ class MemoryDaySummaryModel {
   }
 }
 
+// ─── Class Team Member Model (équipe de classe, YP-34) ───────────────
+export interface ClassTeamMemberRecord {
+  id: number;
+  user_id: number;
+  class_id: number;
+  role: string;
+  name: string;
+  created_at: Date;
+  updated_at: Date;
+}
+
+class MemoryClassTeamMemberModel {
+  private records: Map<number, ClassTeamMemberRecord> = new Map();
+  private nextId = 1;
+
+  async findMany(args?: {
+    where?: {
+      user_id?: number;
+      class_id?: number;
+    };
+    orderBy?: { [key: string]: 'asc' | 'desc' };
+  }): Promise<ClassTeamMemberRecord[]> {
+    let results = Array.from(this.records.values());
+    if (args?.where?.user_id !== undefined) results = results.filter((m) => m.user_id === args.where!.user_id);
+    if (args?.where?.class_id !== undefined) results = results.filter((m) => m.class_id === args.where!.class_id);
+    if (args?.orderBy) {
+      const key = Object.keys(args.orderBy)[0];
+      const dir = args.orderBy[key];
+      results.sort((a, b) => {
+        const av = a[key as keyof ClassTeamMemberRecord] as string | number;
+        const bv = b[key as keyof ClassTeamMemberRecord] as string | number;
+        if (av < bv) return dir === 'asc' ? -1 : 1;
+        if (av > bv) return dir === 'asc' ? 1 : -1;
+        return 0;
+      });
+    }
+    return results;
+  }
+
+  async createMany({ data }: { data: Omit<ClassTeamMemberRecord, 'id' | 'created_at' | 'updated_at'>[] }): Promise<{ count: number }> {
+    const now = new Date();
+    for (const item of data) {
+      const id = this.nextId++;
+      this.records.set(id, { id, ...item, created_at: now, updated_at: now });
+    }
+    return { count: data.length };
+  }
+
+  async deleteMany({ where }: { where: { class_id: number } }): Promise<{ count: number }> {
+    let count = 0;
+    for (const [id, record] of this.records) {
+      if (record.class_id === where.class_id) {
+        this.records.delete(id);
+        count++;
+      }
+    }
+    return { count };
+  }
+}
+
 // ─── User Preference Model (server-synced prefs) ─────────────────────
 export interface UserPreferenceRecord {
   id: number;
@@ -2952,6 +3018,7 @@ export interface MemoryPrismaClient {
   todoTask: MemoryTodoTaskModel;
   carnetNote: MemoryCarnetNoteModel;
   daySummary: MemoryDaySummaryModel;
+  classTeamMember: MemoryClassTeamMemberModel;
 }
 
 export function createMemoryClient(): MemoryPrismaClient {
@@ -2989,6 +3056,7 @@ export function createMemoryClient(): MemoryPrismaClient {
     todoTask: withGenericCrud(new MemoryTodoTaskModel()),
     carnetNote: withGenericCrud(new MemoryCarnetNoteModel()),
     daySummary: withGenericCrud(new MemoryDaySummaryModel()),
+    classTeamMember: withGenericCrud(new MemoryClassTeamMemberModel()),
     $connect: async () => {},
     $disconnect: async () => {},
   };
