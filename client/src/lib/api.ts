@@ -54,6 +54,44 @@ export const CLASS_TEAM_ROLES = [
   'Autre',
 ] as const;
 
+// YP-34 Phase 4 : options « Afficher uniquement » (rôles + personnes des équipes de classe)
+export function teamFilterOptions(
+  classes: { team?: { role: string; name: string }[] }[],
+): { value: string; isRole: boolean }[] {
+  const options: { value: string; isRole: boolean }[] = CLASS_TEAM_ROLES.map((role) => ({ value: role, isRole: true }));
+  const seen = new Set<string>();
+  for (const cls of classes) {
+    for (const m of cls.team ?? []) {
+      const name = m.name.trim();
+      if (!name) continue;
+      const label = `${m.role} — ${name}`;
+      if (!seen.has(label)) {
+        seen.add(label);
+        options.push({ value: label, isRole: false });
+      }
+    }
+  }
+  return options;
+}
+
+// Correspondance filtre ↔ champs Rédigé par / Présents (libellés enregistrés, insensible à la casse)
+export function matchesTeamFilter(
+  filterValue: string,
+  writtenBy: string | undefined,
+  presentPeople: string | undefined,
+): boolean {
+  const f = filterValue.toLowerCase();
+  if (writtenBy && writtenBy.toLowerCase() === f) return true;
+  if (presentPeople) {
+    for (const p of presentPeople.split('\n')) {
+      const label = p.trim().toLowerCase();
+      if (label === f) return true;
+      if (!filterValue.includes('—') && label.startsWith(`${f} —`)) return true;
+    }
+  }
+  return false;
+}
+
 export interface SharedClass extends ClassItem {
   shared: true;
   owner_user_id: number;

@@ -13,6 +13,7 @@ import { useAuth } from '@/lib/auth-context';
 import { PDF_PRINT_FOOTER_CSS, pdfPrintFooterHtml, PDF_PAGE_MARGIN_BOTTOM } from '@/lib/pdf-footer';
 import {
   trackingApi, classesApi, studentsApi, homeworkApi, evaluationsApi,
+  teamFilterOptions, matchesTeamFilter,
   type TrackingItem, type ClassItem, type StudentItem,
   type TrackingCreateBody, type MissingHomework, type EvaluationItem,
 } from '@/lib/api';
@@ -126,6 +127,7 @@ export default function TrackingPage() {
   const [filterDate, setFilterDate] = useState('');
   const [filterSource, setFilterSource] = useState('');
   const [filterDiscipline, setFilterDiscipline] = useState('');
+  const [filterTeamMember, setFilterTeamMember] = useState('');
 
   const [includeMissingInPdf, setIncludeMissingInPdf] = useState(true);
 
@@ -327,6 +329,8 @@ export default function TrackingPage() {
   const studentMap = useMemo(() => new Map(allStudents.map((s) => [s.id, s])), [allStudents]);
   const classMap = useMemo(() => new Map(classes.map((c) => [c.id, c])), [classes]);
 
+  const teamFilterOptionsList = useMemo(() => teamFilterOptions(classes), [classes]);
+
   const formClassTeam = useMemo(() => {
     if (!form.class_id) return [];
     const cls = classes.find((c) => c.id === form.class_id);
@@ -351,6 +355,7 @@ export default function TrackingPage() {
     if (filterDiscipline) {
       results = results.filter((t) => displayDiscipline(t.discipline, t.custom_discipline) === filterDiscipline);
     }
+    if (filterTeamMember) results = results.filter((t) => matchesTeamFilter(filterTeamMember, t.written_by, t.present_people));
     const q = searchQuery.trim().toLowerCase();
     if (q) {
       results = results.filter((t) => {
@@ -373,7 +378,7 @@ export default function TrackingPage() {
       if (dateCmp !== 0) return dateCmp;
       return (b.id - a.id);
     });
-  }, [trackings, filterYearId, filterStatus, filterDate, filterSource, filterDiscipline, searchQuery, titleSearch, studentMap, classMap]);
+  }, [trackings, filterYearId, filterStatus, filterDate, filterSource, filterDiscipline, filterTeamMember, searchQuery, titleSearch, studentMap, classMap]);
 
   const studentTrackings = useMemo(() => {
     if (!selectedStudentId) return [];
@@ -651,10 +656,10 @@ ${pdfPrintFooterHtml()}
     exportPdf(trks, selectedTaskTitle, false);
   }
 
-  const filtersActive = filterYearId !== '' || filterStatus || filterDate || filterSource || filterDiscipline || searchQuery || titleSearch;
+  const filtersActive = filterYearId !== '' || filterStatus || filterDate || filterSource || filterDiscipline || filterTeamMember || searchQuery || titleSearch;
 
   function resetFilters() {
-    setFilterYearId(''); setFilterStatus(''); setFilterDate(''); setFilterSource(''); setFilterDiscipline(''); setSearchQuery(''); setTitleSearch('');
+    setFilterYearId(''); setFilterStatus(''); setFilterDate(''); setFilterSource(''); setFilterDiscipline(''); setFilterTeamMember(''); setSearchQuery(''); setTitleSearch('');
   }
 
   const allStatusOptions = [...STATUS_OPTIONS, { value: CUSTOM_STATUS_KEY, label: 'Statut personnalisé', icon: Wand2, color: 'text-indigo-700', bgColor: 'bg-indigo-50', borderColor: 'border-indigo-300' }];
@@ -1065,6 +1070,13 @@ ${pdfPrintFooterHtml()}
               <div>
                 <label className="block text-[10px] font-medium text-slate-400 uppercase mb-1">Date</label>
                 <input type="date" value={filterDate} onChange={(e) => setFilterDate(e.target.value)} className="w-full rounded-lg border border-slate-200 px-2 py-1.5 text-sm focus:border-primary-400 focus:outline-none focus:ring-1 focus:ring-primary-400" />
+              </div>
+              <div>
+                <label className="block text-[10px] font-medium text-slate-400 uppercase mb-1">Afficher uniquement</label>
+                <select value={filterTeamMember} onChange={(e) => setFilterTeamMember(e.target.value)} className="w-full rounded-lg border border-slate-200 px-2 py-1.5 text-sm focus:border-primary-400 focus:outline-none focus:ring-1 focus:ring-primary-400">
+                  <option value="">Tous</option>
+                  {teamFilterOptionsList.map((opt) => <option key={opt.value} value={opt.value}>{opt.value}</option>)}
+                </select>
               </div>
               <div className="flex items-end gap-2">
                 {(view === 'student-detail') && (

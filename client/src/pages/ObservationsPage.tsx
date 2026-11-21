@@ -11,6 +11,7 @@ import PerObjectiveSelect from '@/components/PerObjectiveSelect';
 import { useSchoolYear } from '@/lib/school-year-context';
 import {
   observationsApi, classesApi, studentsApi, schedulesApi,
+  teamFilterOptions, matchesTeamFilter,
   type ObservationItem, type ClassItem, type StudentItem,
   type ObservationCreateBody,
 } from '@/lib/api';
@@ -108,6 +109,7 @@ export default function ObservationsPage() {
   const [filterDate, setFilterDate] = useState('');
   const [filterOperational, setFilterOperational] = useState('');
   const [filterYearId, setFilterYearId] = useState<number | ''>('');
+  const [filterTeamMember, setFilterTeamMember] = useState('');
   const [multiSelect, setMultiSelect] = useState(false);
   const [studentSearch, setStudentSearch] = useState('');
   const [studentDropdownOpen, setStudentDropdownOpen] = useState(false);
@@ -291,8 +293,9 @@ export default function ObservationsPage() {
       results = results.filter((o) => o.operational_objectives.toLowerCase().includes(q));
     }
     if (filterYearId !== '') results = results.filter((o) => o.school_year_id === filterYearId);
+    if (filterTeamMember) results = results.filter((o) => matchesTeamFilter(filterTeamMember, o.written_by, o.present_people));
     return results.sort((a, b) => b.observation_date.localeCompare(a.observation_date));
-  }, [observations, filterDiscipline, filterValidation, filterPerObjective, filterDate, filterOperational, filterYearId]);
+  }, [observations, filterDiscipline, filterValidation, filterPerObjective, filterDate, filterOperational, filterYearId, filterTeamMember]);
 
   const selectedStudent = students.find((s) => s.id === selectedStudentId) ?? null;
   const selectedClass = classes.find((c) => c.id === selectedClassId) ?? null;
@@ -304,6 +307,8 @@ export default function ObservationsPage() {
     const cls = classes.find((c) => c.id === form.class_id);
     return (cls?.team ?? []).map((m) => ({ ...m, label: m.name.trim() ? `${m.role} — ${m.name.trim()}` : m.role }));
   }, [classes, form.class_id]);
+
+  const teamFilterOptionsList = useMemo(() => teamFilterOptions(classes), [classes]);
 
   const studentObservations = useMemo(() => {
     if (!selectedStudentId) return [];
@@ -428,7 +433,7 @@ ${pdfPrintFooterHtml()}
 
   const allStudentsSelected = students.length > 0 && students.every((s) => form.student_ids.includes(s.id));
 
-  const filtersActive = filterDiscipline || filterValidation || filterPerObjective || filterDate || filterOperational || filterYearId !== '';
+  const filtersActive = filterDiscipline || filterValidation || filterPerObjective || filterDate || filterOperational || filterYearId !== '' || filterTeamMember;
 
   useEffect(() => {
     if (!studentDropdownOpen) return;
@@ -442,7 +447,7 @@ ${pdfPrintFooterHtml()}
 
   function resetFilters() {
     setFilterDiscipline(''); setFilterValidation(''); setFilterPerObjective('');
-    setFilterDate(''); setFilterOperational(''); setFilterYearId('');
+    setFilterDate(''); setFilterOperational(''); setFilterYearId(''); setFilterTeamMember('');
   }
 
   return (
@@ -543,6 +548,13 @@ ${pdfPrintFooterHtml()}
             <select value={filterValidation} onChange={(e) => setFilterValidation(e.target.value)} className="w-full rounded-lg border border-slate-200 px-2 py-1.5 text-sm focus:border-primary-400 focus:outline-none focus:ring-1 focus:ring-primary-400">
               <option value="">Toutes</option>
               {VALIDATION_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+            </select>
+          </div>
+          <div>
+            <label className="block text-[10px] font-medium text-slate-400 uppercase mb-1">Afficher uniquement</label>
+            <select value={filterTeamMember} onChange={(e) => setFilterTeamMember(e.target.value)} className="w-full rounded-lg border border-slate-200 px-2 py-1.5 text-sm focus:border-primary-400 focus:outline-none focus:ring-1 focus:ring-primary-400">
+              <option value="">Tous</option>
+              {teamFilterOptionsList.map((opt) => <option key={opt.value} value={opt.value}>{opt.value}</option>)}
             </select>
           </div>
         </div>
