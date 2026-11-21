@@ -27,6 +27,7 @@ import perObjectiveRoutes from './routes/per-objectives.js';
 import shareRoutes from './routes/shares.js';
 import passationRoutes from './routes/passation.js';
 import reminderRoutes from './routes/reminders.js';
+import todoRoutes from './routes/todos.js';
 import backupRoutes from './routes/backup.js';
 import userPreferenceRoutes from './routes/user-preferences.js';
 import prisma from './lib/prisma.js';
@@ -69,6 +70,7 @@ app.use('/api/per-objectives', perObjectiveRoutes);
 app.use('/api/shares', shareRoutes);
 app.use('/api/passation', passationRoutes);
 app.use('/api/reminders', reminderRoutes);
+app.use('/api/todos', todoRoutes);
 app.use('/api/backup', backupRoutes);
 app.use('/api/user-preferences', userPreferenceRoutes);
 

@@ -5,16 +5,17 @@ import {
   BookOpen, Users, CalendarX, ClipboardList, Eye, NotebookPen, Plus, Trash2,
   Clock, CheckCircle2, AlertTriangle, Circle, Calendar, GraduationCap, Layers,
   Shuffle, RefreshCw, Cake, X, ArrowRight, MapPin, FileText, AlertCircle,
-  TrendingUp, LayoutGrid, Mail, Phone, Bell, Volume2, VolumeX, CalendarClock, Settings,
+  TrendingUp, LayoutGrid, Mail, Phone, Bell, Volume2, VolumeX, CalendarClock, Settings, Pencil,
 } from 'lucide-react';
 import {
   classesApi, studentsApi, observationsApi, absencesApi, homeworkApi,
   trackingApi, scheduleExceptionsApi, schedulesApi, plansApi, journalApi,
-  evaluationsApi,
+  evaluationsApi, todosApi,
   type ClassItem, type StudentItem, type ObservationItem, type AbsenceItem,
   type HomeworkItem, type TrackingItem, type ScheduleExceptionItem,
-  type ClassPlanItem, type EvaluationItem, type ReminderItem,
+  type ClassPlanItem, type EvaluationItem, type ReminderItem, type TodoTaskItem,
 } from '@/lib/api';
+import ConfirmDialog from '@/components/ConfirmDialog';
 
 // ============================================================
 // Shared widget shell
@@ -1480,6 +1481,196 @@ export function RemindersWidget({ onDelete, classes }: WidgetProps) {
 }
 
 // ============================================================
+// 16. TO-DO LIST
+// ============================================================
+export function TodoWidget({ onDelete }: WidgetProps) {
+  const [tasks, setTasks] = useState<TodoTaskItem[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [showForm, setShowForm] = useState(false);
+  const [formTitle, setFormTitle] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [editingId, setEditingId] = useState<number | null>(null);
+  const [editTitle, setEditTitle] = useState('');
+  const [deleteId, setDeleteId] = useState<number | null>(null);
+  const [deleting, setDeleting] = useState(false);
+
+  async function loadTasks() {
+    try {
+      const data = await todosApi.list();
+      setTasks(data);
+    } catch { /* ignore */ }
+  }
+
+  useEffect(() => {
+    (async () => {
+      try { await loadTasks(); } catch { /* ignore */ } finally { setLoading(false); }
+    })();
+  }, []);
+
+  async function createTask() {
+    if (!formTitle.trim() || saving) return;
+    setSaving(true);
+    try {
+      await todosApi.create({ title: formTitle.trim() });
+      setFormTitle('');
+      setShowForm(false);
+      await loadTasks();
+    } catch { /* ignore */ } finally { setSaving(false); }
+  }
+
+  async function toggleTask(t: TodoTaskItem) {
+    setTasks((prev) => prev.map((x) => (x.id === t.id ? { ...x, done: !x.done } : x)));
+    try {
+      await todosApi.update(t.id, { done: !t.done });
+      await loadTasks();
+    } catch { /* ignore */ await loadTasks(); }
+  }
+
+  function startEdit(t: TodoTaskItem) {
+    setEditingId(t.id);
+    setEditTitle(t.title);
+  }
+
+  async function saveEdit() {
+    if (editingId === null || !editTitle.trim()) return;
+    try {
+      await todosApi.update(editingId, { title: editTitle.trim() });
+      setEditingId(null);
+      setEditTitle('');
+      await loadTasks();
+    } catch { /* ignore */ }
+  }
+
+  async function confirmDelete() {
+    if (deleteId === null || deleting) return;
+    setDeleting(true);
+    try {
+      await todosApi.delete(deleteId);
+      setDeleteId(null);
+      await loadTasks();
+    } catch { /* ignore */ } finally { setDeleting(false); }
+  }
+
+  const active = tasks.filter((t) => !t.done);
+  const completed = tasks.filter((t) => t.done);
+  const ordered = [...active, ...completed];
+
+  return (
+    <WidgetShell
+      title="To-do list" icon={<Circle className="h-4 w-4" />} onDelete={onDelete}
+      action={<QuickAddPlusButton onClick={() => setShowForm(!showForm)} label="Ajouter une tâche" />}
+    >
+      {showForm && (
+        <QuickAddForm
+          onCancel={() => setShowForm(false)}
+          onSave={createTask}
+          canSave={!!formTitle.trim() && !saving}
+          saveLabel="Ajouter"
+        >
+          <input
+            type="text"
+            value={formTitle}
+            onChange={(e) => setFormTitle(e.target.value)}
+            onKeyDown={(e) => { if (e.key === 'Enter') createTask(); }}
+            placeholder="Nouvelle tâche..."
+            className={`w-full ${QUICK_INPUT_CLASS}`}
+            autoFocus
+          />
+        </QuickAddForm>
+      )}
+      {loading ? <p className="py-6 text-center text-sm text-slate-400">Chargement...</p> :
+        ordered.length === 0 ? <p className="py-6 text-center text-sm text-slate-400">Aucune tâche. Cliquez sur « + » pour en ajouter une.</p> : (
+        <ul className="space-y-2">
+          {ordered.map((t) => (
+            <li
+              key={t.id}
+              className={`group flex items-start gap-2 rounded-lg border px-3 py-2 transition ${
+                t.done ? 'border-slate-100 bg-slate-50/60 opacity-60' : 'border-slate-100 bg-white hover:bg-slate-50'
+              }`}
+            >
+              <button
+                onClick={() => toggleTask(t)}
+                className="mt-0.5 flex-shrink-0"
+                title={t.done ? 'Marquer comme à faire' : 'Marquer comme terminée'}
+              >
+                {t.done
+                  ? <CheckCircle2 className="h-4 w-4 text-green-600" />
+                  : <Circle className="h-4 w-4 text-slate-300 transition hover:text-primary-500" />}
+              </button>
+              {editingId === t.id ? (
+                <input
+                  type="text"
+                  value={editTitle}
+                  onChange={(e) => setEditTitle(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') saveEdit();
+                    if (e.key === 'Escape') { setEditingId(null); setEditTitle(''); }
+                  }}
+                  autoFocus
+                  className={`flex-1 min-w-0 ${QUICK_INPUT_CLASS}`}
+                />
+              ) : (
+                <span
+                  onDoubleClick={() => !t.done && startEdit(t)}
+                  className={`flex-1 min-w-0 text-sm ${t.done ? 'text-slate-400 line-through' : 'text-slate-800'}`}
+                  title="Double-cliquez pour modifier"
+                >
+                  {t.title}
+                </span>
+              )}
+              {editingId === t.id ? (
+                <div className="flex items-center gap-1 flex-shrink-0">
+                  <button
+                    onClick={saveEdit}
+                    disabled={!editTitle.trim()}
+                    className="text-xs font-medium text-primary-600 hover:text-primary-700 disabled:opacity-50"
+                  >
+                    OK
+                  </button>
+                  <button
+                    onClick={() => { setEditingId(null); setEditTitle(''); }}
+                    className="text-xs text-slate-400 hover:text-slate-600"
+                  >
+                    Annuler
+                  </button>
+                </div>
+              ) : (
+                <div className="flex items-center gap-1 flex-shrink-0">
+                  {!t.done && (
+                    <button
+                      onClick={() => startEdit(t)}
+                      className="text-slate-300 hover:text-primary-600 transition"
+                      title="Modifier"
+                    >
+                      <Pencil className="h-3.5 w-3.5" />
+                    </button>
+                  )}
+                  <button
+                    onClick={() => setDeleteId(t.id)}
+                    className="text-slate-300 hover:text-rose-500 transition"
+                    title="Supprimer"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+      <ConfirmDialog
+        open={deleteId !== null}
+        title="Supprimer la tâche"
+        message="Cette tâche sera définitivement supprimée."
+        busy={deleting}
+        onConfirm={confirmDelete}
+        onCancel={() => setDeleteId(null)}
+      />
+    </WidgetShell>
+  );
+}
+
+// ============================================================
 // WIDGET PROPS + REGISTRY
 // ============================================================
 export interface WidgetProps {
@@ -1507,5 +1698,6 @@ export const WIDGET_REGISTRY: Record<string, (props: WidgetProps) => React.React
   homework: (p) => <HomeworkWidget {...p} />,
   'schedule-exceptions': (p) => <ScheduleExceptionsWidget {...p} />,
   stats: (p) => <StatsWidget {...p} />,
-  reminders: (p) => <RemindersWidget {...p} />,
+  'reminders': (p) => <RemindersWidget {...p} />,
+  'todo': (p) => <TodoWidget {...p} />,
 };

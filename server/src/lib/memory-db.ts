@@ -2510,6 +2510,72 @@ class MemoryReminderModel {
   }
 }
 
+// ─── Todo Task Model (widget To-do list) ────────────────────────────
+export interface TodoTaskRecord {
+  id: number;
+  user_id: number;
+  title: string;
+  done: boolean;
+  sort_order: number;
+  created_at: Date;
+  updated_at: Date;
+}
+
+class MemoryTodoTaskModel {
+  private records: Map<number, TodoTaskRecord> = new Map();
+  private nextId = 1;
+
+  async findMany(args?: {
+    where?: {
+      user_id?: number;
+    };
+    orderBy?: { [key: string]: 'asc' | 'desc' };
+  }): Promise<TodoTaskRecord[]> {
+    let results = Array.from(this.records.values());
+    if (args?.where?.user_id !== undefined) results = results.filter((t) => t.user_id === args.where!.user_id);
+    if (args?.orderBy) {
+      const key = Object.keys(args.orderBy)[0];
+      const dir = args.orderBy[key];
+      results.sort((a, b) => {
+        const av = a[key as keyof TodoTaskRecord] as string | number;
+        const bv = b[key as keyof TodoTaskRecord] as string | number;
+        if (av < bv) return dir === 'asc' ? -1 : 1;
+        if (av > bv) return dir === 'asc' ? 1 : -1;
+        return 0;
+      });
+    }
+    return results;
+  }
+
+  async findUnique({ where }: { where: { id?: number } }): Promise<TodoTaskRecord | null> {
+    if (where.id !== undefined) return this.records.get(where.id) ?? null;
+    return null;
+  }
+
+  async create({ data }: { data: Omit<TodoTaskRecord, 'id' | 'created_at' | 'updated_at'> }): Promise<TodoTaskRecord> {
+    const id = this.nextId++;
+    const now = new Date();
+    const record: TodoTaskRecord = { id, ...data, created_at: now, updated_at: now };
+    this.records.set(id, record);
+    return record;
+  }
+
+  async update({ where, data }: { where: { id: number }; data: Partial<Omit<TodoTaskRecord, 'id' | 'created_at' | 'updated_at'>> }): Promise<TodoTaskRecord> {
+    const record = this.records.get(where.id);
+    if (!record) throw new Error('Record not found');
+    const updated: TodoTaskRecord = { ...record, ...data, updated_at: new Date() };
+    this.records.set(where.id, updated);
+    return updated;
+  }
+
+  async delete({ where }: { where: { id: number } }): Promise<TodoTaskRecord> {
+    const record = this.records.get(where.id);
+    if (!record) throw new Error('Record not found');
+    this.records.delete(where.id);
+    return record;
+  }
+}
+
 // ─── User Preference Model (server-synced prefs) ─────────────────────
 export interface UserPreferenceRecord {
   id: number;
@@ -2702,6 +2768,7 @@ export interface MemoryPrismaClient {
   studentArchive: MemoryStudentArchiveModel;
   studentDocument: MemoryStudentDocumentModel;
   reminder: MemoryReminderModel;
+  todoTask: MemoryTodoTaskModel;
 }
 
 export function createMemoryClient(): MemoryPrismaClient {
@@ -2736,6 +2803,7 @@ export function createMemoryClient(): MemoryPrismaClient {
     studentArchive: withGenericCrud(new MemoryStudentArchiveModel()),
     studentDocument: withGenericCrud(new MemoryStudentDocumentModel()),
     reminder: withGenericCrud(new MemoryReminderModel()),
+    todoTask: withGenericCrud(new MemoryTodoTaskModel()),
     $connect: async () => {},
     $disconnect: async () => {},
   };

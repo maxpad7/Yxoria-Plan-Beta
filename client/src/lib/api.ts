@@ -1091,7 +1091,7 @@ export type WidgetType =
   | 'notepad' | 'shortcuts' | 'journal' | 'observations' | 'student-observations'
   | 'tracking' | 'notes' | 'plans' | 'group-generator' | 'clock'
   | 'birthdays' | 'absences' | 'homework' | 'schedule-exceptions' | 'stats'
-  | 'reminders';
+  | 'reminders' | 'todo';
 
 export const WIDGET_CATALOG: { type: WidgetType; label: string; description: string; defaultW: number; defaultH: number }[] = [
   { type: 'notepad', label: 'Bloc-notes', description: 'Écrire librement, plusieurs notes, sauvegarde auto', defaultW: 3, defaultH: 3 },
@@ -1110,6 +1110,7 @@ export const WIDGET_CATALOG: { type: WidgetType; label: string; description: str
   { type: 'schedule-exceptions', label: 'Exceptions d\'horaires', description: 'Piscine, sorties, camps à venir', defaultW: 3, defaultH: 3 },
   { type: 'stats', label: 'Statistiques rapides', description: 'Classes, élèves, obs, absences...', defaultW: 3, defaultH: 2 },
   { type: 'reminders', label: 'Rappels', description: 'Rappels avec alertes sonores, partagés ou privés', defaultW: 3, defaultH: 3 },
+  { type: 'todo', label: 'To-do list', description: 'Tâches personnelles, cochables et modifiables', defaultW: 3, defaultH: 3 },
 ];
 
 export const dashboardPreferencesApi = {
@@ -1453,6 +1454,31 @@ export const remindersApi = {
 
   delete: (id: number) =>
     request<ApiResponse>(`/reminders/${id}`, { method: 'DELETE' }),
+};
+
+// ─── Todo Tasks (widget To-do list) ──────────────────────────────────
+export interface TodoTaskItem {
+  id: number;
+  user_id: number;
+  title: string;
+  done: boolean;
+  sort_order: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export const todosApi = {
+  list: () =>
+    request<TodoTaskItem[]>('/todos'),
+
+  create: (body: { title: string }) =>
+    request<TodoTaskItem>('/todos', { method: 'POST', body: JSON.stringify(body) }),
+
+  update: (id: number, body: { title?: string; done?: boolean; sort_order?: number }) =>
+    request<TodoTaskItem>(`/todos/${id}`, { method: 'PUT', body: JSON.stringify(body) }),
+
+  delete: (id: number) =>
+    request<ApiResponse>(`/todos/${id}`, { method: 'DELETE' }),
 };
 
 // ─── User Preferences (server-synced) ────────────────────────────────
