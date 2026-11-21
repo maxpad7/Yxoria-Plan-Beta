@@ -9,6 +9,7 @@ import {
 import AppLayout from '@/components/AppLayout';
 import PerObjectiveSelect from '@/components/PerObjectiveSelect';
 import { useSchoolYear } from '@/lib/school-year-context';
+import { useAuth } from '@/lib/auth-context';
 import { PDF_PRINT_FOOTER_CSS, pdfPrintFooterHtml, PDF_PAGE_MARGIN_BOTTOM } from '@/lib/pdf-footer';
 import {
   trackingApi, classesApi, studentsApi, homeworkApi, evaluationsApi,
@@ -57,6 +58,8 @@ interface TrackingForm {
   custom_discipline: string;
   per_objectives: string[];
   operational_objectives: string;
+  written_by: string;
+  present_people: string[];
 }
 
 function emptyForm(): TrackingForm {
@@ -76,6 +79,8 @@ function emptyForm(): TrackingForm {
     custom_discipline: '',
     per_objectives: [],
     operational_objectives: '',
+    written_by: '',
+    present_people: [],
   };
 }
 
@@ -90,6 +95,7 @@ interface TaskGroup {
 
 export default function TrackingPage() {
   const { activeYearId, schoolYears } = useSchoolYear();
+  const { user } = useAuth();
   const [searchParams, setSearchParams] = useSearchParams();
 
   const [classes, setClasses] = useState<ClassItem[]>([]);
@@ -232,7 +238,7 @@ export default function TrackingPage() {
 
   function openNewTracking(presets?: Partial<TrackingForm>) {
     setEditingTrk(null);
-    setForm({ ...emptyForm(), class_id: selectedClassId, ...presets });
+    setForm({ ...emptyForm(), class_id: selectedClassId, written_by: user ? `${user.firstname} ${user.lastname}`.trim() : '', ...presets });
     setCustomLabelEditing(false);
     setModalOpen(true);
   }
@@ -255,6 +261,8 @@ export default function TrackingPage() {
       custom_discipline: trk.custom_discipline,
       per_objectives: trk.per_objectives ?? [],
       operational_objectives: trk.operational_objectives ?? '',
+      written_by: trk.written_by ?? '',
+      present_people: (trk.present_people ?? '').split('\n').filter(Boolean),
     });
     setCustomLabelEditing(trk.status === CUSTOM_STATUS_KEY);
     setModalOpen(true);
@@ -277,6 +285,8 @@ export default function TrackingPage() {
         custom_discipline: form.custom_discipline,
         per_objectives: form.per_objectives,
         operational_objectives: form.operational_objectives,
+        written_by: form.written_by.trim(),
+        present_people: form.present_people.join('\n'),
       };
 
       if (editingTrk) {
@@ -316,6 +326,21 @@ export default function TrackingPage() {
 
   const studentMap = useMemo(() => new Map(allStudents.map((s) => [s.id, s])), [allStudents]);
   const classMap = useMemo(() => new Map(classes.map((c) => [c.id, c])), [classes]);
+
+  const formClassTeam = useMemo(() => {
+    if (!form.class_id) return [];
+    const cls = classes.find((c) => c.id === form.class_id);
+    return (cls?.team ?? []).map((m, i) => ({ id: i, label: m.name ? `${m.role} — ${m.name}` : m.role }));
+  }, [form.class_id, classes]);
+
+  function togglePresentPerson(label: string) {
+    setForm((prev) => ({
+      ...prev,
+      present_people: prev.present_people.includes(label)
+        ? prev.present_people.filter((p) => p !== label)
+        : [...prev.present_people, label],
+    }));
+  }
 
   const filteredTrackings = useMemo(() => {
     let results = [...trackings];
@@ -810,6 +835,12 @@ ${pdfPrintFooterHtml()}
         </div>
         {trk.description && (
           <p className="text-sm text-slate-700 whitespace-pre-wrap mt-2">{trk.description}</p>
+        )}
+        {(trk.written_by || trk.present_people) && (
+          <div className="mt-2 space-y-0.5 text-xs text-slate-500">
+            {trk.written_by && <p>Rédigé par {trk.written_by}</p>}
+            {trk.present_people && <p>Présents : {trk.present_people.split('\n').join(', ')}</p>}
+          </div>
         )}
         {trk.per_objectives && trk.per_objectives.length > 0 && (
           <div className="mt-2 flex flex-wrap gap-1">
@@ -1588,6 +1619,12 @@ ${pdfPrintFooterHtml()}
                               {trk.description && (
                                 <p className="text-sm text-slate-700 whitespace-pre-wrap">{trk.description}</p>
                               )}
+                              {(trk.written_by || trk.present_people) && (
+                                <div className="mt-2 space-y-0.5 text-xs text-slate-500">
+                                  {trk.written_by && <p>Rédigé par {trk.written_by}</p>}
+                                  {trk.present_people && <p>Présents : {trk.present_people.split('\n').join(', ')}</p>}
+                                </div>
+                              )}
                             </div>
                           );
                         })}
@@ -1735,6 +1772,38 @@ ${pdfPrintFooterHtml()}
                   rows={3}
                   className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-700 focus:border-primary-400 focus:outline-none focus:ring-1 focus:ring-primary-400 resize-y"
                 />
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-slate-600 mb-1">Rédigé par</label>
+                <input
+                  type="text"
+                  value={form.written_by}
+                  onChange={(e) => updateForm('written_by', e.target.value)}
+                  placeholder="Nom de l'auteur..."
+                  className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-700 focus:border-primary-400 focus:outline-none focus:ring-1 focus:ring-primary-400"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-slate-600 mb-1.5">Présents</label>
+                {formClassTeam.length === 0 ? (
+                  <p className="text-sm text-slate-400">Aucun membre d'équipe défini pour cette classe (à configurer dans le module Classes).</p>
+                ) : (
+                  <div className="max-h-48 overflow-y-auto rounded-lg border border-slate-200 divide-y divide-slate-100">
+                    {formClassTeam.map((m) => (
+                      <label key={m.id} className={`flex items-center gap-2 px-3 py-2 text-sm cursor-pointer transition hover:bg-slate-50 ${form.present_people.includes(m.label) ? 'bg-primary-50' : ''}`}>
+                        <input
+                          type="checkbox"
+                          checked={form.present_people.includes(m.label)}
+                          onChange={() => togglePresentPerson(m.label)}
+                          className="h-4 w-4 rounded border-slate-300 text-primary-600 focus:ring-primary-400"
+                        />
+                        <span className="text-slate-700">{m.label}</span>
+                      </label>
+                    ))}
+                  </div>
+                )}
               </div>
 
               <div>

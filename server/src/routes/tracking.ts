@@ -23,6 +23,8 @@ interface TrackingBody {
   custom_discipline?: string;
   per_objectives?: string[];
   operational_objectives?: string;
+  written_by?: string;
+  present_people?: string;
 }
 
 router.get('/', async (req: AuthedRequest, res: Response) => {
@@ -106,6 +108,8 @@ router.post('/', async (req: AuthedRequest, res: Response) => {
             custom_discipline: body.custom_discipline ?? '',
             per_objectives: (body.per_objectives ?? []) as never,
             operational_objectives: body.operational_objectives ?? '',
+            written_by: body.written_by ?? '',
+            present_people: body.present_people ?? '',
           },
         });
         created.push(tracking);
@@ -134,6 +138,8 @@ router.post('/', async (req: AuthedRequest, res: Response) => {
         custom_discipline: body.custom_discipline ?? '',
         per_objectives: (body.per_objectives ?? []) as never,
         operational_objectives: body.operational_objectives ?? '',
+        written_by: body.written_by ?? '',
+        present_people: body.present_people ?? '',
       },
     });
 
@@ -173,6 +179,8 @@ router.put('/:id', async (req: AuthedRequest, res: Response) => {
         ...(body.custom_discipline !== undefined && { custom_discipline: body.custom_discipline }),
         ...(body.per_objectives !== undefined && { per_objectives: body.per_objectives as never }),
         ...(body.operational_objectives !== undefined && { operational_objectives: body.operational_objectives }),
+        ...(body.written_by !== undefined && { written_by: body.written_by }),
+        ...(body.present_people !== undefined && { present_people: body.present_people }),
       },
     });
 

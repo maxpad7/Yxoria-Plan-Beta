@@ -1435,6 +1435,8 @@ export interface TrackingRecord {
   custom_discipline: string;
   per_objectives: unknown;
   operational_objectives: string;
+  written_by: string;
+  present_people: string;
   created_at: Date;
   updated_at: Date;
 }

@@ -443,6 +443,8 @@ model Tracking {
   custom_discipline   String   @default("") @db.VarChar(100)
   per_objectives      Json
   operational_objectives String @default("") @db.Text
+  written_by          String   @default("") @db.VarChar(150)
+  present_people      String   @default("") @db.Text
   created_at          DateTime @default(now())
   updated_at          DateTime @updatedAt
 

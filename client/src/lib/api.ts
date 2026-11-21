@@ -881,6 +881,8 @@ export interface TrackingItem {
   custom_discipline: string;
   per_objectives: string[];
   operational_objectives: string;
+  written_by: string;
+  present_people: string;
   created_at: string;
   updated_at: string;
 }
@@ -901,6 +903,8 @@ export interface TrackingCreateBody {
   custom_discipline?: string;
   per_objectives?: string[];
   operational_objectives?: string;
+  written_by?: string;
+  present_people?: string;
 }
 
 export type TrackingUpdateBody = Partial<TrackingCreateBody>;
