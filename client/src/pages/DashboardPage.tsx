@@ -9,6 +9,7 @@ import {
   type ClassItem, type StudentItem,
 } from '@/lib/api';
 import { WIDGET_REGISTRY, type WidgetProps } from '@/components/dashboard-widgets';
+import ConfirmDialog from '@/components/ConfirmDialog';
 
 function isValidWidget(w: unknown): w is WidgetConfig {
   return w !== null && typeof w === 'object' &&
@@ -74,6 +75,7 @@ export default function DashboardPage() {
   const [editMode, setEditMode] = useState(false);
   const [addModalOpen, setAddModalOpen] = useState(false);
   const [bgModalOpen, setBgModalOpen] = useState(false);
+  const [deleteWidgetId, setDeleteWidgetId] = useState<string | null>(null);
 
   const dragRef = useRef<{ id: string; offsetX: number; offsetY: number } | null>(null);
   const resizeRef = useRef<{ id: string; startW: number; startH: number; startMouseX: number; startMouseY: number } | null>(null);
@@ -183,7 +185,13 @@ export default function DashboardPage() {
   }
 
   function handleDeleteWidget(id: string) {
-    updateWidgets(widgets.filter((w) => w.id !== id));
+    setDeleteWidgetId(id);
+  }
+
+  function confirmDeleteWidget() {
+    if (deleteWidgetId === null) return;
+    updateWidgets(widgets.filter((w) => w.id !== deleteWidgetId));
+    setDeleteWidgetId(null);
   }
 
   function handleConfigChange(id: string, config: Record<string, unknown>) {
@@ -475,6 +483,15 @@ export default function DashboardPage() {
           </div>
         </div>
       )}
+
+      {/* Widget delete confirmation (YP-06) */}
+      <ConfirmDialog
+        open={deleteWidgetId !== null}
+        title="Supprimer ce widget ?"
+        message="Voulez-vous vraiment supprimer ce widget ?"
+        onConfirm={confirmDeleteWidget}
+        onCancel={() => setDeleteWidgetId(null)}
+      />
 
       {/* Background Modal */}
       {bgModalOpen && (
