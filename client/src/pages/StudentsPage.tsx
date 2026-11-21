@@ -21,6 +21,7 @@ import { PDF_PRINT_FOOTER_CSS, pdfPrintFooterHtml, PDF_PAGE_MARGIN_BOTTOM } from
 import { ArchivesTab, ImportPassationModal } from '@/components/PassationComponents';
 import StudentNotesTab from '@/components/StudentNotesTab';
 import ClassListModal from '@/components/ClassListModal';
+import TrombinoscopeModal from '@/components/TrombinoscopeModal';
 
 const GENDER_OPTIONS = [
   { value: '', label: '—' },
@@ -63,6 +64,7 @@ export default function StudentsPage() {
   const [creatingStudent, setCreatingStudent] = useState<{ classId: number } | null>(null);
   const [showImport, setShowImport] = useState(false);
   const [listClass, setListClass] = useState<{ id: number; name: string } | null>(null);
+  const [trombiClass, setTrombiClass] = useState<{ id: number; name: string } | null>(null);
 
   const activeClasses = classes.filter((c) => !c.archived);
 
@@ -203,6 +205,15 @@ export default function StudentsPage() {
         </div>
       )}
 
+      {trombiClass && (
+        <TrombinoscopeModal
+          className={trombiClass.name}
+          students={students.filter((s) => s.class_id === trombiClass.id)}
+          onClose={() => setTrombiClass(null)}
+          onError={(msg) => setError(msg)}
+        />
+      )}
+
       {listClass && (
         <ClassListModal
           className={listClass.name}
@@ -280,6 +291,13 @@ export default function StudentsPage() {
                         title="Générer une liste de classe (PDF)"
                       >
                         <FileText className="h-4 w-4" />
+                      </button>
+                      <button
+                        onClick={() => setTrombiClass({ id: cls.id, name: cls.name })}
+                        className="flex h-7 w-7 items-center justify-center rounded-lg text-slate-400 transition hover:bg-primary-50 hover:text-primary-600"
+                        title="Générer le trombinoscope (PDF)"
+                      >
+                        <Users className="h-4 w-4" />
                       </button>
                       <button
                         onClick={() => setCreatingStudent({ classId: cls.id })}
