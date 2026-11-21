@@ -5,13 +5,14 @@ import {
   MapPin, Heart, Shield, Stethoscope, Accessibility, BookOpen,
   Save, ChevronRight, UserCircle, Home, FileDown, Upload, Archive,
   FileText, Download, AlertTriangle, History, GraduationCap, HeartPulse,
+  Handshake,
 } from 'lucide-react';
 import AppLayout from '@/components/AppLayout';
 import {
   classesApi, studentsApi, studentContactsApi, studentSupportsApi,
-  passationApi,
+  passationApi, interviewsApi,
   type ClassItem, type StudentItem, type StudentContactItem, type StudentContactBody,
-  type StudentSupportItem, type StudentSupportBody,
+  type StudentSupportItem, type StudentSupportBody, type InterviewItem,
   type PassationFile, type StudentArchiveSummary, type StudentArchiveDetail,
   type PassationDocument,
   SUPPORT_TYPES, COMPENSATION_MEASURES_LIST,
@@ -22,6 +23,7 @@ import { ArchivesTab, ImportPassationModal } from '@/components/PassationCompone
 import StudentNotesTab from '@/components/StudentNotesTab';
 import ClassListModal from '@/components/ClassListModal';
 import TrombinoscopeModal from '@/components/TrombinoscopeModal';
+import InterviewCommentsSection from '@/components/InterviewCommentsSection';
 
 const GENDER_OPTIONS = [
   { value: '', label: '—' },
@@ -42,7 +44,7 @@ const MTA_STATUS_OPTIONS = [
   { value: 'validated', label: 'Validé' },
 ];
 
-type DossierTab = 'info' | 'sport' | 'family' | 'supports' | 'archives' | 'notes';
+type DossierTab = 'info' | 'sport' | 'family' | 'supports' | 'archives' | 'notes' | 'entretiens';
 
 const SWIMMING_LEVELS = ['Non-nageur', 'Faible', 'Moyen', 'Avancé'];
 const SKI_LEVELS = ['Non-skieur', 'Faible', 'Moyen', 'Avancé', 'Snowboard'];
@@ -424,6 +426,7 @@ function StudentDossier({
   const [tab, setTab] = useState<DossierTab>('info');
   const [contacts, setContacts] = useState<StudentContactItem[]>([]);
   const [supports, setSupports] = useState<StudentSupportItem[]>([]);
+  const [interviews, setInterviews] = useState<InterviewItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [photoModal, setPhotoModal] = useState(false);
@@ -435,12 +438,14 @@ function StudentDossier({
   const loadDossier = useCallback(async () => {
     setLoading(true);
     try {
-      const [c, s] = await Promise.all([
+      const [c, s, itv] = await Promise.all([
         studentContactsApi.list({ student_id: student.id, school_year_id: schoolYearId ?? undefined }),
         studentSupportsApi.list({ student_id: student.id, school_year_id: schoolYearId ?? undefined }),
+        interviewsApi.list({ student_id: student.id }),
       ]);
       setContacts(c);
       setSupports(s);
+      setInterviews(itv);
     } catch { /* ignore */ } finally { setLoading(false); }
   }, [student.id, schoolYearId]);
 
@@ -554,6 +559,7 @@ function StudentDossier({
         <TabButton active={tab === 'family'} onClick={() => setTab('family')} icon={<Heart className="h-4 w-4" />} label="Famille" badge={contacts.length} />
         <TabButton active={tab === 'supports'} onClick={() => setTab('supports')} icon={<Shield className="h-4 w-4" />} label="Suivis" badge={supports.filter((s) => s.enabled).length} />
         <TabButton active={tab === 'notes'} onClick={() => setTab('notes')} icon={<GraduationCap className="h-4 w-4" />} label="Évaluations" />
+        <TabButton active={tab === 'entretiens'} onClick={() => setTab('entretiens')} icon={<Handshake className="h-4 w-4" />} label="Entretiens" badge={interviews.length} />
         <TabButton active={tab === 'archives'} onClick={() => setTab('archives')} icon={<Archive className="h-4 w-4" />} label="Archives" />
       </div>
 
@@ -591,6 +597,9 @@ function StudentDossier({
           )}
           {tab === 'archives' && (
             <ArchivesTab studentId={student.id} onError={onError} />
+          )}
+          {tab === 'entretiens' && (
+            <InterviewsHistoryTab interviews={interviews} classItem={classItem} />
           )}
           {tab === 'notes' && (
             <StudentNotesTab studentId={student.id} classId={student.class_id} yearName={yearName} onError={onError} />
@@ -633,6 +642,93 @@ function TabButton({ active, onClick, icon, label, badge }: { active: boolean; o
         <span className="inline-flex items-center justify-center rounded-full bg-primary-100 px-1.5 py-0.5 text-[10px] font-bold text-primary-700">{badge}</span>
       )}
     </button>
+  );
+}
+
+// ============================================================
+// INTERVIEWS HISTORY TAB — YP-36 Phase 5
+// ============================================================
+
+function InterviewsHistoryTab({ interviews, classItem }: { interviews: InterviewItem[]; classItem: ClassItem | null }) {
+  const sorted = useMemo(() => {
+    return [...interviews].sort((a, b) => {
+      const keyA = `${a.interview_date} ${a.interview_time}`;
+      const keyB = `${b.interview_date} ${b.interview_time}`;
+      if (keyA === keyB) return b.id - a.id;
+      return keyA < keyB ? 1 : -1;
+    });
+  }, [interviews]);
+
+  const cardTeamLabels = (classItem?.team ?? [])
+    .map((m) => (m.name.trim() ? `${m.role} — ${m.name.trim()}` : m.role));
+
+  const formatDate = (dateStr: string) => {
+    if (!dateStr) return '—';
+    try {
+      const d = new Date(dateStr);
+      if (isNaN(d.getTime())) return dateStr;
+      return d.toLocaleDateString('fr-FR', { day: '2-digit', month: 'long', year: 'numeric' });
+    } catch { return dateStr; }
+  };
+
+  return (
+    <div className="space-y-6">
+      <div className="card p-6 sm:p-8">
+        <h3 className="mb-6 text-sm font-bold text-slate-800 uppercase tracking-wide flex items-center gap-2">
+          <span className="h-4 w-1 rounded-full bg-gradient-to-b from-primary-500 to-secondary-500" />
+          Historique des entretiens
+        </h3>
+        {sorted.length === 0 ? (
+          <div className="rounded-xl border-2 border-dashed border-slate-200 py-10 text-center">
+            <Handshake className="mx-auto h-10 w-10 text-slate-300" />
+            <p className="mt-3 text-sm font-medium text-slate-600">Aucun entretien pour cet élève</p>
+            <p className="mt-1 text-sm text-slate-400">Les entretiens enregistrés depuis l'onglet Entretien apparaîtront ici et suivront l'élève en cas de changement de classe ou d'année scolaire</p>
+          </div>
+        ) : (
+          <div className="space-y-4">
+            {sorted.map((itv) => (
+              <div key={itv.id} className="rounded-xl border border-slate-200 bg-white shadow-sm">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 px-5 py-3.5">
+                  <div className="flex items-center gap-2.5">
+                    <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-emerald-50 text-emerald-600">
+                      <Handshake className="h-4 w-4" />
+                    </span>
+                    <div>
+                      <p className="text-sm font-semibold text-slate-900">{itv.main_subject || 'Entretien'}</p>
+                      <p className="text-xs text-slate-500">{formatDate(itv.interview_date)}{itv.interview_time ? ` · ${itv.interview_time}` : ''}</p>
+                    </div>
+                  </div>
+                  <span className="inline-flex items-center rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-medium text-emerald-700">
+                    Entretien
+                  </span>
+                </div>
+                <div className="space-y-3 px-5 py-4">
+                  {itv.present_people && (
+                    <div>
+                      <p className="text-xs font-medium uppercase tracking-wide text-slate-400">Personnes présentes</p>
+                      <p className="mt-0.5 text-sm text-slate-700">{itv.present_people}</p>
+                    </div>
+                  )}
+                  {itv.purposes && (
+                    <div>
+                      <p className="text-xs font-medium uppercase tracking-wide text-slate-400">Motifs</p>
+                      <p className="mt-0.5 text-sm text-slate-700">{itv.purposes}</p>
+                    </div>
+                  )}
+                  {itv.report && (
+                    <div>
+                      <p className="text-xs font-medium uppercase tracking-wide text-slate-400">Résumé</p>
+                      <p className="mt-0.5 whitespace-pre-line text-sm text-slate-700">{itv.report}</p>
+                    </div>
+                  )}
+                  <InterviewCommentsSection interviewId={itv.id} teamLabels={cardTeamLabels} />
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    </div>
   );
 }
 
