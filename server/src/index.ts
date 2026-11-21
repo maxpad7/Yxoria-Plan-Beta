@@ -34,6 +34,7 @@ import interviewRoutes from './routes/interviews.js';
 import interviewCommentRoutes from './routes/interview-comments.js';
 import backupRoutes from './routes/backup.js';
 import userPreferenceRoutes from './routes/user-preferences.js';
+import userAliasRoutes from './routes/user-aliases.js';
 import prisma from './lib/prisma.js';
 import { startAutoBackupScheduler } from './lib/backup-scheduler.js';
 
@@ -81,6 +82,7 @@ app.use('/api/interviews', interviewRoutes);
 app.use('/api/interview-comments', interviewCommentRoutes);
 app.use('/api/backup', backupRoutes);
 app.use('/api/user-preferences', userPreferenceRoutes);
+app.use('/api/user-aliases', userAliasRoutes);
 
 // Serve React static files in production (single-service deploy)
 if (isProduction) {

@@ -2,7 +2,7 @@ import { useState, useEffect, useRef, useCallback } from 'react';
 import {
   Shield, Download, Upload, HardDriveDownload, Clock, Trash2,
   AlertTriangle, CheckCircle, Loader2, Settings2, Calendar, FileArchive,
-  Palette, SlidersHorizontal, Bell, GraduationCap,
+  Palette, SlidersHorizontal, Bell, GraduationCap, UserCog, Plus, KeyRound,
 } from 'lucide-react';
 import AppLayout from '@/components/AppLayout';
 import { useAuth } from '@/lib/auth-context';
@@ -13,12 +13,14 @@ import { useReminders } from '@/lib/reminders-context';
 import {
   backupApi,
   userPreferencesApi,
+  userAliasesApi,
   type BackupFileItem,
   type AutoBackupConfig,
   type BackupCreateResult,
+  type UserAliasItem,
 } from '@/lib/api';
 
-type Tab = 'sauvegardes' | 'auto' | 'preferences';
+type Tab = 'sauvegardes' | 'auto' | 'preferences' | 'alias';
 
 export default function SettingsPage() {
   const { isAdmin } = useAuth();
@@ -28,6 +30,7 @@ export default function SettingsPage() {
     { key: 'sauvegardes', label: 'Sauvegardes', icon: <HardDriveDownload className="h-4 w-4" />, adminOnly: true },
     { key: 'auto', label: 'Sauvegarde automatique', icon: <Clock className="h-4 w-4" />, adminOnly: true },
     { key: 'preferences', label: 'Préférences', icon: <Settings2 className="h-4 w-4" /> },
+    { key: 'alias', label: 'Comptes Alias', icon: <UserCog className="h-4 w-4" /> },
   ];
 
   const visibleTabs = tabs.filter((t) => !t.adminOnly || isAdmin);
@@ -57,6 +60,7 @@ export default function SettingsPage() {
       {tab === 'sauvegardes' && isAdmin && <SauvegardesTab />}
       {tab === 'auto' && isAdmin && <AutoBackupTab />}
       {tab === 'preferences' && <PreferencesInfoTab />}
+      {tab === 'alias' && <AliasTab />}
     </AppLayout>
   );
 }
@@ -679,6 +683,189 @@ function PreferencesInfoTab() {
       <div className="rounded-xl bg-primary-50 border border-primary-200 px-4 py-3">
         <p className="text-sm text-primary-800">
           Toutes vos préférences sont enregistrées sur votre compte. Vous les retrouvez en vous connectant depuis n'importe quel ordinateur.
+        </p>
+      </div>
+    </div>
+  );
+}
+
+// ─── Comptes Alias Tab (YP-37 Phase 1) ───────────────────────────────
+function AliasTab() {
+  const [aliases, setAliases] = useState<UserAliasItem[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [creating, setCreating] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [success, setSuccess] = useState<string | null>(null);
+
+  const reload = useCallback(async () => {
+    setLoading(true);
+    try {
+      const data = await userAliasesApi.list();
+      setAliases(data);
+    } catch {
+      setError('Impossible de charger la liste des Alias');
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => { reload(); }, [reload]);
+
+  async function handleCreate() {
+    setCreating(true);
+    setError(null);
+    setSuccess(null);
+    try {
+      await userAliasesApi.create({ email: email.trim(), password });
+      setEmail('');
+      setPassword('');
+      setSuccess('Alias créé. Il peut maintenant se connecter.');
+      await reload();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Erreur lors de la création de l’Alias');
+    } finally {
+      setCreating(false);
+    }
+  }
+
+  async function handleToggle(alias: UserAliasItem) {
+    setError(null);
+    setSuccess(null);
+    try {
+      await userAliasesApi.update(alias.id, { is_active: !alias.is_active });
+      await reload();
+    } catch {
+      setError('Erreur lors de la modification de l’Alias');
+    }
+  }
+
+  async function handleDelete(alias: UserAliasItem) {
+    if (!confirm(`Supprimer l’Alias ${alias.email} ? Cette action est irréversible.`)) return;
+    setError(null);
+    setSuccess(null);
+    try {
+      await userAliasesApi.delete(alias.id);
+      setSuccess('Alias supprimé.');
+      await reload();
+    } catch {
+      setError('Erreur lors de la suppression de l’Alias');
+    }
+  }
+
+  return (
+    <div className="space-y-6">
+      {error && (
+        <div className="rounded-xl bg-danger-50 border border-danger-200 px-4 py-3 flex items-center gap-3">
+          <AlertTriangle className="h-5 w-5 text-danger-600 flex-shrink-0" />
+          <p className="text-sm text-danger-700">{error}</p>
+        </div>
+      )}
+      {success && (
+        <div className="rounded-xl bg-success-50 border border-success-200 px-4 py-3 flex items-center gap-3">
+          <CheckCircle className="h-5 w-5 text-success-600 flex-shrink-0" />
+          <p className="text-sm text-success-700">{success}</p>
+        </div>
+      )}
+
+      {/* Create */}
+      <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
+        <div className="flex items-center gap-3 mb-4">
+          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-primary-50">
+            <Plus className="h-5 w-5 text-primary-600" />
+          </div>
+          <div>
+            <h3 className="text-lg font-semibold text-slate-900">Créer un compte Alias</h3>
+            <p className="text-sm text-slate-500">
+              Un Alias se connecte avec son propre identifiant et son propre mot de passe, et retrouve exactement votre compte : mêmes données, mêmes droits.
+            </p>
+          </div>
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div>
+            <label className="block text-sm font-medium text-slate-700 mb-1">Identifiant (email)</label>
+            <input
+              type="email"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              placeholder="alias@exemple.ch"
+              className="input-base w-full"
+            />
+          </div>
+          <div>
+            <label className="block text-sm font-medium text-slate-700 mb-1">Mot de passe</label>
+            <input
+              type="password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              placeholder="6 caractères minimum"
+              className="input-base w-full"
+            />
+          </div>
+        </div>
+        <button
+          onClick={handleCreate}
+          disabled={creating || !email.trim() || password.length < 6}
+          className="btn btn-primary mt-4"
+        >
+          {creating ? <Loader2 className="h-4 w-4 animate-spin" /> : <UserCog className="h-4 w-4" />}
+          {creating ? 'Création...' : 'Créer l’Alias'}
+        </button>
+      </div>
+
+      {/* List */}
+      <div className="rounded-2xl border border-slate-200 bg-white shadow-sm overflow-hidden">
+        <div className="px-6 py-4 border-b border-slate-100">
+          <h3 className="font-semibold text-slate-900">Vos comptes Alias</h3>
+          <p className="text-sm text-slate-500 mt-0.5">Un Alias inactif ne peut plus se connecter.</p>
+        </div>
+        {loading ? (
+          <div className="px-6 py-12 text-center text-slate-400">
+            <Loader2 className="h-6 w-6 animate-spin mx-auto" />
+          </div>
+        ) : aliases.length === 0 ? (
+          <div className="px-6 py-12 text-center text-slate-400">
+            Aucun Alias pour le moment
+          </div>
+        ) : (
+          <div className="divide-y divide-slate-100">
+            {aliases.map((a) => (
+              <div key={a.id} className="flex items-center justify-between px-6 py-3 hover:bg-slate-50 transition">
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className={`flex h-9 w-9 items-center justify-center rounded-xl flex-shrink-0 ${a.is_active ? 'bg-success-50' : 'bg-slate-100'}`}>
+                    <UserCog className={`h-4.5 w-4.5 ${a.is_active ? 'text-success-600' : 'text-slate-400'}`} />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-sm font-medium text-slate-900 truncate">{a.email}</p>
+                    <p className="text-xs text-slate-400">{a.is_active ? 'Actif' : 'Inactif'}</p>
+                  </div>
+                </div>
+                <div className="flex items-center gap-1 flex-shrink-0">
+                  <button
+                    onClick={() => handleToggle(a)}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-medium transition ${a.is_active ? 'bg-slate-100 text-slate-600 hover:bg-slate-200' : 'bg-success-50 text-success-700 hover:bg-success-100'}`}
+                  >
+                    {a.is_active ? 'Désactiver' : 'Activer'}
+                  </button>
+                  <button
+                    onClick={() => handleDelete(a)}
+                    className="p-2 rounded-lg text-slate-400 hover:text-danger-600 hover:bg-danger-50 transition"
+                    title="Supprimer"
+                  >
+                    <Trash2 className="h-4 w-4" />
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      <div className="rounded-xl bg-primary-50 border border-primary-200 px-4 py-3">
+        <p className="text-sm text-primary-800 flex items-start gap-2">
+          <KeyRound className="h-4 w-4 mt-0.5 flex-shrink-0" />
+          L’Alias utilise le même compte que vous : il voit vos classes, votre journal et vos documents, et agit en votre nom.
         </p>
       </div>
     </div>

@@ -47,7 +47,23 @@ model User {
   interviewComments    InterviewComment[]
   userPreference       UserPreference?
 
+  aliases              UserAlias[]
+
   @@map("users")
+}
+
+model UserAlias {
+  id            Int      @id @default(autoincrement())
+  email         String   @unique @db.VarChar(255)
+  password_hash String   @db.VarChar(255)
+  owner_user_id Int
+  is_active     Boolean  @default(true)
+  created_at    DateTime @default(now())
+  updated_at    DateTime @updatedAt
+
+  owner         User     @relation(fields: [owner_user_id], references: [id], onDelete: Cascade)
+
+  @@map("user_aliases")
 }
 
 model DashboardPreference {

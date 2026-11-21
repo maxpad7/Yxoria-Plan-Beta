@@ -335,6 +335,28 @@ export const authApi = {
     request<ApiResponse>('/auth/reset-password', { method: 'POST', body: JSON.stringify(body) }),
 };
 
+// YP-37 Phase 1 : comptes Alias (identifiants secondaires du compte principal).
+export interface UserAliasItem {
+  id: number;
+  email: string;
+  owner_user_id: number;
+  is_active: boolean;
+}
+
+export const userAliasesApi = {
+  list: () =>
+    request<UserAliasItem[]>('/user-aliases'),
+
+  create: (body: { email: string; password: string }) =>
+    request<UserAliasItem>('/user-aliases', { method: 'POST', body: JSON.stringify(body) }),
+
+  update: (id: number, body: { is_active?: boolean; password?: string }) =>
+    request<UserAliasItem>(`/user-aliases/${id}`, { method: 'PUT', body: JSON.stringify(body) }),
+
+  delete: (id: number) =>
+    request<ApiResponse>(`/user-aliases/${id}`, { method: 'DELETE' }),
+};
+
 export interface SchoolYearItem {
   id: number;
   user_id: number;

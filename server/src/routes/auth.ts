@@ -4,6 +4,7 @@ import prisma from '../lib/prisma.js';
 import { signToken, signResetToken, verifyToken } from '../utils/jwt.js';
 import { resolveRole, isUserActive } from '../utils/roles.js';
 import { sendPasswordResetEmail } from '../lib/mail.js';
+import { tryAliasLogin } from './user-aliases.js';
 
 const router = Router();
 
@@ -114,6 +115,9 @@ router.post('/login', async (req: Request, res: Response) => {
 
     const user = await prisma.user.findUnique({ where: { email } });
     if (!user) {
+      // YP-37 : identifiant inconnu côté comptes principaux → tentative de connexion Alias.
+      const aliasLogin = await tryAliasLogin(email, password);
+      if (aliasLogin) return res.json(aliasLogin);
       return res.status(401).json({ error: 'Email ou mot de passe incorrect' });
     }
 

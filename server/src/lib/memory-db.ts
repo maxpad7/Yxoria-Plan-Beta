@@ -3050,6 +3050,84 @@ class MemoryUserPreferenceModel {
   }
 }
 
+// ─── User Alias Model (YP-37) ────────────────────────────────────────
+export interface UserAliasRecord {
+  id: number;
+  email: string;
+  password_hash: string;
+  owner_user_id: number;
+  is_active: boolean;
+  created_at: Date;
+  updated_at: Date;
+}
+
+interface UserAliasWhereUnique {
+  id?: number;
+  email?: string;
+}
+
+class MemoryUserAliasModel {
+  private records: Map<number, UserAliasRecord> = new Map();
+  private nextId = 1;
+  private emailIndex: Map<string, number> = new Map();
+
+  async findUnique({ where }: { where: UserAliasWhereUnique }): Promise<UserAliasRecord | null> {
+    if (where.email !== undefined) {
+      const id = this.emailIndex.get(where.email.toLowerCase());
+      if (id === undefined) return null;
+      return this.records.get(id) ?? null;
+    }
+    if (where.id !== undefined) {
+      return this.records.get(where.id) ?? null;
+    }
+    return null;
+  }
+
+  async findMany(args?: { where?: { owner_user_id?: number } }): Promise<UserAliasRecord[]> {
+    let results = Array.from(this.records.values());
+    if (args?.where?.owner_user_id !== undefined) {
+      results = results.filter((r) => r.owner_user_id === args.where!.owner_user_id);
+    }
+    results.sort((a, b) => a.id - b.id);
+    return results;
+  }
+
+  async create({ data }: { data: Omit<UserAliasRecord, 'id' | 'created_at' | 'updated_at'> }): Promise<UserAliasRecord> {
+    const id = this.nextId++;
+    const now = new Date();
+    const record: UserAliasRecord = { id, ...data, created_at: now, updated_at: now };
+    this.records.set(id, record);
+    this.emailIndex.set(data.email.toLowerCase(), id);
+    return record;
+  }
+
+  async update({ where, data }: { where: UserAliasWhereUnique; data: Partial<Pick<UserAliasRecord, 'email' | 'password_hash' | 'is_active'>> }): Promise<UserAliasRecord> {
+    let record: UserAliasRecord | null = null;
+    if (where.email !== undefined) {
+      const id = this.emailIndex.get(where.email.toLowerCase());
+      record = id === undefined ? null : this.records.get(id) ?? null;
+    } else if (where.id !== undefined) {
+      record = this.records.get(where.id) ?? null;
+    }
+    if (!record) throw new Error('Record not found');
+    const updated: UserAliasRecord = { ...record, ...data, updated_at: new Date() };
+    this.records.set(record.id, updated);
+    if (data.email && data.email.toLowerCase() !== record.email.toLowerCase()) {
+      this.emailIndex.delete(record.email.toLowerCase());
+      this.emailIndex.set(data.email.toLowerCase(), record.id);
+    }
+    return updated;
+  }
+
+  async delete({ where }: { where: UserAliasWhereUnique }): Promise<UserAliasRecord> {
+    const record = where.id !== undefined ? this.records.get(where.id) ?? null : null;
+    if (!record) throw new Error('Record not found');
+    this.records.delete(record.id);
+    this.emailIndex.delete(record.email.toLowerCase());
+    return record;
+  }
+}
+
 // Proxy wrapper: adds generic findMany() and deleteMany() if the model doesn't have them,
 // or wraps existing findMany to handle being called with no args (backup uses findMany() with no filter).
 function withGenericCrud<T extends object>(model: T): T {
@@ -3182,6 +3260,7 @@ export interface MemoryPrismaClient {
   classTeamMember: MemoryClassTeamMemberModel;
   interview: MemoryInterviewModel;
   interviewComment: MemoryInterviewCommentModel;
+  userAlias: MemoryUserAliasModel;
 }
 
 export function createMemoryClient(): MemoryPrismaClient {
@@ -3222,6 +3301,7 @@ export function createMemoryClient(): MemoryPrismaClient {
     classTeamMember: withGenericCrud(new MemoryClassTeamMemberModel()),
     interview: withGenericCrud(new MemoryInterviewModel()),
     interviewComment: withGenericCrud(new MemoryInterviewCommentModel()),
+    userAlias: withGenericCrud(new MemoryUserAliasModel()),
     $connect: async () => {},
     $disconnect: async () => {},
   };
