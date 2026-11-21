@@ -22,6 +22,8 @@ interface ObservationBody {
   custom_capability?: string;
   validation?: string;
   observation_text?: string;
+  written_by?: string;
+  present_people?: string;
 }
 
 router.get('/', async (req: AuthedRequest, res: Response) => {
@@ -111,6 +113,8 @@ router.post('/', async (req: AuthedRequest, res: Response) => {
         custom_capability: body.custom_capability ?? '',
         validation: body.validation ?? '',
         observation_text: body.observation_text ?? '',
+        written_by: body.written_by ?? '',
+        present_people: body.present_people ?? '',
       },
     });
 
@@ -150,6 +154,8 @@ router.put('/:id', async (req: AuthedRequest, res: Response) => {
         ...(body.custom_capability !== undefined && { custom_capability: body.custom_capability }),
         ...(body.validation !== undefined && { validation: body.validation }),
         ...(body.observation_text !== undefined && { observation_text: body.observation_text }),
+        ...(body.written_by !== undefined && { written_by: body.written_by }),
+        ...(body.present_people !== undefined && { present_people: body.present_people }),
       },
     });
 

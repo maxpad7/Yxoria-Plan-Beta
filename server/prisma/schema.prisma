@@ -313,6 +313,9 @@ model Observation {
   custom_capability String   @default("") @db.VarChar(100)
   validation        String   @default("") @db.VarChar(30)
   observation_text  String   @db.Text
+  // YP-34 Phase 2 : auteur et personnes présentes
+  written_by        String   @default("") @db.VarChar(150)
+  present_people    String   @default("") @db.Text
   created_at        DateTime @default(now())
   updated_at        DateTime @updatedAt
 

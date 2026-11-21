@@ -578,6 +578,8 @@ export interface ObservationItem {
   custom_capability: string;
   validation: string;
   observation_text: string;
+  written_by: string;
+  present_people: string;
   created_at: string;
   updated_at: string;
 }
@@ -597,6 +599,8 @@ export interface ObservationCreateBody {
   custom_capability?: string;
   validation?: string;
   observation_text?: string;
+  written_by?: string;
+  present_people?: string;
 }
 
 export type ObservationUpdateBody = Partial<ObservationCreateBody>;

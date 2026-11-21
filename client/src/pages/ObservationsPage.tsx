@@ -14,6 +14,7 @@ import {
   type ObservationItem, type ClassItem, type StudentItem,
   type ObservationCreateBody,
 } from '@/lib/api';
+import { useAuth } from '@/lib/auth-context';
 import { DEFAULT_DISCIPLINES, OTHER_DISCIPLINE } from '@/lib/schedule-types';
 
 
@@ -48,6 +49,8 @@ interface ObservationForm {
   custom_capability: string;
   validation: string;
   observation_text: string;
+  written_by: string;
+  present_people: string[];
 }
 
 function emptyForm(): ObservationForm {
@@ -66,6 +69,8 @@ function emptyForm(): ObservationForm {
     custom_capability: '',
     validation: '',
     observation_text: '',
+    written_by: '',
+    present_people: [],
   };
 }
 
@@ -82,6 +87,7 @@ type View = 'classes' | 'students' | 'student-detail';
 export default function ObservationsPage() {
   const [searchParams] = useSearchParams();
   const { activeYearId, schoolYears } = useSchoolYear();
+  const { user } = useAuth();
 
   const [classes, setClasses] = useState<ClassItem[]>([]);
   const [students, setStudents] = useState<StudentItem[]>([]);
@@ -184,7 +190,12 @@ export default function ObservationsPage() {
 
   function openNewObservation(presets?: Partial<ObservationForm>) {
     setEditingObs(null);
-    const f = { ...emptyForm(), class_id: selectedClassId, ...presets };
+    const f = {
+      ...emptyForm(),
+      class_id: selectedClassId,
+      written_by: user ? `${user.firstname} ${user.lastname}`.trim() : '',
+      ...presets,
+    };
     if (f.student_id && !f.student_ids.includes(f.student_id)) {
       f.student_ids = [f.student_id];
     }
@@ -209,6 +220,8 @@ export default function ObservationsPage() {
       custom_capability: obs.custom_capability,
       validation: obs.validation,
       observation_text: obs.observation_text,
+      written_by: obs.written_by ?? '',
+      present_people: obs.present_people ? obs.present_people.split('\n').filter(Boolean) : [],
     });
     setModalOpen(true);
   }
@@ -234,6 +247,8 @@ export default function ObservationsPage() {
           custom_capability: form.custom_capability,
           validation: form.validation,
           observation_text: form.observation_text,
+          written_by: form.written_by.trim(),
+          present_people: form.present_people.join('\n'),
         };
         if (editingObs && ids.length === 1) {
           await observationsApi.update(editingObs.id, body);
@@ -282,6 +297,13 @@ export default function ObservationsPage() {
   const selectedStudent = students.find((s) => s.id === selectedStudentId) ?? null;
   const selectedClass = classes.find((c) => c.id === selectedClassId) ?? null;
   const activeYear = schoolYears.find((y) => y.id === activeYearId) ?? null;
+
+  // Équipe de la classe actuellement choisie dans le formulaire (YP-34 Phase 2)
+  const formClassTeam = useMemo(() => {
+    if (!form.class_id) return [];
+    const cls = classes.find((c) => c.id === form.class_id);
+    return (cls?.team ?? []).map((m) => ({ ...m, label: m.name.trim() ? `${m.role} — ${m.name.trim()}` : m.role }));
+  }, [classes, form.class_id]);
 
   const studentObservations = useMemo(() => {
     if (!selectedStudentId) return [];
@@ -734,6 +756,12 @@ ${pdfPrintFooterHtml()}
                     {obs.observation_text && (
                       <p className="text-sm text-slate-700 whitespace-pre-wrap">{obs.observation_text}</p>
                     )}
+                    {(obs.written_by || obs.present_people) && (
+                      <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-slate-100 pt-2 text-xs text-slate-500">
+                        {obs.written_by && <span>Rédigé par {obs.written_by}</span>}
+                        {obs.present_people && <span>Présents : {obs.present_people.split('\n').join(', ')}</span>}
+                      </div>
+                    )}
                   </div>
                 );
               })}
@@ -1011,6 +1039,46 @@ ${pdfPrintFooterHtml()}
               <div>
                 <label className="block text-xs font-medium text-slate-600 mb-1">Observation</label>
                 <textarea value={form.observation_text} onChange={(e) => updateForm('observation_text', e.target.value)} placeholder="Saisissez votre observation..." rows={5} className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-700 focus:border-primary-400 focus:outline-none focus:ring-1 focus:ring-primary-400 resize-y" />
+              </div>
+
+              {/* Rédigé par / Présents (YP-34 Phase 2) */}
+              <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-4 space-y-3">
+                <div>
+                  <label className="block text-xs font-medium text-slate-600 mb-1">Rédigé par</label>
+                  <input
+                    type="text"
+                    value={form.written_by}
+                    onChange={(e) => updateForm('written_by', e.target.value)}
+                    placeholder="Auteur de l'observation..."
+                    className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-700 focus:border-primary-400 focus:outline-none focus:ring-1 focus:ring-primary-400"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-600 mb-1">Présents</label>
+                  {formClassTeam.length === 0 ? (
+                    <p className="text-xs text-slate-400">Aucun membre d'équipe défini pour cette classe (à configurer dans le module Classes).</p>
+                  ) : (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                      {formClassTeam.map((m, idx) => (
+                        <label key={`${m.role}-${m.name}-${idx}`} className="flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-sm text-slate-700 hover:bg-slate-50 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={form.present_people.includes(m.label)}
+                            onChange={(e) => {
+                              if (e.target.checked) {
+                                updateForm('present_people', [...form.present_people, m.label]);
+                              } else {
+                                updateForm('present_people', form.present_people.filter((p) => p !== m.label));
+                              }
+                            }}
+                            className="h-3.5 w-3.5 rounded border-slate-300 text-primary-600 focus:ring-primary-400"
+                          />
+                          <span className="truncate">{m.label}</span>
+                        </label>
+                      ))}
+                    </div>
+                  )}
+                </div>
               </div>
             </div>
 

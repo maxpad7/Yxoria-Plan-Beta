@@ -907,6 +907,9 @@ export interface ObservationRecord {
   custom_capability: string;
   validation: string;
   observation_text: string;
+  // YP-34 Phase 2 : auteur et personnes présentes
+  written_by: string;
+  present_people: string;
   created_at: Date;
   updated_at: Date;
 }
