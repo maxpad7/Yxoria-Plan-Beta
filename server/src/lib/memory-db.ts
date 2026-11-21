@@ -720,6 +720,11 @@ class MemoryJournalModel {
     return null;
   }
 
+  async findFirst(args?: Parameters<MemoryJournalModel['findMany']>[0]): Promise<JournalRecord | null> {
+    const results = await this.findMany(args);
+    return results[0] ?? null;
+  }
+
   async create({ data }: { data: Omit<JournalRecord, 'id' | 'created_at' | 'updated_at'> }): Promise<JournalRecord> {
     const id = this.nextId++;
     const now = new Date();
