@@ -1,10 +1,11 @@
 import { useState, useEffect, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
-  Plus, Pencil, Trash2, X, Clock, Loader2, Save, Calendar, Printer, FileDown,
+  Plus, Pencil, Trash2, X, Clock, Loader2, Save, Calendar, Printer, FileDown, BookOpen,
 } from 'lucide-react';
 import {
   schedulesApi,
+  userPreferencesApi,
   type ClassScheduleItem,
   type ClassScheduleSlot,
 } from '@/lib/api';
@@ -62,6 +63,7 @@ interface Props {
 export default function ClassScheduleEditor({ classId, className, canEdit, onClose, onSaved, prefillDay, prefillStartTime }: Props) {
   const { user } = useAuth();
   const navigate = useNavigate();
+  const [isSpecialist, setIsSpecialist] = useState(false);
   const [schedule, setSchedule] = useState<ClassScheduleItem | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -87,6 +89,17 @@ export default function ClassScheduleEditor({ classId, className, canEdit, onClo
   useEffect(() => {
     load();
   }, [load]);
+
+  useEffect(() => {
+    (async () => {
+      try {
+        const data = await userPreferencesApi.get();
+        setIsSpecialist(data.is_specialist === true);
+      } catch {
+        setIsSpecialist(false);
+      }
+    })();
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -157,6 +170,7 @@ export default function ClassScheduleEditor({ classId, className, canEdit, onClo
       day: day ?? 'Lundi',
       start_time: startStr,
       end_time: endStr,
+      ...(isSpecialist && { include_in_journal: true }),
     };
     setEditingSlot(slot);
     setEditIndex(-1);
@@ -440,6 +454,7 @@ export default function ClassScheduleEditor({ classId, className, canEdit, onClo
           <SlotEditModal
             slot={editingSlot}
             isNew={editIndex < 0}
+            isSpecialist={isSpecialist}
             onChange={updateEditing}
             onSave={saveSlot}
             onClose={() => { setEditingSlot(null); setEditIndex(-1); setError(null); }}
@@ -481,12 +496,14 @@ export default function ClassScheduleEditor({ classId, className, canEdit, onClo
 function SlotEditModal({
   slot,
   isNew,
+  isSpecialist,
   onChange,
   onSave,
   onClose,
 }: {
   slot: ClassScheduleSlot;
   isNew: boolean;
+  isSpecialist: boolean;
   onChange: (field: keyof ClassScheduleSlot, value: unknown) => void;
   onSave: () => void;
   onClose: () => void;
@@ -578,6 +595,19 @@ function SlotEditModal({
               className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-700 focus:border-primary-400 focus:outline-none focus:ring-1 focus:ring-primary-400 resize-y"
             />
           </div>
+
+          {isSpecialist && (
+            <label className="flex items-center gap-2.5 rounded-xl border border-slate-200 bg-slate-50/60 px-4 py-3 cursor-pointer select-none hover:border-slate-300 transition">
+              <input
+                type="checkbox"
+                checked={slot.include_in_journal === true}
+                onChange={(e) => onChange('include_in_journal', e.target.checked)}
+                className="h-4 w-4 rounded border-slate-300 text-primary-600 focus:ring-primary-400"
+              />
+              <BookOpen className="h-4 w-4 text-slate-500" />
+              <span className="text-sm font-medium text-slate-700">Inclure dans mon journal</span>
+            </label>
+          )}
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>

@@ -468,6 +468,7 @@ export interface ClassScheduleSlot {
   bg_color: string;
   border_color: string;
   recurring_specifics?: string;
+  include_in_journal?: boolean;
 }
 
 export interface ClassScheduleItem {
