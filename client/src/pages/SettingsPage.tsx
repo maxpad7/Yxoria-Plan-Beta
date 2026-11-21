@@ -570,7 +570,7 @@ function PreferencesInfoTab() {
             <Shield className="h-5 w-5 text-primary-600" />
           </div>
           <div>
-            <h3 className="text-lg font-semibold text-slate-900">Préférences Notes</h3>
+            <h3 className="text-lg font-semibold text-slate-900">Préférences Évaluations</h3>
             <p className="text-sm text-slate-500">Affichage des moyennes</p>
           </div>
         </div>

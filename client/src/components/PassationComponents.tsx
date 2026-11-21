@@ -103,7 +103,7 @@ export function ArchivesTab({ studentId, onError }: {
     const rubrics: { key: ArchiveRubric; label: string; count: number; icon: React.ReactNode; color: string }[] = [
       { key: 'observations', label: 'Observations', count: data.observations.length, icon: <BookOpen className="h-5 w-5" />, color: 'bg-blue-50 text-blue-600' },
       { key: 'trackings', label: 'Suivis', count: data.trackings.length, icon: <ClipboardList className="h-5 w-5" />, color: 'bg-violet-50 text-violet-600' },
-      { key: 'evaluations', label: 'Notes et évaluations', count: data.evaluations.length, icon: <FileText className="h-5 w-5" />, color: 'bg-primary-50 text-primary-600' },
+      { key: 'evaluations', label: 'Évaluations', count: data.evaluations.length, icon: <FileText className="h-5 w-5" />, color: 'bg-primary-50 text-primary-600' },
       { key: 'notes', label: 'Moyennes', count: notesCount, icon: <GraduationCap className="h-5 w-5" />, color: 'bg-emerald-50 text-emerald-600' },
       { key: 'absences', label: 'Absences', count: data.absences.length, icon: <CalendarDays className="h-5 w-5" />, color: 'bg-orange-50 text-orange-600' },
       { key: 'documents', label: 'Documents', count: selected.documents.length, icon: <FileText className="h-5 w-5" />, color: 'bg-slate-100 text-slate-600' },
@@ -249,7 +249,7 @@ function RubricDetail({ archive, rubric, studentId, onBack, onPrint, onError }: 
   const labels: Record<ArchiveRubric, string> = {
     observations: 'Observations',
     trackings: 'Suivis',
-    evaluations: 'Notes et évaluations',
+    evaluations: 'Évaluations',
     notes: 'Moyennes',
     absences: 'Absences',
     documents: 'Documents',
@@ -684,7 +684,7 @@ function EvaluationsDetail({ items }: { items: any[] }) {
                 <DetailField label="Objectifs PER" value={<div className="flex flex-wrap gap-1.5">{(e.per_objectives as string[]).map((p, j) => <span key={j} className="rounded bg-slate-100 px-2 py-0.5 text-xs text-slate-600">{p}</span>)}</div>} />
               )}
               {grades.length > 0 && (
-                <DetailField label="Notes" value={
+                <DetailField label="Résultats" value={
                   <div className="flex flex-wrap gap-2">
                     {grades.map((g: any, j: number) => (
                       <span key={j} className="inline-flex items-center gap-1 rounded-lg bg-slate-100 px-2 py-1 text-sm font-medium text-slate-700">{g.score}</span>
@@ -816,7 +816,7 @@ function printFullArchive(archive: StudentArchiveDetail) {
     <h2>Suivis (${data.trackings.length})</h2>
     ${data.trackings.map((t: any) => `<div class="card"><div class="t">${esc(t.title || '—')} — ${fmtDate(t.tracking_date)}</div><div class="d">Statut: ${esc(t.status)}</div><div class="f">${t.operational_objectives ? `<b>Objectifs op.:</b> ${esc(t.operational_objectives)}<br>` : ''}${t.description ? `<div class="block">${esc(t.description)}</div>` : ''}</div></div>`).join('') || '<p class="d">Aucun</p>'}
     <h2>Évaluations (${data.evaluations.length})</h2>
-    ${data.evaluations.map((e: any) => `<div class="card"><div class="t">${esc(e.title || '—')} — ${fmtDate(e.evaluation_date)}</div><div class="d">${esc(displayDiscipline(e.discipline, e.custom_discipline))} · Coeff. ${e.coefficient ?? 1}</div><div class="f">Notes: ${(e.grades || []).map((g: any) => g.score).join(', ') || '—'}${e.remarks ? `<div class="block">${esc(e.remarks)}</div>` : ''}</div></div>`).join('') || '<p class="d">Aucune</p>'}
+    ${data.evaluations.map((e: any) => `<div class="card"><div class="t">${esc(e.title || '—')} — ${fmtDate(e.evaluation_date)}</div><div class="d">${esc(displayDiscipline(e.discipline, e.custom_discipline))} · Coeff. ${e.coefficient ?? 1}</div><div class="f">Résultats: ${(e.grades || []).map((g: any) => g.score).join(', ') || '—'}${e.remarks ? `<div class="block">${esc(e.remarks)}</div>` : ''}</div></div>`).join('') || '<p class="d">Aucune</p>'}
     <h2>Absences (${data.absences.length})</h2>
     ${data.absences.map((a: any) => `<div class="card"><div class="t">${fmtDate(a.absence_date)}</div><div class="d">Motif: ${esc(displayReason(a.reason, a.custom_reason))}</div>${a.remarks ? `<div class="block">${esc(a.remarks)}</div>` : ''}</div>`).join('') || '<p class="d">Aucune</p>'}
     <h2>Moyennes</h2>
@@ -844,7 +844,7 @@ function printRubric(archive: StudentArchiveDetail, rubric: ArchiveRubric) {
     html = data.trackings.map((t: any) => `<div class="card"><div class="t">${esc(t.title || '—')} — ${fmtDate(t.tracking_date)}</div><div class="d">Statut: ${esc(t.status)}</div><div class="f">${t.description ? `<div class="block">${esc(t.description)}</div>` : ''}</div></div>`).join('');
   } else if (rubric === 'evaluations') {
     title = 'Évaluations';
-    html = data.evaluations.map((e: any) => `<div class="card"><div class="t">${esc(e.title || '—')} — ${fmtDate(e.evaluation_date)}</div><div class="d">Coeff. ${e.coefficient ?? 1}</div><div class="f">Notes: ${(e.grades || []).map((g: any) => g.score).join(', ') || '—'}${e.remarks ? `<div class="block">${esc(e.remarks)}</div>` : ''}</div></div>`).join('');
+    html = data.evaluations.map((e: any) => `<div class="card"><div class="t">${esc(e.title || '—')} — ${fmtDate(e.evaluation_date)}</div><div class="d">Coeff. ${e.coefficient ?? 1}</div><div class="f">Résultats: ${(e.grades || []).map((g: any) => g.score).join(', ') || '—'}${e.remarks ? `<div class="block">${esc(e.remarks)}</div>` : ''}</div></div>`).join('');
   } else if (rubric === 'absences') {
     title = 'Absences';
     html = data.absences.map((a: any) => `<div class="card"><div class="t">${fmtDate(a.absence_date)}</div><div class="d">Motif: ${esc(displayReason(a.reason, a.custom_reason))}</div>${a.remarks ? `<div class="block">${esc(a.remarks)}</div>` : ''}</div>`).join('');

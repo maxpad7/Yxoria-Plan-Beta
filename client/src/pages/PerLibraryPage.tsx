@@ -107,7 +107,7 @@ export default function PerLibraryPage() {
   return (
     <AppLayout
       title="Bibliothèque PER"
-      subtitle="Objectifs du Plan d'Études Romand — référence unique pour le Journal, les Observations, le Suivi et les Notes"
+      subtitle="Objectifs du Plan d'Études Romand — référence unique pour le Journal, les Observations, le Suivi et les Évaluations"
       actions={
         <button
           onClick={() => setCreateModal(true)}

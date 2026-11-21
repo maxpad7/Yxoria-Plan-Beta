@@ -123,7 +123,7 @@ const SHORTCUT_LIST = [
   { to: '/absences', label: 'Absences', icon: CalendarX, grad: 'from-danger-400 to-danger-500' },
   { to: '/devoirs', label: 'Devoirs', icon: FileText, grad: 'from-accent-400 to-accent-500' },
   { to: '/suivi', label: 'Suivis', icon: TrendingUp, grad: 'from-secondary-400 to-secondary-500' },
-  { to: '/notes', label: 'Notes', icon: GraduationCap, grad: 'from-pinkaccent-400 to-pinkaccent-500' },
+  { to: '/notes', label: 'Évaluations', icon: GraduationCap, grad: 'from-pinkaccent-400 to-pinkaccent-500' },
   { to: '/exceptions', label: 'Exceptions', icon: AlertCircle, grad: 'from-pinkaccent-500 to-accent-500' },
 ];
 
@@ -503,7 +503,7 @@ export function NotesWidget({ onDelete, activeYearId, classes }: WidgetProps) {
   function className(id: number) { return classes?.find((c) => c.id === id)?.name ?? '—'; }
 
   return (
-    <WidgetShell title="Notes" icon={<GraduationCap className="h-4 w-4" />} onDelete={onDelete}>
+    <WidgetShell title="Évaluations" icon={<GraduationCap className="h-4 w-4" />} onDelete={onDelete}>
       {loading ? <p className="py-6 text-center text-sm text-slate-400">Chargement...</p> :
         evaluations.length === 0 ? <p className="py-6 text-center text-sm text-slate-400">Aucune évaluation</p> : (
         <ul className="space-y-2">
@@ -518,7 +518,7 @@ export function NotesWidget({ onDelete, activeYearId, classes }: WidgetProps) {
                 </div>
                 <div className="flex items-center gap-2 mt-0.5">
                   <span className="rounded-md bg-slate-100 px-2 py-0.5 text-xs text-slate-500">{className(ev.class_id)}</span>
-                  {missing && <span className="rounded-md bg-rose-100 px-2 py-0.5 text-xs text-rose-600">Notes manquantes</span>}
+                  {missing && <span className="rounded-md bg-rose-100 px-2 py-0.5 text-xs text-rose-600">Résultats manquants</span>}
                 </div>
               </li>
             );

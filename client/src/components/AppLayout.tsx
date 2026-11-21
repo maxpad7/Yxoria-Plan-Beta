@@ -35,7 +35,7 @@ const navItems: NavEntry[] = [
   { to: '/absences', label: 'Absences', icon: CalendarX, key: 'absences' },
   { to: '/devoirs', label: 'Devoirs', icon: BookCheck, key: 'devoirs' },
   { to: '/suivi', label: 'Suivis', icon: ClipboardCheck, key: 'suivi' },
-  { to: '/notes', label: 'Notes', icon: GraduationCap, key: 'notes' },
+  { to: '/notes', label: 'Évaluations', icon: GraduationCap, key: 'notes' },
   { to: '/partages', label: 'Partages', icon: Share2, key: 'partages' },
   { to: '/parametres', label: 'Paramètres', icon: Settings, key: undefined },
 ];

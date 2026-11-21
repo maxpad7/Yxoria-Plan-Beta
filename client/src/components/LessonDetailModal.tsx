@@ -963,9 +963,9 @@ export default function LessonDetailModal({ lesson, classes, onClose, onSave }: 
                         </button>
                       </div>
                       <div className="mt-2 flex items-center gap-3 text-xs">
-                        <span className="text-green-700 bg-green-50 border border-green-200 rounded px-1.5 py-0.5">{grades.length} note(s) saisie(s)</span>
+                        <span className="text-green-700 bg-green-50 border border-green-200 rounded px-1.5 py-0.5">{grades.length} résultat(s) saisi(s)</span>
                         {missing > 0 && (
-                          <span className="text-orange-700 bg-orange-50 border border-orange-200 rounded px-1.5 py-0.5">{missing} note(s) manquante(s)</span>
+                          <span className="text-orange-700 bg-orange-50 border border-orange-200 rounded px-1.5 py-0.5">{missing} résultat(s) manquant(s)</span>
                         )}
                         {evAvg !== null && (
                           <span className="text-primary-700 bg-primary-50 border border-primary-200 rounded px-1.5 py-0.5 font-medium">Moyenne: {evAvg}</span>
@@ -1270,7 +1270,7 @@ export default function LessonDetailModal({ lesson, classes, onClose, onSave }: 
                   <thead>
                     <tr className="border-b border-slate-200 bg-slate-50">
                       <th className="px-4 py-2.5 text-left font-semibold text-slate-700">Élève</th>
-                      <th className="px-4 py-2.5 text-center font-semibold text-slate-700">Note</th>
+                      <th className="px-4 py-2.5 text-center font-semibold text-slate-700">Résultat</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -1315,7 +1315,7 @@ export default function LessonDetailModal({ lesson, classes, onClose, onSave }: 
                 className="btn btn-md btn-primary"
               >
                 {savingGrades ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
-                Enregistrer les notes
+                Enregistrer les résultats
               </button>
             </div>
           </div>

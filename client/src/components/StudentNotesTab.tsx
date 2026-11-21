@@ -87,7 +87,7 @@ export default function StudentNotesTab({ studentId, classId, yearName, onError 
     if (!w) return;
     w.document.write(`<!DOCTYPE html>
 <html lang="fr"><head><meta charset="UTF-8">
-<title>Notes - ${student.lastname} ${student.firstname}</title>
+<title>Évaluations - ${student.lastname} ${student.firstname}</title>
 <style>
   * { margin: 0; padding: 0; box-sizing: border-box; }
   body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; color: #1e293b; padding: 24px; max-width: 700px; margin: 0 auto; }
@@ -108,10 +108,10 @@ export default function StudentNotesTab({ studentId, classId, yearName, onError 
 </style>
 </head><body>
   <img src="${window.location.origin}/Yxoria_Plan.png" alt="Yxoria Plan" style="width:88px;height:88px;object-fit:contain;display:block;margin-bottom:14px">
-  <h1>Notes</h1>
+  <h1>Évaluations</h1>
   <div class="meta">${student.lastname} ${student.firstname} — Année: ${yearName}</div>
   <div class="export-date">Exporté le ${new Date().toLocaleDateString('fr-FR')} · maxpad.ch</div>
-  ${semHtml || '<p style="color:#94a3b8">Aucune note enregistrée.</p>'}
+  ${semHtml || '<p style="color:#94a3b8">Aucun résultat enregistré.</p>'}
   ${pdfPrintFooterHtml()}
 </body></html>`);
     w.document.close();
@@ -133,8 +133,8 @@ export default function StudentNotesTab({ studentId, classId, yearName, onError 
         <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-slate-100">
           <GraduationCap className="h-7 w-7 text-slate-400" />
         </div>
-        <p className="mt-4 text-sm font-medium text-slate-600">Aucune note</p>
-        <p className="mt-1 text-sm text-slate-400">Cet élève n'a pas encore de notes pour cette année</p>
+        <p className="mt-4 text-sm font-medium text-slate-600">Aucun résultat</p>
+        <p className="mt-1 text-sm text-slate-400">Cet élève n'a pas encore de résultats d'évaluations pour cette année</p>
       </div>
     );
   }
@@ -147,7 +147,7 @@ export default function StudentNotesTab({ studentId, classId, yearName, onError 
           onClick={exportPdf}
           className="inline-flex items-center gap-2 rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-600 transition hover:bg-slate-50"
         >
-          <FileDown className="h-4 w-4" /> PDF Notes
+          <FileDown className="h-4 w-4" /> PDF Évaluations
         </button>
       </div>
 
@@ -161,7 +161,7 @@ export default function StudentNotesTab({ studentId, classId, yearName, onError 
                   <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-emerald-100 text-xs font-bold text-emerald-700">{sem}</span>
                   {semesterLabel(sem)}
                 </h4>
-                <p className="text-sm text-slate-400">Aucune note comptabilisée</p>
+                <p className="text-sm text-slate-400">Aucun résultat comptabilisé</p>
               </div>
             );
           }
@@ -211,7 +211,7 @@ export default function StudentNotesTab({ studentId, classId, yearName, onError 
 
       {!pref.showOverallAverage && (
         <p className="text-xs text-slate-400">
-          La moyenne générale n'est pas affichée. Activez-la dans les paramètres du module Notes.
+          La moyenne générale n'est pas affichée. Activez-la dans les paramètres du module Évaluations.
         </p>
       )}
     </div>

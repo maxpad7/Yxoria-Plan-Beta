@@ -508,7 +508,7 @@ function StudentDossier({
         <TabButton active={tab === 'info'} onClick={() => setTab('info')} icon={<UserCircle className="h-4 w-4" />} label="Informations" />
         <TabButton active={tab === 'family'} onClick={() => setTab('family')} icon={<Heart className="h-4 w-4" />} label="Famille" badge={contacts.length} />
         <TabButton active={tab === 'supports'} onClick={() => setTab('supports')} icon={<Shield className="h-4 w-4" />} label="Suivis" badge={supports.filter((s) => s.enabled).length} />
-        <TabButton active={tab === 'notes'} onClick={() => setTab('notes')} icon={<GraduationCap className="h-4 w-4" />} label="Notes" />
+        <TabButton active={tab === 'notes'} onClick={() => setTab('notes')} icon={<GraduationCap className="h-4 w-4" />} label="Évaluations" />
         <TabButton active={tab === 'archives'} onClick={() => setTab('archives')} icon={<Archive className="h-4 w-4" />} label="Archives" />
       </div>
 
