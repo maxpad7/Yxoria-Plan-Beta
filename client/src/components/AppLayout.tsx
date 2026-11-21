@@ -48,7 +48,7 @@ function entryByKey(key: MenuKey): NavEntry | undefined {
 export default function AppLayout({ children, title, subtitle, actions }: AppLayoutProps) {
   const { logout, isAdmin } = useAuth();
   const location = useLocation();
-  const { schoolYears, activeYear, activeYearId, setActiveYearId, refresh } = useSchoolYear();
+  const { schoolYears, activeYear, activeYearId, loading: yearsLoading, setActiveYearId, refresh } = useSchoolYear();
   const [yearDropdownOpen, setYearDropdownOpen] = useState(false);
   const [creatingYear, setCreatingYear] = useState(false);
   const [editingYear, setEditingYear] = useState<SchoolYearItem | null>(null);
@@ -379,6 +379,22 @@ export default function AppLayout({ children, title, subtitle, actions }: AppLay
       </header>
 
       <main className="max-w-7xl mx-auto px-4 sm:px-6 py-8">
+        {!yearsLoading && schoolYears.length === 0 && (
+          <div className="mb-8 rounded-2xl border border-primary-200 bg-gradient-to-r from-primary-50 via-secondary-50/60 to-white p-6 animate-fade-in">
+            <h2 className="text-lg font-semibold text-slate-900">Bienvenue dans Yxoria Plan</h2>
+            <p className="mt-1.5 text-sm leading-relaxed text-slate-600">
+              Avant de commencer, créez votre première année scolaire. Cela permettra ensuite de créer vos classes,
+              élèves, horaires et préparations.
+            </p>
+            <button
+              onClick={() => { setYearDropdownOpen(true); setCreatingYear(true); }}
+              className="btn btn-md btn-primary mt-4"
+            >
+              <Plus className="h-4 w-4" />
+              Créer mon année scolaire
+            </button>
+          </div>
+        )}
         <div className="mb-8 flex items-start justify-between gap-4 flex-wrap animate-slide-up">
           <div className="page-title-accent pl-3">
             <h1 className="text-2xl font-bold text-slate-900 tracking-tight">{title}</h1>
