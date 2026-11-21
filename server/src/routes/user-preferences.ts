@@ -18,6 +18,7 @@ router.get('/', async (req: AuthedRequest, res: Response) => {
         menu_hidden: [],
         notes_pref: { showDetailedAverages: false, showOverallAverage: false },
         reminders_pref: { soundEnabled: true, repeatCount: 3 },
+        active_school_year_id: null,
       });
     }
     return res.json(pref);
@@ -29,12 +30,13 @@ router.get('/', async (req: AuthedRequest, res: Response) => {
 
 router.put('/', async (req: AuthedRequest, res: Response) => {
   try {
-    const { theme, menu_order, menu_hidden, notes_pref, reminders_pref } = req.body as {
+    const { theme, menu_order, menu_hidden, notes_pref, reminders_pref, active_school_year_id } = req.body as {
       theme?: string;
       menu_order?: unknown;
       menu_hidden?: unknown;
       notes_pref?: unknown;
       reminders_pref?: unknown;
+      active_school_year_id?: number | null;
     };
 
     const data: Record<string, unknown> = {};
@@ -43,6 +45,7 @@ router.put('/', async (req: AuthedRequest, res: Response) => {
     if (menu_hidden !== undefined) data.menu_hidden = menu_hidden as never;
     if (notes_pref !== undefined) data.notes_pref = notes_pref as never;
     if (reminders_pref !== undefined) data.reminders_pref = reminders_pref as never;
+    if (active_school_year_id !== undefined) data.active_school_year_id = active_school_year_id;
 
     const pref = await (prisma as any).userPreference.upsert({
       where: { user_id: req.user!.userId },
@@ -53,6 +56,7 @@ router.put('/', async (req: AuthedRequest, res: Response) => {
         menu_hidden: (menu_hidden as never) ?? [],
         notes_pref: (notes_pref as never) ?? {},
         reminders_pref: (reminders_pref as never) ?? {},
+        ...(active_school_year_id !== undefined && { active_school_year_id }),
       },
       update: data,
     });

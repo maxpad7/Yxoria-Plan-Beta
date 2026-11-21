@@ -1462,6 +1462,7 @@ export interface UserPreferenceData {
   menu_hidden: string[];
   notes_pref: { showDetailedAverages: boolean; showOverallAverage: boolean };
   reminders_pref: { soundEnabled: boolean; repeatCount: number };
+  active_school_year_id?: number | null;
 }
 
 export const userPreferencesApi = {

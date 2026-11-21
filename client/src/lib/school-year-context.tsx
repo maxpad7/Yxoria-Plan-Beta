@@ -1,5 +1,5 @@
 import { createContext, useContext, useState, useEffect, useCallback, ReactNode } from 'react';
-import { schoolYearsApi, type SchoolYearItem } from './api';
+import { schoolYearsApi, userPreferencesApi, type SchoolYearItem } from './api';
 
 interface SchoolYearContextValue {
   schoolYears: SchoolYearItem[];
@@ -30,9 +30,21 @@ export function SchoolYearProvider({ children }: { children: ReactNode }) {
       const primary = data.find((y) => y.is_primary) ?? null;
       const active = data.find((y) => y.is_active) ?? null;
 
-      const toUse = storedId && data.find((y) => y.id === storedId)
-        ? storedId
-        : primary?.id ?? active?.id ?? null;
+      let toUse: number | null = null;
+      if (storedId && data.find((y) => y.id === storedId)) {
+        toUse = storedId;
+      } else {
+        // YP-04 : repli sur l'année mémorisée sur le compte (autre appareil / navigateur)
+        try {
+          const pref = await userPreferencesApi.get();
+          if (pref?.active_school_year_id && data.find((y) => y.id === pref.active_school_year_id)) {
+            toUse = pref.active_school_year_id;
+          }
+        } catch {
+          // préférences indisponibles — on retombe sur principal/actif
+        }
+      }
+      if (toUse === null) toUse = primary?.id ?? active?.id ?? null;
 
       setActiveYearIdState(toUse);
     } catch {
@@ -49,6 +61,8 @@ export function SchoolYearProvider({ children }: { children: ReactNode }) {
   function setActiveYearId(id: number) {
     localStorage.setItem(STORAGE_KEY, String(id));
     setActiveYearIdState(id);
+    // YP-04 : mémorise l'année sur le compte pour la retrouver sur un autre appareil
+    userPreferencesApi.update({ active_school_year_id: id }).catch(() => {});
   }
 
   const activeYear = schoolYears.find((y) => y.id === activeYearId) ?? null;

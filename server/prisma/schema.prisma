@@ -633,6 +633,7 @@ model UserPreference {
   menu_hidden   Json
   notes_pref    Json
   reminders_pref Json
+  active_school_year_id Int?
   created_at    DateTime @default(now())
   updated_at    DateTime @updatedAt
 
