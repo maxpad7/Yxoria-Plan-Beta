@@ -10,6 +10,7 @@ import { useTheme } from '@/lib/theme-context';
 import { useMenuPref } from '@/lib/menu-preferences';
 import { useNotesPref } from '@/lib/notes-preferences';
 import { useReminders } from '@/lib/reminders-context';
+import ConfirmDialog from '@/components/ConfirmDialog';
 import {
   backupApi,
   userPreferencesApi,
@@ -778,6 +779,8 @@ function AliasTab() {
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
+  const [aliasToDelete, setAliasToDelete] = useState<UserAliasItem | null>(null);
+  const [deleting, setDeleting] = useState(false);
 
   const reload = useCallback(async () => {
     setLoading(true);
@@ -830,6 +833,9 @@ function AliasTab() {
     setSuccess(null);
     try {
       await userAliasesApi.update(alias.id, { is_active: !alias.is_active });
+      setSuccess(alias.is_active
+        ? `Alias ${alias.email} suspendu. Ses sessions ouvertes sont déconnectées immédiatement.`
+        : `Alias ${alias.email} réactivé. Il peut se connecter à nouveau.`);
       await reload();
     } catch {
       setError('Erreur lors de la modification de l’Alias');
@@ -837,15 +843,18 @@ function AliasTab() {
   }
 
   async function handleDelete(alias: UserAliasItem) {
-    if (!confirm(`Supprimer l’Alias ${alias.email} ? Cette action est irréversible.`)) return;
+    setDeleting(true);
     setError(null);
     setSuccess(null);
     try {
       await userAliasesApi.delete(alias.id);
+      setAliasToDelete(null);
       setSuccess('Alias supprimé.');
       await reload();
     } catch {
       setError('Erreur lors de la suppression de l’Alias');
+    } finally {
+      setDeleting(false);
     }
   }
 
@@ -945,13 +954,15 @@ function AliasTab() {
                 <div key={a.id} className="px-6 py-4 hover:bg-slate-50 transition">
                   <div className="flex items-center justify-between gap-3">
                     <div className="flex items-center gap-3 min-w-0">
-                      <div className={`flex h-9 w-9 items-center justify-center rounded-xl flex-shrink-0 ${a.is_active ? 'bg-success-50' : 'bg-slate-100'}`}>
-                        <UserCog className={`h-4.5 w-4.5 ${a.is_active ? 'text-success-600' : 'text-slate-400'}`} />
+                      <div className={`flex h-9 w-9 items-center justify-center rounded-xl flex-shrink-0 ${a.is_active ? 'bg-success-50' : 'bg-danger-50'}`}>
+                        <span className={`h-2.5 w-2.5 rounded-full ${a.is_active ? 'bg-success-500' : 'bg-danger-500'}`} />
                       </div>
                       <div className="min-w-0">
                         <p className="text-sm font-medium text-slate-900 truncate">{a.email}</p>
                         <p className="text-xs text-slate-400">
-                          {a.is_active ? 'Actif' : 'Inactif'}
+                          <span className={a.is_active ? 'text-success-600 font-medium' : 'text-danger-600 font-medium'}>
+                            {a.is_active ? '● Actif' : '● Suspendu'}
+                          </span>
                           {' · '}
                           {modules === null ? 'Tous les modules (Phase 1)' : modules.length === 0 ? 'Aucun module' : `${modules.length} module(s)`}
                           {' · '}
@@ -968,12 +979,12 @@ function AliasTab() {
                       </button>
                       <button
                         onClick={() => handleToggle(a)}
-                        className={`px-3 py-1.5 rounded-lg text-xs font-medium transition ${a.is_active ? 'bg-slate-100 text-slate-600 hover:bg-slate-200' : 'bg-success-50 text-success-700 hover:bg-success-100'}`}
+                        className={`px-3 py-1.5 rounded-lg text-xs font-medium transition ${a.is_active ? 'bg-danger-50 text-danger-700 hover:bg-danger-100' : 'bg-success-50 text-success-700 hover:bg-success-100'}`}
                       >
-                        {a.is_active ? 'Désactiver' : 'Activer'}
+                        {a.is_active ? 'Suspendre' : 'Réactiver'}
                       </button>
                       <button
-                        onClick={() => handleDelete(a)}
+                        onClick={() => setAliasToDelete(a)}
                         className="p-2 rounded-lg text-slate-400 hover:text-danger-600 hover:bg-danger-50 transition"
                         title="Supprimer"
                       >
@@ -1010,6 +1021,16 @@ function AliasTab() {
           L’Alias utilise le même compte que vous : il voit vos classes, votre journal et vos documents, et agit en votre nom.
         </p>
       </div>
+
+      <ConfirmDialog
+        open={aliasToDelete !== null}
+        title="Supprimer l’Alias"
+        message={`Supprimer définitivement l’Alias ${aliasToDelete?.email ?? ''} ? Il ne pourra plus se connecter et cette action est irréversible. Vos données ne sont pas affectées.`}
+        confirmLabel="Supprimer définitivement"
+        busy={deleting}
+        onConfirm={() => { if (aliasToDelete) handleDelete(aliasToDelete); }}
+        onCancel={() => setAliasToDelete(null)}
+      />
     </div>
   );
 }

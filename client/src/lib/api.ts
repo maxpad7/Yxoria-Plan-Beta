@@ -323,6 +323,14 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   const data = await res.json();
 
   if (!res.ok) {
+    // YP-37 Phase 4 : session Alias invalidée (suspendu/supprimé) → déconnexion immédiate.
+    if (res.status === 403 && typeof data.error === 'string' && data.error.toLowerCase().includes('alias')) {
+      localStorage.removeItem('yxoria_token');
+      localStorage.removeItem('yxoria_user');
+      localStorage.removeItem('yxoria_alias');
+      window.location.href = '/login';
+      throw new Error(data.error);
+    }
     throw new Error(data.error || 'Une erreur est survenue');
   }
 
