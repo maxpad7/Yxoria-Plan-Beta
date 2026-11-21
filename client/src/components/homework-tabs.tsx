@@ -11,6 +11,7 @@ import {
   type HomeworkOverrideItem, type MissingHomework, type ClassItem, type StudentItem,
 } from '@/lib/api';
 import { DEFAULT_DISCIPLINES, OTHER_DISCIPLINE } from '@/lib/schedule-types';
+import ConfirmDialog from '@/components/ConfirmDialog';
 import { PDF_PRINT_FOOTER_CSS, pdfPrintFooterHtml, PDF_PAGE_MARGIN_BOTTOM } from '@/lib/pdf-footer';
 
 const HOMEWORK_DAYS = ['Lundi', 'Mardi', 'Mercredi', 'Jeudi', 'Vendredi'] as const;
@@ -295,8 +296,10 @@ export function FicheTab(props: FicheTabProps) {
   }
 
   async function handleDelete(id: number) {
-    try { await homeworkApi.delete(id); await loadHomeworks(); } catch { /* ignore */ }
+    try { await homeworkApi.delete(id); await loadHomeworks(); } catch { /* ignore */ } finally { setDeleteConfirmId(null); }
   }
+
+  const [deleteConfirmId, setDeleteConfirmId] = useState<number | null>(null);
 
   function exportClassPdf() {
     if (!selectedClassId) return;
@@ -390,7 +393,7 @@ export function FicheTab(props: FicheTabProps) {
                                 <span className="text-[10px] font-medium text-slate-500 uppercase">{typeInfo?.label}</span>
                                 {hw.carried_over && <span className="text-[9px] bg-orange-500 text-white px-1.5 py-0.5 rounded-full">Reporté</span>}
                               </div>
-                              <button onClick={(e) => { e.stopPropagation(); handleDelete(hw.id); }}
+                              <button onClick={(e) => { e.stopPropagation(); setDeleteConfirmId(hw.id); }}
                                 className="opacity-0 group-hover:opacity-100 text-slate-400 hover:text-danger-500 transition">
                                 <Trash2 className="h-3.5 w-3.5" />
                               </button>
@@ -450,6 +453,15 @@ export function FicheTab(props: FicheTabProps) {
           </div>
         </div>
       )}
+
+      {/* Delete confirmation (YP-05) */}
+      <ConfirmDialog
+        open={deleteConfirmId !== null}
+        title="Supprimer ce devoir ?"
+        message="Voulez-vous vraiment supprimer ce devoir ? Cette action est irréversible."
+        onConfirm={() => { if (deleteConfirmId !== null) handleDelete(deleteConfirmId); }}
+        onCancel={() => setDeleteConfirmId(null)}
+      />
 
       {/* Homework modal */}
       {modalOpen && (
