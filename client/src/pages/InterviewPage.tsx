@@ -29,6 +29,11 @@ interface InterviewForm {
   report: string;
 }
 
+// YP-36 correctif : participants fixes + « Autre » (précision stockée en ligne « Autre — … »)
+const FIXED_PARTICIPANTS = ['Élève', 'Maman', 'Papa', 'Représentant légal'];
+const OTHER_LABEL = 'Autre';
+const OTHER_PREFIX = 'Autre — ';
+
 function emptyForm(): InterviewForm {
   return {
     student_id: 0,
@@ -62,6 +67,7 @@ export default function InterviewPage() {
 
   const [deleteTarget, setDeleteTarget] = useState<InterviewItem | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const [otherDetail, setOtherDetail] = useState('');
 
   const loadClasses = useCallback(async () => {
     try {
@@ -147,9 +153,24 @@ export default function InterviewPage() {
     }));
   }
 
+  const otherChecked = form.present_people.some((p) => p === OTHER_LABEL || p.startsWith(OTHER_PREFIX));
+
+  function toggleOther() {
+    if (otherChecked) {
+      setOtherDetail('');
+      setForm((prev) => ({
+        ...prev,
+        present_people: prev.present_people.filter((p) => p !== OTHER_LABEL && !p.startsWith(OTHER_PREFIX)),
+      }));
+    } else {
+      setForm((prev) => ({ ...prev, present_people: [...prev.present_people, OTHER_LABEL] }));
+    }
+  }
+
   function openNewInterview() {
     setEditingId(null);
     setForm(emptyForm());
+    setOtherDetail('');
     setModalOpen(true);
   }
 
@@ -166,19 +187,25 @@ export default function InterviewPage() {
       purposes: it.purposes,
       report: it.report,
     });
+    const otherLine = (it.present_people ?? '').split('\n').find((l) => l.startsWith(OTHER_PREFIX));
+    setOtherDetail(otherLine ? otherLine.slice(OTHER_PREFIX.length) : '');
     setModalOpen(true);
   }
 
   async function handleSave() {
     setSaving(true);
     try {
+      const withoutOther = form.present_people.filter((p) => p !== OTHER_LABEL && !p.startsWith(OTHER_PREFIX));
+      const otherLines = otherChecked
+        ? [otherDetail.trim() ? OTHER_PREFIX + otherDetail.trim() : OTHER_LABEL]
+        : [];
       const body = {
         student_id: form.student_id,
         class_id: form.class_id,
         interview_date: form.interview_date,
         interview_time: form.interview_time,
         main_subject: form.main_subject.trim(),
-        present_people: form.present_people.join('\n'),
+        present_people: [...withoutOther, ...otherLines].join('\n'),
         purposes: form.purposes,
         report: form.report,
       };
@@ -322,6 +349,7 @@ export default function InterviewPage() {
                   onChange={(e) => {
                     const sid = parseInt(e.target.value, 10);
                     const stu = students.find((s) => s.id === sid) ?? null;
+                    setOtherDetail('');
                     setForm((prev) => ({ ...prev, student_id: sid, class_id: stu ? stu.class_id : null, present_people: [] }));
                   }}
                   className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-700 focus:border-primary-400 focus:outline-none focus:ring-1 focus:ring-primary-400"
@@ -370,26 +398,62 @@ export default function InterviewPage() {
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-slate-600 mb-1.5">Personnes présentes</label>
-                {formClassTeam.length === 0 ? (
-                  <p className="text-sm text-slate-400">
-                    {form.student_id ? "Aucun membre d'équipe défini pour la classe de cet élève (à configurer dans le module Classes)." : "Sélectionnez d'abord un élève."}
-                  </p>
-                ) : (
-                  <div className="max-h-48 overflow-y-auto rounded-lg border border-slate-200 divide-y divide-slate-100">
-                    {formClassTeam.map((m) => (
-                      <label key={m.id} className={`flex items-center gap-2 px-3 py-2 text-sm cursor-pointer transition hover:bg-slate-50 ${form.present_people.includes(m.label) ? 'bg-primary-50' : ''}`}>
+                <label className="block text-xs font-medium text-slate-600 mb-1.5">Participants présents</label>
+                <div className="rounded-lg border border-slate-200 divide-y divide-slate-100">
+                  <div className="grid grid-cols-2 gap-x-3 p-2">
+                    {FIXED_PARTICIPANTS.map((label) => (
+                      <label key={label} className={`flex items-center gap-2 px-1.5 py-1.5 text-sm cursor-pointer rounded transition hover:bg-slate-50 ${form.present_people.includes(label) ? 'bg-primary-50' : ''}`}>
                         <input
                           type="checkbox"
-                          checked={form.present_people.includes(m.label)}
-                          onChange={() => togglePresentPerson(m.label)}
+                          checked={form.present_people.includes(label)}
+                          onChange={() => togglePresentPerson(label)}
                           className="h-4 w-4 rounded border-slate-300 text-primary-600 focus:ring-primary-400"
                         />
-                        <span className="text-slate-700">{m.label}</span>
+                        <span className="text-slate-700">{label}</span>
                       </label>
                     ))}
                   </div>
-                )}
+                  <div className="p-2">
+                    <label className={`flex items-center gap-2 px-1.5 py-1.5 text-sm cursor-pointer rounded transition hover:bg-slate-50 ${otherChecked ? 'bg-primary-50' : ''}`}>
+                      <input
+                        type="checkbox"
+                        checked={otherChecked}
+                        onChange={toggleOther}
+                        className="h-4 w-4 rounded border-slate-300 text-primary-600 focus:ring-primary-400"
+                      />
+                      <span className="text-slate-700">{OTHER_LABEL}</span>
+                    </label>
+                    {otherChecked && (
+                      <input
+                        type="text"
+                        value={otherDetail}
+                        onChange={(e) => setOtherDetail(e.target.value)}
+                        placeholder="Préciser"
+                        className="mt-1.5 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-700 focus:border-primary-400 focus:outline-none focus:ring-1 focus:ring-primary-400"
+                      />
+                    )}
+                  </div>
+                  {formClassTeam.length > 0 && (
+                    <div className="max-h-48 overflow-y-auto">
+                      {formClassTeam.map((m) => (
+                        <label key={m.id} className={`flex items-center gap-2 px-3 py-2 text-sm cursor-pointer transition hover:bg-slate-50 ${form.present_people.includes(m.label) ? 'bg-primary-50' : ''}`}>
+                          <input
+                            type="checkbox"
+                            checked={form.present_people.includes(m.label)}
+                            onChange={() => togglePresentPerson(m.label)}
+                            className="h-4 w-4 rounded border-slate-300 text-primary-600 focus:ring-primary-400"
+                          />
+                          <span className="text-slate-700">{m.label}</span>
+                        </label>
+                      ))}
+                    </div>
+                  )}
+                </div>
+                {!form.student_id ? (
+                  <p className="text-xs text-slate-400 mt-1.5">Sélectionnez un élève pour voir aussi les membres de son équipe de classe.</p>
+                ) : formClassTeam.length === 0 ? (
+                  <p className="text-xs text-slate-400 mt-1.5">Aucun membre d'équipe défini pour la classe de cet élève (à configurer dans le module Classes).</p>
+                ) : null}
               </div>
 
               <div>
