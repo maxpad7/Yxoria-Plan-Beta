@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import {
-  BookCheck, Check, XCircle, FileDown, Pencil as PencilIcon,
+  BookCheck, Check, CheckCheck, XCircle, FileDown, Pencil as PencilIcon,
 } from 'lucide-react';
 import AppLayout from '@/components/AppLayout';
 import { useSchoolYear } from '@/lib/school-year-context';
@@ -95,6 +95,22 @@ export default function HomeworkPage() {
     const newTracking = existing
       ? hw.tracking.map((t) => t.student_id === studentId ? { ...t, status: newStatus as 'done' | 'not_done' } : t)
       : [...hw.tracking, { student_id: studentId, status: newStatus as 'done' | 'not_done' }];
+    try { await homeworkApi.update(hwId, { tracking: newTracking }); await loadHomeworks(); }
+    catch { /* ignore */ }
+  }
+
+  async function toggleAllTracking(hwId: number) {
+    const hw = homeworks.find((h) => h.id === hwId);
+    if (!hw || students.length === 0) return;
+    const allDone = students.every((s) => hw.tracking.find((t) => t.student_id === s.id)?.status === 'done');
+    const newStatus: 'done' | 'not_done' = allDone ? 'not_done' : 'done';
+    const tracked = new Map(hw.tracking.map((t) => [t.student_id, t]));
+    const newTracking = students.map((s) => {
+      const existing = tracked.get(s.id);
+      return existing
+        ? { ...existing, status: newStatus as 'done' | 'not_done' }
+        : { student_id: s.id, status: newStatus as 'done' | 'not_done' };
+    });
     try { await homeworkApi.update(hwId, { tracking: newTracking }); await loadHomeworks(); }
     catch { /* ignore */ }
   }
@@ -207,12 +223,19 @@ export default function HomeworkPage() {
                     {allWeekHomeworks.map((hw) => {
                       const typeInfo = HOMEWORK_TYPES.find((t) => t.value === hw.homework_type);
                       const TypeIcon = typeInfo?.icon ?? PencilIcon;
+                      const allDone = students.every((s) => hw.tracking.find((t) => t.student_id === s.id)?.status === 'done');
                       return (
                         <th key={hw.id} className="px-2 py-3 text-center min-w-[100px]" title={hw.content}>
                           <div className="flex flex-col items-center gap-1">
                             <span className="text-[10px] text-slate-400">{hw.day_of_week}</span>
                             <TypeIcon className="h-3.5 w-3.5 text-slate-500" />
                             <span className="text-xs font-semibold text-slate-700 truncate max-w-[90px]">{hw.discipline === 'Autres' && hw.custom_discipline ? hw.custom_discipline : hw.discipline}</span>
+                            <button onClick={() => toggleAllTracking(hw.id)}
+                              className={`mt-0.5 inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-medium transition ${allDone ? 'bg-green-100 text-green-700 hover:bg-green-200' : 'bg-slate-100 text-slate-500 hover:bg-slate-200'}`}
+                              title={allDone ? 'Tout décocher' : 'Valider tout le monde'}>
+                              <CheckCheck className="h-3 w-3" />
+                              {allDone ? 'Tout décocher' : 'Tout validé'}
+                            </button>
                           </div>
                         </th>
                       );
