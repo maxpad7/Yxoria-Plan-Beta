@@ -1712,6 +1712,7 @@ export interface UserPreferenceData {
   notes_pref: { showDetailedAverages: boolean; showOverallAverage: boolean };
   reminders_pref: { soundEnabled: boolean; repeatCount: number };
   active_school_year_id?: number | null;
+  is_specialist?: boolean;
 }
 
 export const userPreferencesApi = {

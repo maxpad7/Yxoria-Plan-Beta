@@ -2,7 +2,7 @@ import { useState, useEffect, useRef, useCallback } from 'react';
 import {
   Shield, Download, Upload, HardDriveDownload, Clock, Trash2,
   AlertTriangle, CheckCircle, Loader2, Settings2, Calendar, FileArchive,
-  Palette, SlidersHorizontal, Bell,
+  Palette, SlidersHorizontal, Bell, GraduationCap,
 } from 'lucide-react';
 import AppLayout from '@/components/AppLayout';
 import { useAuth } from '@/lib/auth-context';
@@ -12,6 +12,7 @@ import { useNotesPref } from '@/lib/notes-preferences';
 import { useReminders } from '@/lib/reminders-context';
 import {
   backupApi,
+  userPreferencesApi,
   type BackupFileItem,
   type AutoBackupConfig,
   type BackupCreateResult,
@@ -502,6 +503,28 @@ function PreferencesInfoTab() {
   const { pref, reset: resetMenu } = useMenuPref();
   const { pref: notesPref, setShowDetailedAverages, setShowOverallAverage } = useNotesPref();
   const { soundEnabled, repeatCount, toggleSound, setRepeatCount } = useReminders();
+  const [isSpecialist, setIsSpecialist] = useState<boolean | null>(null);
+
+  useEffect(() => {
+    (async () => {
+      try {
+        const data = await userPreferencesApi.get();
+        setIsSpecialist(data.is_specialist === true);
+      } catch {
+        setIsSpecialist(false);
+      }
+    })();
+  }, []);
+
+  async function handleSpecialistToggle(value: boolean) {
+    const previous = isSpecialist;
+    setIsSpecialist(value);
+    try {
+      await userPreferencesApi.update({ is_specialist: value });
+    } catch {
+      setIsSpecialist(previous);
+    }
+  }
 
   return (
     <div className="space-y-6">
@@ -627,6 +650,29 @@ function PreferencesInfoTab() {
             </div>
           </div>
         </div>
+      </div>
+
+      {/* Mode spécialisé */}
+      <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
+        <div className="flex items-center gap-3 mb-4">
+          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-primary-50">
+            <GraduationCap className="h-5 w-5 text-primary-600" />
+          </div>
+          <div>
+            <h3 className="text-lg font-semibold text-slate-900">Mode Enseignant spécialisé / Intervenant</h3>
+            <p className="text-sm text-slate-500">Fonctionnalités supplémentaires pour les spécialistes et intervenants</p>
+          </div>
+        </div>
+        {isSpecialist === null ? (
+          <div className="py-2 text-slate-400 text-sm">Chargement...</div>
+        ) : (
+          <ToggleRow
+            label="Enseignant spécialisé / intervenant"
+            desc="Activer ce mode si vous êtes enseignant spécialisé ou intervenant. De nouvelles fonctionnalités seront disponibles prochainement."
+            checked={isSpecialist}
+            onChange={handleSpecialistToggle}
+          />
+        )}
       </div>
 
       {/* Sync info */}

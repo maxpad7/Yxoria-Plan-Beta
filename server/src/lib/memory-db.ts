@@ -2987,6 +2987,7 @@ export interface UserPreferenceRecord {
   menu_hidden: unknown;
   notes_pref: unknown;
   reminders_pref: unknown;
+  is_specialist: boolean | null;
   created_at: Date;
   updated_at: Date;
 }
