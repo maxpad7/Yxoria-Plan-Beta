@@ -30,6 +30,7 @@ export interface ClassItem {
   school_year: string;
   description: string;
   archived: boolean;
+  is_primary?: boolean;
   created_at: string;
   updated_at: string;
 }
@@ -300,7 +301,7 @@ export const classesApi = {
   create: (body: { name: string; level: string; school_year: string; school_year_id?: number | null; description?: string }) =>
     request<ClassItem>('/classes', { method: 'POST', body: JSON.stringify(body) }),
 
-  update: (id: number, body: Partial<{ name: string; level: string; school_year: string; school_year_id: number | null; description: string; archived: boolean }>) =>
+  update: (id: number, body: Partial<{ name: string; level: string; school_year: string; school_year_id: number | null; description: string; archived: boolean; is_primary: boolean }>) =>
     request<ClassItem>(`/classes/${id}`, { method: 'PUT', body: JSON.stringify(body) }),
 
   delete: (id: number) =>

@@ -14,6 +14,7 @@ interface ClassBody {
   school_year_id?: number | null;
   description?: string;
   archived?: boolean;
+  is_primary?: boolean;
 }
 
 // Returns a flat array: own classes + accepted shared classes merged together.
@@ -59,6 +60,7 @@ router.get('/', async (req: AuthedRequest, res: Response) => {
         if (!cls) continue;
         sharedClassEntries.push({
           ...cls,
+          is_primary: false,
           shared: true,
           owner_user_id: ownerId,
           owner_name: owner ? `${owner.firstname} ${owner.lastname}` : '—',
@@ -129,7 +131,15 @@ router.put('/:id', async (req: AuthedRequest, res: Response) => {
       return res.status(404).json({ error: 'Classe introuvable' });
     }
 
-    const { name, level, school_year, school_year_id, description, archived } = req.body as ClassBody;
+    const { name, level, school_year, school_year_id, description, archived, is_primary } = req.body as ClassBody;
+
+    // Une seule classe principale par utilisateur : on retire l'étoile des autres avant de la poser.
+    if (is_primary === true) {
+      await prisma.class.updateMany({
+        where: { user_id: req.user!.userId, is_primary: true, id: { not: id } },
+        data: { is_primary: false },
+      });
+    }
 
     const updated = await prisma.class.update({
       where: { id },
@@ -140,6 +150,7 @@ router.put('/:id', async (req: AuthedRequest, res: Response) => {
         ...(school_year_id !== undefined && { school_year_id }),
         ...(description !== undefined && { description }),
         ...(archived !== undefined && { archived }),
+        ...(is_primary !== undefined && { is_primary }),
       },
     });
 

@@ -89,6 +89,7 @@ model Class {
   school_year     String   @db.VarChar(20)
   description     String   @db.Text
   archived        Boolean  @default(false)
+  is_primary      Boolean  @default(false)
   created_at      DateTime @default(now())
   updated_at      DateTime @updatedAt
 

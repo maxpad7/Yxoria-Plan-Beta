@@ -15,6 +15,7 @@ import {
   Users,
   Eye,
   EyeOff,
+  Star,
 } from 'lucide-react';
 import AppLayout from '@/components/AppLayout';
 import ClassScheduleEditor from '@/components/ClassScheduleEditor';
@@ -165,6 +166,15 @@ export default function ClassesPage() {
     }
   }
 
+  async function handleTogglePrimary(cls: ClassItem) {
+    try {
+      await classesApi.update(cls.id, { is_primary: !cls.is_primary });
+      await loadClasses();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Erreur lors du changement');
+    }
+  }
+
   return (
     <AppLayout
       title="Classes"
@@ -286,7 +296,15 @@ export default function ClassesPage() {
                       <Archive className="h-3 w-3" />
                       Archivée
                     </span>
-                  ) : null}
+                  ) : (
+                    <button
+                      onClick={() => handleTogglePrimary(cls as ClassItem)}
+                      title={cls.is_primary ? 'Retirer le statut de classe principale' : 'Définir comme classe principale'}
+                      className="rounded-lg p-1.5 transition hover:bg-amber-50"
+                    >
+                      <Star className={`h-5 w-5 transition ${cls.is_primary ? 'fill-amber-400 text-amber-400' : 'text-slate-300 hover:text-amber-400'}`} />
+                    </button>
+                  )}
                 </div>
 
                 {!shared && cls.description && (

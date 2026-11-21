@@ -83,6 +83,8 @@ export default function JournalPage() {
   const [selectedLesson, setSelectedLesson] = useState<LessonWithSchedule | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [perObjectives, setPerObjectives] = useState<PerObjectiveItem[]>([]);
+  const [journalClassFilter, setJournalClassFilter] = useState<number | null>(null);
+  const [journalFilterTouched, setJournalFilterTouched] = useState(false);
   const [searchParams, setSearchParams] = useSearchParams();
 
   const { monday, friday, dates } = useMemo(() => getWeekDates(weekOffset), [weekOffset]);
@@ -96,12 +98,17 @@ export default function JournalPage() {
     try {
       const data = await classesApi.list(activeYearId ?? undefined);
       setClasses(data.filter((c) => !c.archived));
+      // Préselection filtre journal : classe principale si elle existe, sinon tout afficher.
+      if (!journalFilterTouched) {
+        const primary = data.find((c) => !c.archived && !('shared' in c && c.shared) && c.is_primary === true);
+        setJournalClassFilter(primary ? primary.id : null);
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Erreur lors du chargement');
     } finally {
       setLoading(false);
     }
-  }, [activeYearId]);
+  }, [activeYearId, journalFilterTouched]);
 
   const loadSchedulesAndJournals = useCallback(async () => {
     setLoadingSchedules(true);
@@ -145,6 +152,7 @@ export default function JournalPage() {
     const dateStrs = dates.map(formatDate);
 
     for (const sch of schedules) {
+      if (journalClassFilter !== null && sch.class_id !== journalClassFilter) continue;
       for (const slot of sch.slots) {
         if (!GRID_DAYS.includes(slot.day as typeof GRID_DAYS[number])) continue;
 
@@ -202,7 +210,7 @@ export default function JournalPage() {
     }
 
     return map;
-  }, [schedules, journals, classes, dates, exceptions]);
+  }, [schedules, journals, classes, dates, exceptions, journalClassFilter]);
 
   // Deep-link: open a specific lesson from URL params (date + slot + cs).
   const deepLinkDate = searchParams.get('date');
@@ -335,6 +343,21 @@ export default function JournalPage() {
             </button>
           )}
         </div>
+        <div className="flex items-center gap-3">
+          <label className="text-sm text-slate-500">Classe :</label>
+          <select
+            value={journalClassFilter ?? ''}
+            onChange={(e) => {
+              const v = e.target.value === '' ? null : parseInt(e.target.value, 10);
+              setJournalClassFilter(v);
+              setJournalFilterTouched(true);
+            }}
+            className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm focus:border-primary-400 focus:outline-none focus:ring-1 focus:ring-primary-400"
+          >
+            <option value="">Toutes les classes</option>
+            {classes.map((c) => <option key={c.id} value={c.id}>{('shared' in c && c.shared) ? '👥 ' : ''}{c.name}</option>)}
+          </select>
+        </div>
         {loadingSchedules && <Loader2 className="h-5 w-5 animate-spin text-slate-300" />}
       </div>
 
@@ -345,6 +368,15 @@ export default function JournalPage() {
           </div>
           <p className="mt-4 text-sm font-medium text-slate-600">Aucun horaire trouvé</p>
           <p className="mt-1 text-sm text-slate-400">Créez un horaire dans le module Horaires pour alimenter le journal</p>
+        </div>
+      ) : (lessonsByDay[GRID_DAYS[0]] ?? []).length === 0 &&
+        GRID_DAYS.slice(1).every((d) => (lessonsByDay[d] ?? []).length === 0) ? (
+        <div className="rounded-2xl border-2 border-dashed border-slate-200 bg-white py-16 text-center">
+          <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-slate-100">
+            <Calendar className="h-7 w-7 text-slate-400" />
+          </div>
+          <p className="mt-4 text-sm font-medium text-slate-600">Aucune leçon cette semaine</p>
+          <p className="mt-1 text-sm text-slate-400">Changez de classe dans le filtre ci-dessus pour voir d'autres horaires</p>
         </div>
       ) : (
         <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-sm">

@@ -88,6 +88,14 @@ export default function AbsencesPage() {
     try {
       const data = await classesApi.list(activeYearId ?? undefined);
       setClasses(data);
+      // Préselection : classe principale si elle existe, sinon aucune sélection (comportement inchangé).
+      if (data.length > 0) {
+        const primary = data.find((c) => !('shared' in c && c.shared) && c.is_primary === true);
+        if (primary) {
+          setSelectedClassId(primary.id);
+          setView('students');
+        }
+      }
     } catch {
       setClasses([]);
     }

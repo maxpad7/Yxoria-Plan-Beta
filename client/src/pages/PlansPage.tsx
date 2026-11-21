@@ -10,6 +10,7 @@ import { PlanItemData, PlanMode } from '@/lib/plan-types';
 import {
   classesApi, plansApi, studentsApi,
   ClassItem, ClassPlanItem, StudentItem, PlanMode as ApiPlanMode,
+  type SharedClass,
 } from '@/lib/api';
 import { useSchoolYear } from '@/lib/school-year-context';
 
@@ -40,12 +41,14 @@ export default function PlansPage() {
 
   const activeClasses = classes.filter((c) => !c.archived);
 
-  const loadClasses = useCallback(async () => {
+  const loadClasses = useCallback(async (): Promise<(ClassItem | SharedClass)[] | undefined> => {
     try {
       const data = await classesApi.list(activeYearId ?? undefined);
       setClasses(data);
+      return data;
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Erreur lors du chargement');
+      return undefined;
     }
   }, [activeYearId]);
 
@@ -70,10 +73,16 @@ export default function PlansPage() {
   useEffect(() => {
     async function init() {
       setLoading(true);
-      await loadClasses();
+      const data = await loadClasses();
+      // Préselection : classe principale si elle existe, uniquement sans paramètre URL.
+      if (data && data.length > 0 && !searchParams.get('class')) {
+        const primary = data.find((c) => !('shared' in c && c.shared) && c.is_primary === true);
+        if (primary) setSelectedClassId(primary.id);
+      }
       setLoading(false);
     }
     init();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loadClasses]);
 
   // Auto-open plan from URL params (?class=ID&plan=PLAN_ID)

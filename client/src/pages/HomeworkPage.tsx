@@ -43,7 +43,8 @@ export default function HomeworkPage() {
         if (data.some((c) => c.id === cid)) setSelectedClassId(cid);
         else if (data.length > 0) setSelectedClassId(data[0].id);
       } else if (data.length > 0 && !selectedClassId) {
-        setSelectedClassId(data[0].id);
+        const primary = data.find((c) => !('shared' in c && c.shared) && c.is_primary === true);
+        setSelectedClassId(primary ? primary.id : data[0].id);
       }
     } catch { setClasses([]); }
   }, [activeYearId, searchParams, selectedClassId]);

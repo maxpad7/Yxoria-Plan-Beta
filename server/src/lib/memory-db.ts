@@ -19,6 +19,7 @@ export interface ClassRecord {
   school_year: string;
   description: string;
   archived: boolean;
+  is_primary: boolean;
   created_at: Date;
   updated_at: Date;
 }
@@ -113,6 +114,7 @@ interface ClassCreateData {
   school_year: string;
   description: string;
   archived: boolean;
+  is_primary?: boolean;
 }
 
 interface ClassUpdateData {
@@ -122,6 +124,7 @@ interface ClassUpdateData {
   school_year_id?: number | null;
   description?: string;
   archived?: boolean;
+  is_primary?: boolean;
 }
 
 interface ClassWhereFilter {
@@ -180,12 +183,26 @@ class MemoryClassModel {
     const record: ClassRecord = {
       id,
       school_year_id: data.school_year_id ?? null,
+      is_primary: data.is_primary ?? false,
       ...data,
       created_at: now,
       updated_at: now,
     };
     this.records.set(id, record);
     return record;
+  }
+
+  async updateMany({ where, data }: { where: { user_id?: number; is_primary?: boolean; id?: { not?: number } }; data: Partial<ClassRecord> }): Promise<{ count: number }> {
+    let count = 0;
+    for (const [id, record] of this.records) {
+      if (where.user_id !== undefined && record.user_id !== where.user_id) continue;
+      if (where.is_primary !== undefined && record.is_primary !== where.is_primary) continue;
+      if (where.id?.not !== undefined && record.id === where.id.not) continue;
+      const updated: ClassRecord = { ...record, ...data, updated_at: new Date() };
+      this.records.set(id, updated);
+      count++;
+    }
+    return { count };
   }
 
   async update({ where, data }: { where: ClassWhereUnique; data: ClassUpdateData }): Promise<ClassRecord> {

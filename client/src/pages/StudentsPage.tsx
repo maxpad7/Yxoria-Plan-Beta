@@ -175,7 +175,10 @@ export default function StudentsPage() {
               Importer une passation
             </button>
             <button
-              onClick={() => setCreatingStudent({ classId: activeClasses[0]?.id ?? 0 })}
+              onClick={() => {
+                const primary = activeClasses.find((c) => !('shared' in c && c.shared) && c.is_primary === true);
+                setCreatingStudent({ classId: (primary ?? activeClasses[0])?.id ?? 0 });
+              }}
               className="btn btn-md btn-primary focus:outline-none focus:ring-2 focus:ring-primary-400 focus:ring-offset-2"
             >
               <Plus className="h-4 w-4" />
