@@ -1671,6 +1671,189 @@ export function TodoWidget({ onDelete }: WidgetProps) {
 }
 
 // ============================================================
+// 17. PLAN DE SEMAINE
+// ============================================================
+const WEEK_DAYS = ['Lundi', 'Mardi', 'Mercredi', 'Jeudi', 'Vendredi', 'Samedi', 'Dimanche'];
+
+interface WeekPlanEntry {
+  dayName: string;
+  dateStr: string;
+  isToday: boolean;
+  time: string;
+  endTime: string;
+  text: string;
+  className: string;
+  bgColor: string;
+  borderColor: string;
+  isException: boolean;
+}
+
+export function WeekPlanWidget({ onDelete, activeYearId, classes }: WidgetProps) {
+  const [entries, setEntries] = useState<WeekPlanEntry[]>([]);
+  const [exceptions, setExceptions] = useState<ScheduleExceptionItem[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [weekOffset, setWeekOffset] = useState(0);
+
+  useEffect(() => {
+    (async () => {
+      try {
+        const [allSchedules, excData] = await Promise.all([
+          schedulesApi.listClassSchedules(),
+          scheduleExceptionsApi.list(activeYearId ? { school_year_id: activeYearId } : undefined),
+        ]);
+
+        const monday = new Date();
+        monday.setHours(0, 0, 0, 0);
+        monday.setDate(monday.getDate() - ((monday.getDay() + 6) % 7) + weekOffset * 7);
+
+        const allEntries: WeekPlanEntry[] = [];
+        for (let dayIndex = 0; dayIndex < 7; dayIndex++) {
+          const day = new Date(monday);
+          day.setDate(monday.getDate() + dayIndex);
+          const dateStr = day.toISOString().slice(0, 10);
+          const dayName = DAY_MAP[String(day.getDay())] ?? '';
+
+          for (const sched of allSchedules) {
+            const cls = classes?.find((c) => c.id === sched.class_id);
+            const clsName = cls?.name ?? '';
+            for (const slot of sched.slots) {
+              if (slot.day !== dayName) continue;
+
+              const replacement = excData.find((exc) => {
+                if (!exc.affects_slots) return false;
+                if (!dateInRange(dateStr, exc.start_date, exc.end_date)) return false;
+                if (exc.class_id !== null && exc.class_id !== sched.class_id) return false;
+                if (exc.all_day) return true;
+                if (!exc.start_time || !exc.end_time) return true;
+                return timeOverlaps(slot.start_time, slot.end_time, exc.start_time, exc.end_time);
+              });
+
+              let text = slot.custom_discipline || slot.discipline || '—';
+              let bgColor = slot.bg_color || '#f1f5f9';
+              let borderColor = slot.border_color || '#cbd5e1';
+              let isException = false;
+              if (replacement) {
+                text = exceptionDisplayName(replacement);
+                bgColor = replacement.color || '#f59e0b';
+                borderColor = replacement.color || '#f59e0b';
+                isException = true;
+              }
+
+              allEntries.push({
+                dayName,
+                dateStr,
+                isToday: dateStr === new Date().toISOString().slice(0, 10),
+                time: slot.start_time,
+                endTime: slot.end_time,
+                text,
+                className: clsName,
+                bgColor,
+                borderColor,
+                isException,
+              });
+            }
+          }
+
+          // Exceptions all-day without touching specific slots (e.g. holidays) get their own row
+          const allDayFree = excData.filter((exc) => {
+            if (!dateInRange(dateStr, exc.start_date, exc.end_date)) return false;
+            if (!exc.all_day) return false;
+            if (exc.class_id !== null) return false;
+            return !allEntries.some((e) => e.dateStr === dateStr && e.isException);
+          });
+          for (const exc of allDayFree) {
+            allEntries.push({
+              dayName,
+              dateStr,
+              isToday: dateStr === new Date().toISOString().slice(0, 10),
+              time: '',
+              endTime: '',
+              text: exceptionDisplayName(exc),
+              className: 'Journée',
+              bgColor: exc.color || '#f59e0b',
+              borderColor: exc.color || '#f59e0b',
+              isException: true,
+            });
+          }
+        }
+        setEntries(allEntries);
+        setExceptions(excData.filter((e) => dateInRange(monday.toISOString().slice(0, 10), e.start_date, e.end_date) || dateInRange(new Date(monday.getTime() + 6 * 86400000).toISOString().slice(0, 10), e.start_date, e.end_date)));
+      } catch { /* ignore */ } finally { setLoading(false); }
+    })();
+  }, [activeYearId, classes, weekOffset]);
+
+  const weekLabel = (() => {
+    const monday = new Date();
+    monday.setHours(0, 0, 0, 0);
+    monday.setDate(monday.getDate() - ((monday.getDay() + 6) % 7) + weekOffset * 7);
+    const sunday = new Date(monday);
+    sunday.setDate(monday.getDate() + 6);
+    const fmt = (d: Date) => d.toLocaleDateString('fr-FR', { day: '2-digit', month: 'short' });
+    return `${fmt(monday)} – ${fmt(sunday)}`;
+  })();
+
+  const daysWithData = WEEK_DAYS.filter((d) => entries.some((e) => e.dayName === d));
+  const todayStr = new Date().toISOString().slice(0, 10);
+
+  return (
+    <WidgetShell
+      title="Plan de semaine" icon={<Calendar className="h-4 w-4" />} onDelete={onDelete}
+      action={
+        <div className="flex items-center gap-1">
+          <button onClick={() => setWeekOffset(weekOffset - 1)} className="rounded px-1.5 py-0.5 text-slate-400 transition hover:bg-slate-100 hover:text-primary-600" title="Semaine précédente">‹</button>
+          <span className="text-xs font-medium text-slate-600">{weekLabel}</span>
+          <button onClick={() => setWeekOffset(weekOffset + 1)} className="rounded px-1.5 py-0.5 text-slate-400 transition hover:bg-slate-100 hover:text-primary-600" title="Semaine suivante">›</button>
+        </div>
+      }
+    >
+      {loading ? (
+        <p className="py-6 text-center text-sm text-slate-400">Chargement...</p>
+      ) : daysWithData.length === 0 ? (
+        <p className="py-6 text-center text-sm text-slate-400">Aucune leçon cette semaine</p>
+      ) : (
+        <div className="space-y-2.5">
+          {daysWithData.map((dayName) => {
+            const dayEntries = entries.filter((e) => e.dayName === dayName).sort((a, b) => a.time.localeCompare(b.time));
+            const isToday = dayEntries.some((e) => e.isToday);
+            const weekExceptions = exceptions.filter((exc) => exc.affects_slots === false || exc.all_day);
+            return (
+              <div key={dayName}>
+                <div className="flex items-center gap-2 mb-1">
+                  <span className={`text-xs font-semibold ${isToday ? 'text-primary-700' : 'text-slate-500'}`}>
+                    {dayName}{isToday && ' · aujourd\u2019hui'}
+                  </span>
+                  <span className="h-px flex-1 bg-slate-100" />
+                </div>
+                <ul className="space-y-1">
+                  {dayEntries.map((e, i) => (
+                    <li key={i} className="flex items-center gap-2 rounded-lg border-l-4 px-2.5 py-1.5" style={{ borderColor: e.borderColor, backgroundColor: e.bgColor.length === 7 ? e.bgColor + '30' : e.bgColor }}>
+                      <span className="text-[11px] font-medium text-slate-600 flex-shrink-0 w-24 flex-shrink-0">
+                        {e.time ? `${e.time}–${e.endTime}` : 'Journée'}
+                      </span>
+                      <span className="flex-1 min-w-0 text-sm text-slate-800 truncate">{e.text}</span>
+                      <span className="rounded-md bg-white/70 px-1.5 py-0.5 text-[11px] text-slate-500 flex-shrink-0">{e.className}</span>
+                    </li>
+                  ))}
+                  {weekExceptions.filter((exc) => !exc.all_day && exc.class_id === null && dateInRange(dayEntries[0]?.dateStr ?? todayStr, exc.start_date, exc.end_date)).map((exc) => (
+                    <li key={`exc-${exc.id}`} className="flex items-center gap-2 rounded-lg border-l-4 px-2.5 py-1.5" style={{ borderColor: exc.color || '#f59e0b', backgroundColor: (exc.color || '#f59e0b') + '30' }}>
+                      <span className="text-[11px] font-medium text-slate-600 flex-shrink-0 w-24 flex-shrink-0">
+                        {exc.start_time && exc.end_time ? `${exc.start_time}–${exc.end_time}` : 'Journée'}
+                      </span>
+                      <span className="flex-1 min-w-0 text-sm text-slate-800 truncate">{exceptionDisplayName(exc)}</span>
+                      <span className="rounded-md bg-white/70 px-1.5 py-0.5 text-[11px] text-slate-500 flex-shrink-0">Exception</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </WidgetShell>
+  );
+}
+
+// ============================================================
 // WIDGET PROPS + REGISTRY
 // ============================================================
 export interface WidgetProps {
@@ -1700,4 +1883,5 @@ export const WIDGET_REGISTRY: Record<string, (props: WidgetProps) => React.React
   stats: (p) => <StatsWidget {...p} />,
   'reminders': (p) => <RemindersWidget {...p} />,
   'todo': (p) => <TodoWidget {...p} />,
+  'week-plan': (p) => <WeekPlanWidget {...p} />,
 };

@@ -1091,7 +1091,7 @@ export type WidgetType =
   | 'notepad' | 'shortcuts' | 'journal' | 'observations' | 'student-observations'
   | 'tracking' | 'notes' | 'plans' | 'group-generator' | 'clock'
   | 'birthdays' | 'absences' | 'homework' | 'schedule-exceptions' | 'stats'
-  | 'reminders' | 'todo';
+  | 'reminders' | 'todo' | 'week-plan';
 
 export const WIDGET_CATALOG: { type: WidgetType; label: string; description: string; defaultW: number; defaultH: number }[] = [
   { type: 'notepad', label: 'Bloc-notes', description: 'Écrire librement, plusieurs notes, sauvegarde auto', defaultW: 3, defaultH: 3 },
@@ -1111,6 +1111,7 @@ export const WIDGET_CATALOG: { type: WidgetType; label: string; description: str
   { type: 'stats', label: 'Statistiques rapides', description: 'Classes, élèves, obs, absences...', defaultW: 3, defaultH: 2 },
   { type: 'reminders', label: 'Rappels', description: 'Rappels avec alertes sonores, partagés ou privés', defaultW: 3, defaultH: 3 },
   { type: 'todo', label: 'To-do list', description: 'Tâches personnelles, cochables et modifiables', defaultW: 3, defaultH: 3 },
+  { type: 'week-plan', label: 'Plan de semaine', description: 'Vue synthétique de la semaine à venir', defaultW: 3, defaultH: 4 },
 ];
 
 export const dashboardPreferencesApi = {
