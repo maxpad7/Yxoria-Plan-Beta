@@ -1686,11 +1686,12 @@ interface WeekPlanEntry {
   bgColor: string;
   borderColor: string;
   isException: boolean;
+  slotId: string;
+  classScheduleId: number;
 }
 
 export function WeekPlanWidget({ onDelete, activeYearId, classes }: WidgetProps) {
   const [entries, setEntries] = useState<WeekPlanEntry[]>([]);
-  const [exceptions, setExceptions] = useState<ScheduleExceptionItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [weekOffset, setWeekOffset] = useState(0);
 
@@ -1750,6 +1751,8 @@ export function WeekPlanWidget({ onDelete, activeYearId, classes }: WidgetProps)
                 bgColor,
                 borderColor,
                 isException,
+                slotId: slot.id,
+                classScheduleId: sched.id,
               });
             }
           }
@@ -1773,11 +1776,12 @@ export function WeekPlanWidget({ onDelete, activeYearId, classes }: WidgetProps)
               bgColor: exc.color || '#f59e0b',
               borderColor: exc.color || '#f59e0b',
               isException: true,
+              slotId: '',
+              classScheduleId: 0,
             });
           }
         }
         setEntries(allEntries);
-        setExceptions(excData.filter((e) => dateInRange(monday.toISOString().slice(0, 10), e.start_date, e.end_date) || dateInRange(new Date(monday.getTime() + 6 * 86400000).toISOString().slice(0, 10), e.start_date, e.end_date)));
       } catch { /* ignore */ } finally { setLoading(false); }
     })();
   }, [activeYearId, classes, weekOffset]);
@@ -1793,7 +1797,6 @@ export function WeekPlanWidget({ onDelete, activeYearId, classes }: WidgetProps)
   })();
 
   const daysWithData = WEEK_DAYS.filter((d) => entries.some((e) => e.dayName === d));
-  const todayStr = new Date().toISOString().slice(0, 10);
 
   return (
     <WidgetShell
@@ -1811,42 +1814,57 @@ export function WeekPlanWidget({ onDelete, activeYearId, classes }: WidgetProps)
       ) : daysWithData.length === 0 ? (
         <p className="py-6 text-center text-sm text-slate-400">Aucune leçon cette semaine</p>
       ) : (
-        <div className="space-y-2.5">
-          {daysWithData.map((dayName) => {
-            const dayEntries = entries.filter((e) => e.dayName === dayName).sort((a, b) => a.time.localeCompare(b.time));
-            const isToday = dayEntries.some((e) => e.isToday);
-            const weekExceptions = exceptions.filter((exc) => exc.affects_slots === false || exc.all_day);
-            return (
-              <div key={dayName}>
-                <div className="flex items-center gap-2 mb-1">
-                  <span className={`text-xs font-semibold ${isToday ? 'text-primary-700' : 'text-slate-500'}`}>
-                    {dayName}{isToday && ' · aujourd\u2019hui'}
-                  </span>
-                  <span className="h-px flex-1 bg-slate-100" />
+        <div className="overflow-x-auto -mx-4 px-4">
+          <div className="grid grid-cols-5 gap-2 min-w-[640px]">
+            {WEEK_DAYS.slice(0, 5).map((dayName) => {
+              const dayEntries = entries.filter((e) => e.dayName === dayName).sort((a, b) => a.time.localeCompare(b.time));
+              const isToday = dayEntries.some((e) => e.isToday);
+              const dateLabel = dayEntries[0]
+                ? new Date(dayEntries[0].dateStr + 'T00:00:00').toLocaleDateString('fr-FR', { day: '2-digit', month: 'short' })
+                : '';
+              return (
+                <div key={dayName} className={`rounded-xl border p-2 ${isToday ? 'border-primary-300 bg-primary-50/40' : 'border-slate-100 bg-slate-50/40'}`}>
+                  <div className={`mb-1.5 text-center text-xs font-semibold ${isToday ? 'text-primary-700' : 'text-slate-500'}`}>
+                    {dayName}
+                  </div>
+                  {dateLabel && <div className="mb-1.5 text-center text-[10px] text-slate-400">{dateLabel}</div>}
+                  {dayEntries.length === 0 ? (
+                    <p className="py-3 text-center text-[11px] text-slate-300">—</p>
+                  ) : (
+                    <ul className="space-y-1">
+                      {dayEntries.map((e, i) => {
+                        const isExceptionOnly = e.isException && !e.slotId;
+                        const body = (
+                          <>
+                            <span className="block w-full truncate text-[11px] font-medium text-slate-800">{e.text}</span>
+                            <span className="block w-full truncate text-[10px] text-slate-500">{e.isException ? 'Exception' : e.className}</span>
+                          </>
+                        );
+                        const style = {
+                          borderLeftColor: e.borderColor,
+                          backgroundColor: e.bgColor.length === 7 ? e.bgColor + '40' : e.bgColor,
+                        };
+                        return isExceptionOnly ? (
+                          <li key={i} className="rounded-md border-l-4 px-1.5 py-1" style={style}>{body}</li>
+                        ) : (
+                          <li key={i}>
+                            <Link
+                              to={`/journal?date=${e.dateStr}&slot=${encodeURIComponent(e.slotId)}&cs=${e.classScheduleId}`}
+                              className="block rounded-md border-l-4 px-1.5 py-1 transition hover:brightness-95 hover:shadow-sm"
+                              style={style}
+                              title={`Ouvrir dans le journal — ${e.className}`}
+                            >
+                              {body}
+                            </Link>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  )}
                 </div>
-                <ul className="space-y-1">
-                  {dayEntries.map((e, i) => (
-                    <li key={i} className="flex items-center gap-2 rounded-lg border-l-4 px-2.5 py-1.5" style={{ borderColor: e.borderColor, backgroundColor: e.bgColor.length === 7 ? e.bgColor + '30' : e.bgColor }}>
-                      <span className="text-[11px] font-medium text-slate-600 flex-shrink-0 w-24 flex-shrink-0">
-                        {e.time ? `${e.time}–${e.endTime}` : 'Journée'}
-                      </span>
-                      <span className="flex-1 min-w-0 text-sm text-slate-800 truncate">{e.text}</span>
-                      <span className="rounded-md bg-white/70 px-1.5 py-0.5 text-[11px] text-slate-500 flex-shrink-0">{e.className}</span>
-                    </li>
-                  ))}
-                  {weekExceptions.filter((exc) => !exc.all_day && exc.class_id === null && dateInRange(dayEntries[0]?.dateStr ?? todayStr, exc.start_date, exc.end_date)).map((exc) => (
-                    <li key={`exc-${exc.id}`} className="flex items-center gap-2 rounded-lg border-l-4 px-2.5 py-1.5" style={{ borderColor: exc.color || '#f59e0b', backgroundColor: (exc.color || '#f59e0b') + '30' }}>
-                      <span className="text-[11px] font-medium text-slate-600 flex-shrink-0 w-24 flex-shrink-0">
-                        {exc.start_time && exc.end_time ? `${exc.start_time}–${exc.end_time}` : 'Journée'}
-                      </span>
-                      <span className="flex-1 min-w-0 text-sm text-slate-800 truncate">{exceptionDisplayName(exc)}</span>
-                      <span className="rounded-md bg-white/70 px-1.5 py-0.5 text-[11px] text-slate-500 flex-shrink-0">Exception</span>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            );
-          })}
+              );
+            })}
+          </div>
         </div>
       )}
     </WidgetShell>
