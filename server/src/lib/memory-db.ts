@@ -2525,6 +2525,11 @@ class MemoryTodoTaskModel {
   private records: Map<number, TodoTaskRecord> = new Map();
   private nextId = 1;
 
+  async findFirst(args?: Parameters<MemoryTodoTaskModel['findMany']>[0]): Promise<TodoTaskRecord | null> {
+    const results = await this.findMany(args);
+    return results[0] ?? null;
+  }
+
   async findMany(args?: {
     where?: {
       user_id?: number;
