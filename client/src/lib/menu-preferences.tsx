@@ -16,6 +16,7 @@ export type MenuKey =
   | 'devoirs'
   | 'suivi'
   | 'notes'
+  | 'carnet'
   | 'partages';
 
 export interface MenuPref {
@@ -25,7 +26,7 @@ export interface MenuPref {
 
 const DEFAULT_ORDER: MenuKey[] = [
   'classes', 'plans', 'students', 'schedules', 'exceptions',
-  'journal', 'observations', 'absences', 'devoirs', 'suivi', 'notes', 'partages',
+  'journal', 'observations', 'absences', 'devoirs', 'suivi', 'notes', 'carnet', 'partages',
 ];
 
 const ALL_KEYS: MenuKey[] = [...DEFAULT_ORDER];

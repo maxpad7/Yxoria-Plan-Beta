@@ -1491,6 +1491,29 @@ export const todosApi = {
     request<ApiResponse>(`/todos/${id}`, { method: 'DELETE' }),
 };
 
+// ─── Carnet Notes (onglet Carnet) ────────────────────────────────────
+export interface CarnetNoteItem {
+  id: number;
+  user_id: number;
+  content: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export const carnetApi = {
+  list: () =>
+    request<CarnetNoteItem[]>('/carnet'),
+
+  create: (body: { content: string }) =>
+    request<CarnetNoteItem>('/carnet', { method: 'POST', body: JSON.stringify(body) }),
+
+  update: (id: number, body: { content: string }) =>
+    request<CarnetNoteItem>(`/carnet/${id}`, { method: 'PUT', body: JSON.stringify(body) }),
+
+  delete: (id: number) =>
+    request<ApiResponse>(`/carnet/${id}`, { method: 'DELETE' }),
+};
+
 // ─── User Preferences (server-synced) ────────────────────────────────
 export interface UserPreferenceData {
   theme: string;

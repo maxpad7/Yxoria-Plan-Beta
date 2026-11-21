@@ -22,6 +22,7 @@ import HomeworkPage from '@/pages/HomeworkPage';
 import TrackingPage from '@/pages/TrackingPage';
 import ScheduleExceptionsPage from '@/pages/ScheduleExceptionsPage';
 import NotesPage from '@/pages/NotesPage';
+import CarnetPage from '@/pages/CarnetPage';
 import SharesPage from '@/pages/SharesPage';
 import SettingsPage from '@/pages/SettingsPage';
 
@@ -104,6 +105,9 @@ function AppRoutes() {
       } />
       <Route path="/notes" element={
         <ProtectedRoute><NotesPage /></ProtectedRoute>
+      } />
+      <Route path="/carnet" element={
+        <ProtectedRoute><CarnetPage /></ProtectedRoute>
       } />
       <Route path="/partages" element={
         <ProtectedRoute><SharesPage /></ProtectedRoute>

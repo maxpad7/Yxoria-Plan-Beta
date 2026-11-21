@@ -40,6 +40,7 @@ model User {
   sharesReceived       Share[]    @relation("ShareRecipient")
   reminders            Reminder[]
   todoTasks            TodoTask[]
+  carnetNotes          CarnetNote[]
   userPreference       UserPreference?
 
   @@map("users")
@@ -666,4 +667,17 @@ model TodoTask {
 
   @@index([user_id])
   @@map("todo_tasks")
+}
+
+model CarnetNote {
+  id         Int      @id @default(autoincrement())
+  user_id    Int
+  content    String   @db.Text
+  created_at DateTime @default(now())
+  updated_at DateTime @updatedAt
+
+  user User @relation(fields: [user_id], references: [id], onDelete: Cascade)
+
+  @@index([user_id])
+  @@map("carnet_notes")
 }
