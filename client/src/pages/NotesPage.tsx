@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback, useMemo, Fragment } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import {
   Plus, Trash2, X, Loader2, ClipboardList, Save, FileDown,
   ArrowLeft, BookOpen, GraduationCap, BarChart3,
@@ -132,6 +133,8 @@ export default function NotesPage() {
   const [deleteConfirm, setDeleteConfirm] = useState<number | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
 
+  const [searchParams, setSearchParams] = useSearchParams();
+
   const loadClasses = useCallback(async () => {
     try {
       const data = await classesApi.list(activeYearId ?? undefined);
@@ -163,6 +166,20 @@ export default function NotesPage() {
   useEffect(() => { loadClasses(); }, [loadClasses]);
   useEffect(() => { if (classes.length > 0) loadAllStudents(); }, [classes, loadAllStudents]);
   useEffect(() => { loadEvaluations(); }, [loadEvaluations]);
+
+  // Deep link from the dashboard widget: /evaluations?eval=<id> opens grade entry directly.
+  useEffect(() => {
+    const evalParam = searchParams.get('eval');
+    if (!evalParam || loading || evaluations.length === 0) return;
+    const ev = evaluations.find((e) => e.id === Number(evalParam));
+    if (ev) {
+      setSelectedClassId(ev.class_id);
+      handleSelectDiscipline(displayDiscipline(ev.discipline, ev.custom_discipline));
+      openGradeEntry(ev);
+    }
+    setSearchParams({}, { replace: true });
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searchParams, loading, evaluations]);
 
   const classStudents = useMemo(() => {
     if (!selectedClassId) return [];

@@ -512,14 +512,16 @@ export function NotesWidget({ onDelete, activeYearId, classes }: WidgetProps) {
             const avg = ev.grades.length > 0 ? (ev.grades.reduce((s, g) => s + g.score, 0) / ev.grades.length).toFixed(2) : '—';
             return (
               <li key={ev.id} className="rounded-lg border border-slate-100 px-3 py-2">
-                <div className="flex items-center justify-between">
-                  <span className="text-sm font-medium text-slate-900 truncate">{ev.title}</span>
-                  <span className="text-sm font-bold text-primary-600 flex-shrink-0">{avg}</span>
-                </div>
-                <div className="flex items-center gap-2 mt-0.5">
-                  <span className="rounded-md bg-slate-100 px-2 py-0.5 text-xs text-slate-500">{className(ev.class_id)}</span>
-                  {missing && <span className="rounded-md bg-rose-100 px-2 py-0.5 text-xs text-rose-600">Résultats manquants</span>}
-                </div>
+                <Link to={`/notes?eval=${ev.id}`} className="block group/ev">
+                  <div className="flex items-center justify-between">
+                    <span className="text-sm font-medium text-slate-900 truncate group-hover/ev:text-primary-700 transition-colors">{ev.title}</span>
+                    <span className="text-sm font-bold text-primary-600 flex-shrink-0">{avg}</span>
+                  </div>
+                  <div className="flex items-center gap-2 mt-0.5">
+                    <span className="rounded-md bg-slate-100 px-2 py-0.5 text-xs text-slate-500">{className(ev.class_id)}</span>
+                    {missing && <span className="rounded-md bg-rose-100 px-2 py-0.5 text-xs text-rose-600">Résultats manquants</span>}
+                  </div>
+                </Link>
               </li>
             );
           })}
