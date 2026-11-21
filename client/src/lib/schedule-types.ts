@@ -91,6 +91,7 @@ export const DEFAULT_SLOT_BORDER = '#3b82f6';
 export const START_HOUR = 7;
 export const END_HOUR = 19;
 export const HOUR_HEIGHT = 72;
+export const SCHEDULE_HOUR_HEIGHT = 96;
 
 export const GRID_DAYS = DAYS.slice(0, 5) as readonly Day[];
 

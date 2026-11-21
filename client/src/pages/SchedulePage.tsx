@@ -13,7 +13,7 @@ import { useSchoolYear } from '@/lib/school-year-context';
 import { useAuth } from '@/lib/auth-context';
 import {
   DAYS, GRID_DAYS, OTHER_DISCIPLINE,
-  START_HOUR, END_HOUR, HOUR_HEIGHT, timeToGridMinutes,
+  START_HOUR, END_HOUR, SCHEDULE_HOUR_HEIGHT as HOUR_HEIGHT, timeToGridMinutes,
 } from '@/lib/schedule-types';
 import { openSchedulePdf, type PdfSlotRow } from '@/lib/schedule-pdf';
 

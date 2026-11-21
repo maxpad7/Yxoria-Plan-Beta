@@ -20,7 +20,7 @@ import {
   DEFAULT_SLOT_BORDER,
   START_HOUR,
   END_HOUR,
-  HOUR_HEIGHT,
+  SCHEDULE_HOUR_HEIGHT as HOUR_HEIGHT,
   timeToGridMinutes,
   generateSlotId,
   snapToHalfHour,
