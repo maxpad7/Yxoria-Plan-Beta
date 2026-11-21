@@ -247,6 +247,14 @@ export interface StudentRecord {
   address_complement: string;
   email: string;
   photo_url: string;
+  // Sport et santé (YP-29)
+  allergies: string;
+  medical_history: string;
+  special_diet: string;
+  shoe_size: string;
+  swimming_level: string;
+  ski_level: string;
+  laterality: string;
   created_at: Date;
   updated_at: Date;
 }
@@ -297,12 +305,19 @@ class MemoryStudentModel {
     return null;
   }
 
-  async create({ data }: { data: Omit<StudentRecord, 'id' | 'created_at' | 'updated_at'> }): Promise<StudentRecord> {
+  async create({ data }: { data: Omit<StudentRecord, 'id' | 'created_at' | 'updated_at' | 'allergies' | 'medical_history' | 'special_diet' | 'shoe_size' | 'swimming_level' | 'ski_level' | 'laterality'> & Partial<Pick<StudentRecord, 'allergies' | 'medical_history' | 'special_diet' | 'shoe_size' | 'swimming_level' | 'ski_level' | 'laterality'>> }): Promise<StudentRecord> {
     const id = this.nextId++;
     const now = new Date();
     const record: StudentRecord = {
-      id,
       ...data,
+      allergies: data.allergies ?? '',
+      medical_history: data.medical_history ?? '',
+      special_diet: data.special_diet ?? '',
+      shoe_size: data.shoe_size ?? '',
+      swimming_level: data.swimming_level ?? '',
+      ski_level: data.ski_level ?? '',
+      laterality: data.laterality ?? '',
+      id,
       created_at: now,
       updated_at: now,
     };

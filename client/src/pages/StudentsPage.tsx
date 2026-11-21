@@ -4,7 +4,7 @@ import {
   GripVertical, ArrowRight, ArrowLeft, Camera, User, Phone, Mail,
   MapPin, Heart, Shield, Stethoscope, Accessibility, BookOpen,
   Save, ChevronRight, UserCircle, Home, FileDown, Upload, Archive,
-  FileText, Download, AlertTriangle, History, GraduationCap,
+  FileText, Download, AlertTriangle, History, GraduationCap, HeartPulse,
 } from 'lucide-react';
 import AppLayout from '@/components/AppLayout';
 import {
@@ -40,7 +40,11 @@ const MTA_STATUS_OPTIONS = [
   { value: 'validated', label: 'Validé' },
 ];
 
-type DossierTab = 'info' | 'family' | 'supports' | 'archives' | 'notes';
+type DossierTab = 'info' | 'sport' | 'family' | 'supports' | 'archives' | 'notes';
+
+const SWIMMING_LEVELS = ['Non-nageur', 'Faible', 'Moyen', 'Avancé'];
+const SKI_LEVELS = ['Non-skieur', 'Faible', 'Moyen', 'Avancé', 'Snowboard'];
+const LATERALITY_OPTIONS = ['Gaucher', 'Droitier'];
 
 export default function StudentsPage() {
   const { activeYearId, activeYear } = useSchoolYear();
@@ -509,6 +513,7 @@ function StudentDossier({
       {/* Tabs */}
       <div className="mb-6 flex items-center gap-1 border-b border-slate-200">
         <TabButton active={tab === 'info'} onClick={() => setTab('info')} icon={<UserCircle className="h-4 w-4" />} label="Informations" />
+        <TabButton active={tab === 'sport'} onClick={() => setTab('sport')} icon={<HeartPulse className="h-4 w-4" />} label="Sport et santé" />
         <TabButton active={tab === 'family'} onClick={() => setTab('family')} icon={<Heart className="h-4 w-4" />} label="Famille" badge={contacts.length} />
         <TabButton active={tab === 'supports'} onClick={() => setTab('supports')} icon={<Shield className="h-4 w-4" />} label="Suivis" badge={supports.filter((s) => s.enabled).length} />
         <TabButton active={tab === 'notes'} onClick={() => setTab('notes')} icon={<GraduationCap className="h-4 w-4" />} label="Évaluations" />
@@ -521,6 +526,9 @@ function StudentDossier({
         <>
           {tab === 'info' && (
             <InfoTab form={infoForm} setForm={setInfoForm} onSave={handleSaveInfo} saving={saving} formatDate={formatDate} />
+          )}
+          {tab === 'sport' && (
+            <SportHealthTab form={infoForm} setForm={setInfoForm} onSave={handleSaveInfo} saving={saving} />
           )}
           {tab === 'family' && (
             <FamilyTab
@@ -684,6 +692,84 @@ function InfoTab({ form, setForm, onSave, saving, formatDate }: {
           </Field>
           <Field label="Notes">
             <textarea value={form.notes ?? ''} onChange={(e) => update('notes', e.target.value)} rows={3} className={inputClass} />
+          </Field>
+        </div>
+      </div>
+
+      <div className="flex justify-end">
+        <button
+          onClick={onSave}
+          disabled={saving}
+          className="inline-flex items-center gap-2 rounded-lg bg-primary-600 px-5 py-2.5 text-sm font-medium text-white shadow-sm transition hover:bg-primary-700 disabled:opacity-60"
+        >
+          {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
+          Enregistrer les informations
+        </button>
+      </div>
+    </div>
+  );
+}
+
+// ============================================================
+// SPORT & HEALTH TAB — Camps, piscine, ski, sorties (YP-29)
+// ============================================================
+
+function SportHealthTab({ form, setForm, onSave, saving }: {
+  form: Partial<StudentItem>;
+  setForm: (f: Partial<StudentItem>) => void;
+  onSave: () => void;
+  saving: boolean;
+}) {
+  function update(field: keyof StudentItem, value: string) {
+    setForm({ ...form, [field]: value });
+  }
+
+  return (
+    <div className="space-y-6">
+      <div className="card p-6 sm:p-8">
+        <h3 className="mb-6 text-sm font-bold text-slate-800 uppercase tracking-wide flex items-center gap-2">
+          <span className="h-4 w-1 rounded-full bg-gradient-to-b from-primary-500 to-secondary-500" />
+          Santé
+        </h3>
+        <div className="space-y-5">
+          <Field label="Allergies">
+            <textarea value={form.allergies ?? ''} onChange={(e) => update('allergies', e.target.value)} rows={2} className={inputClass} placeholder="Allergies alimentaires, médicamenteuses, saisonnières..." />
+          </Field>
+          <Field label="Antécédents médicaux">
+            <textarea value={form.medical_history ?? ''} onChange={(e) => update('medical_history', e.target.value)} rows={2} className={inputClass} placeholder="Maladies, opérations, traitements en cours, restrictions physiques..." />
+          </Field>
+          <Field label="Régime spécial">
+            <textarea value={form.special_diet ?? ''} onChange={(e) => update('special_diet', e.target.value)} rows={2} className={inputClass} placeholder="Végétarien, sans lactose, sans gluten, halal, cachout, autres..." />
+          </Field>
+        </div>
+      </div>
+
+      <div className="card p-6 sm:p-8">
+        <h3 className="mb-6 text-sm font-bold text-slate-800 uppercase tracking-wide flex items-center gap-2">
+          <span className="h-4 w-1 rounded-full bg-gradient-to-b from-primary-500 to-secondary-500" />
+          Activités sportives
+        </h3>
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+          <Field label="Pointure de chaussures">
+            <input type="number" min="0" value={form.shoe_size ?? ''} onChange={(e) => update('shoe_size', e.target.value)} className={inputClass} placeholder="Ex : 34" />
+          </Field>
+          <Field label="Natation">
+            <select value={form.swimming_level ?? ''} onChange={(e) => update('swimming_level', e.target.value)} className={inputClass}>
+              <option value="">—</option>
+              {SWIMMING_LEVELS.map((l) => <option key={l} value={l}>{l}</option>)}
+            </select>
+          </Field>
+          <Field label="Ski">
+            <select value={form.ski_level ?? ''} onChange={(e) => update('ski_level', e.target.value)} className={inputClass}>
+              <option value="">—</option>
+              {SKI_LEVELS.map((l) => <option key={l} value={l}>{l}</option>)}
+            </select>
+          </Field>
+          <Field label="Latéralité">
+            <select value={form.laterality ?? ''} onChange={(e) => update('laterality', e.target.value)} className={inputClass}>
+              <option value="">—</option>
+              {LATERALITY_OPTIONS.map((l) => <option key={l} value={l}>{l}</option>)}
+            </select>
           </Field>
         </div>
       </div>

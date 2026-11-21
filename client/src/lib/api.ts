@@ -66,6 +66,14 @@ export interface StudentItem {
   address_complement: string;
   email: string;
   photo_url: string;
+  // Sport et santé (YP-29)
+  allergies: string;
+  medical_history: string;
+  special_diet: string;
+  shoe_size: string;
+  swimming_level: string;
+  ski_level: string;
+  laterality: string;
   created_at: string;
   updated_at: string;
 }

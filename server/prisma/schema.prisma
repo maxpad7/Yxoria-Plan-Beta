@@ -127,6 +127,14 @@ model Student {
   address_complement String @default("") @db.VarChar(200)
   email         String   @default("") @db.VarChar(255)
   photo_url     String   @default("") @db.Text
+  // Sport et santé (YP-29)
+  allergies     String   @default("") @db.Text
+  medical_history String @default("") @db.Text
+  special_diet  String   @default("") @db.Text
+  shoe_size     String   @default("") @db.VarChar(10)
+  swimming_level String  @default("") @db.VarChar(20)
+  ski_level     String   @default("") @db.VarChar(20)
+  laterality    String   @default("") @db.VarChar(20)
   created_at    DateTime @default(now())
   updated_at    DateTime @updatedAt
 

@@ -49,6 +49,13 @@ interface StudentBody {
   address_complement?: string;
   email?: string;
   photo_url?: string;
+  allergies?: string;
+  medical_history?: string;
+  special_diet?: string;
+  shoe_size?: string;
+  swimming_level?: string;
+  ski_level?: string;
+  laterality?: string;
 }
 
 router.get('/', async (req: AuthedRequest, res: Response) => {
@@ -125,6 +132,13 @@ router.post('/', async (req: AuthedRequest, res: Response) => {
         address_complement: (req.body as StudentBody).address_complement ?? '',
         email: (req.body as StudentBody).email ?? '',
         photo_url: (req.body as StudentBody).photo_url ?? '',
+        allergies: (req.body as StudentBody).allergies ?? '',
+        medical_history: (req.body as StudentBody).medical_history ?? '',
+        special_diet: (req.body as StudentBody).special_diet ?? '',
+        shoe_size: (req.body as StudentBody).shoe_size ?? '',
+        swimming_level: (req.body as StudentBody).swimming_level ?? '',
+        ski_level: (req.body as StudentBody).ski_level ?? '',
+        laterality: (req.body as StudentBody).laterality ?? '',
       },
     });
 
@@ -155,7 +169,9 @@ router.put('/:id', async (req: AuthedRequest, res: Response) => {
     const { class_id, lastname, firstname, birthdate, notes,
             gender, avs_number, native_language, spoken_language, religion,
             nationality, residence_country, commune, npa, street, street_number,
-            address_complement, email, photo_url } = req.body as StudentBody;
+            address_complement, email, photo_url,
+            allergies, medical_history, special_diet, shoe_size,
+            swimming_level, ski_level, laterality } = req.body as StudentBody;
 
     if (class_id !== undefined && class_id !== existing.class_id) {
       const newCls = await verifyClassOwnership(class_id, req.user!.userId);
@@ -186,6 +202,13 @@ router.put('/:id', async (req: AuthedRequest, res: Response) => {
         ...(address_complement !== undefined && { address_complement }),
         ...(email !== undefined && { email }),
         ...(photo_url !== undefined && { photo_url }),
+        ...(allergies !== undefined && { allergies }),
+        ...(medical_history !== undefined && { medical_history }),
+        ...(special_diet !== undefined && { special_diet }),
+        ...(shoe_size !== undefined && { shoe_size }),
+        ...(swimming_level !== undefined && { swimming_level }),
+        ...(ski_level !== undefined && { ski_level }),
+        ...(laterality !== undefined && { laterality }),
       },
     });
 
