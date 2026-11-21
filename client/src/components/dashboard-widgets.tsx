@@ -1275,7 +1275,7 @@ export function StatsWidget({ onDelete, classes, students, activeYearId }: Widge
 // 15. RAPPELS
 // ============================================================
 export function RemindersWidget({ onDelete, classes }: WidgetProps) {
-  const { reminders, loading, soundEnabled, repeatCount, setRepeatCount, toggleSound, createReminder: ctxCreate, deleteReminder, markDone } = useReminders();
+  const { reminders, loading, soundEnabled, repeatCount, setRepeatCount, toggleSound, createReminder: ctxCreate, deleteReminder, markDone, reload } = useReminders();
   const [showForm, setShowForm] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const [formTitle, setFormTitle] = useState('');
@@ -1284,6 +1284,9 @@ export function RemindersWidget({ onDelete, classes }: WidgetProps) {
   const [formDescription, setFormDescription] = useState('');
   const [formClassId, setFormClassId] = useState<number | null>(null);
   const [saving, setSaving] = useState(false);
+
+  // Rappels créés hors du widget (leçon du journal) : rafraîchir à l'affichage du widget.
+  useEffect(() => { reload(); }, [reload]);
 
   async function createReminder() {
     if (!formTitle.trim() || saving) return;
