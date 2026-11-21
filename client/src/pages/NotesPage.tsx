@@ -1868,6 +1868,9 @@ function EvaluationModal({
     return match ? match[1].split(',').filter(Boolean) : [];
   });
 
+  // YP-33 P4 : cycle de la classe choisie (réutilisation de la logique Journal / Observations)
+  const classCycle = classes.find((c) => c.id === classId)?.cycle ?? '';
+
   function handleSave() {
     const perPart = perObjectives.length > 0 ? `[PER:${perObjectives.join(',')}]` : '';
     const finalRemarks = [remarks, perPart].filter(Boolean).join(' ');
@@ -2023,6 +2026,7 @@ function EvaluationModal({
             <PerObjectiveSelect
               selected={perObjectives}
               onChange={setPerObjectives}
+              defaultCycle={classCycle || undefined}
             />
           </div>
 
