@@ -41,6 +41,7 @@ model User {
   reminders            Reminder[]
   todoTasks            TodoTask[]
   carnetNotes          CarnetNote[]
+  daySummaries         DaySummary[]
   userPreference       UserPreference?
 
   @@map("users")
@@ -680,4 +681,19 @@ model CarnetNote {
 
   @@index([user_id])
   @@map("carnet_notes")
+}
+
+model DaySummary {
+  id           Int      @id @default(autoincrement())
+  user_id      Int
+  summary_date String   @db.VarChar(10)
+  content      String   @db.Text
+  created_at   DateTime @default(now())
+  updated_at   DateTime @updatedAt
+
+  user User @relation(fields: [user_id], references: [id], onDelete: Cascade)
+
+  @@unique([user_id, summary_date])
+  @@index([user_id])
+  @@map("day_summaries")
 }

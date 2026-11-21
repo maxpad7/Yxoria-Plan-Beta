@@ -1514,6 +1514,30 @@ export const carnetApi = {
     request<ApiResponse>(`/carnet/${id}`, { method: 'DELETE' }),
 };
 
+// ─── Day Summaries (résumés de journée du Carnet) ────────────────────
+export interface DaySummaryItem {
+  id: number;
+  user_id: number;
+  summary_date: string;
+  content: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export const daySummariesApi = {
+  list: () =>
+    request<DaySummaryItem[]>('/day-summaries'),
+
+  create: (body: { summary_date: string; content: string }) =>
+    request<DaySummaryItem>('/day-summaries', { method: 'POST', body: JSON.stringify(body) }),
+
+  update: (id: number, body: { summary_date?: string; content?: string }) =>
+    request<DaySummaryItem>(`/day-summaries/${id}`, { method: 'PUT', body: JSON.stringify(body) }),
+
+  delete: (id: number) =>
+    request<ApiResponse>(`/day-summaries/${id}`, { method: 'DELETE' }),
+};
+
 // ─── User Preferences (server-synced) ────────────────────────────────
 export interface UserPreferenceData {
   theme: string;

@@ -2677,6 +2677,86 @@ class MemoryCarnetNoteModel {
   }
 }
 
+// ─── Day Summary Model (résumés de journée du Carnet) ────────────────
+export interface DaySummaryRecord {
+  id: number;
+  user_id: number;
+  summary_date: string;
+  content: string;
+  created_at: Date;
+  updated_at: Date;
+}
+
+class MemoryDaySummaryModel {
+  private records: Map<number, DaySummaryRecord> = new Map();
+  private nextId = 1;
+
+  async findFirst(args?: Parameters<MemoryDaySummaryModel['findMany']>[0]): Promise<DaySummaryRecord | null> {
+    const results = await this.findMany(args);
+    return results[0] ?? null;
+  }
+
+  async findMany(args?: {
+    where?: {
+      user_id?: number;
+      summary_date?: string;
+      user_id_summary_date?: { user_id: number; summary_date: string };
+    };
+    orderBy?: { [key: string]: 'asc' | 'desc' };
+  }): Promise<DaySummaryRecord[]> {
+    let results = Array.from(this.records.values());
+    if (args?.where?.user_id !== undefined) results = results.filter((r) => r.user_id === args.where!.user_id);
+    if (args?.where?.summary_date !== undefined) results = results.filter((r) => r.summary_date === args.where!.summary_date);
+    if (args?.orderBy) {
+      const key = Object.keys(args.orderBy)[0];
+      const dir = args.orderBy[key];
+      results.sort((a, b) => {
+        const av = a[key as keyof DaySummaryRecord] as string | number;
+        const bv = b[key as keyof DaySummaryRecord] as string | number;
+        if (av < bv) return dir === 'asc' ? -1 : 1;
+        if (av > bv) return dir === 'asc' ? 1 : -1;
+        return 0;
+      });
+    }
+    return results;
+  }
+
+  async findUnique({ where }: { where: { id?: number; user_id_summary_date?: { user_id: number; summary_date: string } } }): Promise<DaySummaryRecord | null> {
+    if (where.id !== undefined) return this.records.get(where.id) ?? null;
+    if (where.user_id_summary_date) {
+      return (
+        Array.from(this.records.values()).find(
+          (r) => r.user_id === where.user_id_summary_date!.user_id && r.summary_date === where.user_id_summary_date!.summary_date,
+        ) ?? null
+      );
+    }
+    return null;
+  }
+
+  async create({ data }: { data: Omit<DaySummaryRecord, 'id' | 'created_at' | 'updated_at'> }): Promise<DaySummaryRecord> {
+    const id = this.nextId++;
+    const now = new Date();
+    const record: DaySummaryRecord = { id, ...data, created_at: now, updated_at: now };
+    this.records.set(id, record);
+    return record;
+  }
+
+  async update({ where, data }: { where: { id: number }; data: Partial<Omit<DaySummaryRecord, 'id' | 'created_at' | 'updated_at'>> }): Promise<DaySummaryRecord> {
+    const record = this.records.get(where.id);
+    if (!record) throw new Error('Record not found');
+    const updated: DaySummaryRecord = { ...record, ...data, updated_at: new Date() };
+    this.records.set(where.id, updated);
+    return updated;
+  }
+
+  async delete({ where }: { where: { id: number } }): Promise<DaySummaryRecord> {
+    const record = this.records.get(where.id);
+    if (!record) throw new Error('Record not found');
+    this.records.delete(where.id);
+    return record;
+  }
+}
+
 // ─── User Preference Model (server-synced prefs) ─────────────────────
 export interface UserPreferenceRecord {
   id: number;
@@ -2871,6 +2951,7 @@ export interface MemoryPrismaClient {
   reminder: MemoryReminderModel;
   todoTask: MemoryTodoTaskModel;
   carnetNote: MemoryCarnetNoteModel;
+  daySummary: MemoryDaySummaryModel;
 }
 
 export function createMemoryClient(): MemoryPrismaClient {
@@ -2907,6 +2988,7 @@ export function createMemoryClient(): MemoryPrismaClient {
     reminder: withGenericCrud(new MemoryReminderModel()),
     todoTask: withGenericCrud(new MemoryTodoTaskModel()),
     carnetNote: withGenericCrud(new MemoryCarnetNoteModel()),
+    daySummary: withGenericCrud(new MemoryDaySummaryModel()),
     $connect: async () => {},
     $disconnect: async () => {},
   };

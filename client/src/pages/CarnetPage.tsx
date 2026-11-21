@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { BookHeart, Pencil, Plus, Search, StickyNote, Trash2, X } from 'lucide-react';
+import { BookHeart, CalendarDays, Pencil, Plus, Search, StickyNote, Trash2, X } from 'lucide-react';
 import AppLayout from '@/components/AppLayout';
 import ConfirmDialog from '@/components/ConfirmDialog';
-import { carnetApi, type CarnetNoteItem } from '@/lib/api';
+import { carnetApi, daySummariesApi, type CarnetNoteItem, type DaySummaryItem } from '@/lib/api';
 
 function formatDateTimeFr(iso: string): string {
   const d = new Date(iso);
@@ -16,7 +16,21 @@ function formatDateTimeFr(iso: string): string {
   });
 }
 
+function formatDateFr(dateStr: string): string {
+  const d = new Date(`${dateStr}T00:00:00`);
+  if (isNaN(d.getTime())) return dateStr;
+  return d.toLocaleDateString('fr-CH', { weekday: 'long', day: '2-digit', month: 'long', year: 'numeric' });
+}
+
+function todayStr(): string {
+  const d = new Date();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${d.getFullYear()}-${m}-${day}`;
+}
+
 export default function CarnetPage() {
+  // ─── Notes rapides ───
   const [notes, setNotes] = useState<CarnetNoteItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -29,7 +43,22 @@ export default function CarnetPage() {
   const [editContent, setEditContent] = useState('');
   const [saving, setSaving] = useState(false);
 
-  const [deleteTarget, setDeleteTarget] = useState<CarnetNoteItem | null>(null);
+  // ─── Résumés de journée ───
+  const [summaries, setSummaries] = useState<DaySummaryItem[]>([]);
+  const [summLoading, setSummLoading] = useState(true);
+  const [summError, setSummError] = useState('');
+
+  const [newDate, setNewDate] = useState(todayStr());
+  const [newSummary, setNewSummary] = useState('');
+  const [creatingSummary, setCreatingSummary] = useState(false);
+
+  const [editSummId, setEditSummId] = useState<number | null>(null);
+  const [editSummContent, setEditSummContent] = useState('');
+  const [savingSummary, setSavingSummary] = useState(false);
+
+  // ─── ConfirmDialog (une suppression à la fois) ───
+  const [deleteNoteTarget, setDeleteNoteTarget] = useState<CarnetNoteItem | null>(null);
+  const [deleteSummTarget, setDeleteSummTarget] = useState<DaySummaryItem | null>(null);
   const [deleting, setDeleting] = useState(false);
 
   const loadNotes = useCallback(async () => {
@@ -45,9 +74,23 @@ export default function CarnetPage() {
     }
   }, []);
 
+  const loadSummaries = useCallback(async () => {
+    try {
+      setSummLoading(true);
+      setSummError('');
+      const data = await daySummariesApi.list();
+      setSummaries(Array.isArray(data) ? data : []);
+    } catch {
+      setSummError('Impossible de charger les résumés de journée.');
+    } finally {
+      setSummLoading(false);
+    }
+  }, []);
+
   useEffect(() => {
     loadNotes();
-  }, [loadNotes]);
+    loadSummaries();
+  }, [loadNotes, loadSummaries]);
 
   async function handleCreate() {
     const content = newContent.trim();
@@ -90,16 +133,79 @@ export default function CarnetPage() {
     }
   }
 
-  async function handleConfirmDelete() {
-    if (!deleteTarget || deleting) return;
+  async function handleConfirmDeleteNote() {
+    if (!deleteNoteTarget || deleting) return;
     try {
       setDeleting(true);
-      await carnetApi.delete(deleteTarget.id);
-      setDeleteTarget(null);
-      if (editId === deleteTarget.id) cancelEdit();
+      await carnetApi.delete(deleteNoteTarget.id);
+      setDeleteNoteTarget(null);
+      if (editId === deleteNoteTarget.id) cancelEdit();
       await loadNotes();
     } catch {
       setError('Impossible de supprimer la note.');
+    } finally {
+      setDeleting(false);
+    }
+  }
+
+  async function handleCreateSummary() {
+    const content = newSummary.trim();
+    if (!content || !newDate || creatingSummary) return;
+    try {
+      setCreatingSummary(true);
+      setSummError('');
+      await daySummariesApi.create({ summary_date: newDate, content });
+      setNewSummary('');
+      await loadSummaries();
+    } catch (err) {
+      const message = err instanceof Error ? err.message : '';
+      setSummError(
+        message.includes('existe déjà')
+          ? 'Un résumé existe déjà pour cette date. Modifiez-le depuis la liste.'
+          : "Impossible d'enregistrer le résumé.",
+      );
+    } finally {
+      setCreatingSummary(false);
+    }
+  }
+
+  function startEditSummary(summary: DaySummaryItem) {
+    setEditSummId(summary.id);
+    setEditSummContent(summary.content);
+  }
+
+  function cancelEditSummary() {
+    setEditSummId(null);
+    setEditSummContent('');
+  }
+
+  async function handleSaveEditSummary() {
+    if (editSummId === null || savingSummary) return;
+    const content = editSummContent.trim();
+    if (!content) return;
+    try {
+      setSavingSummary(true);
+      setSummError('');
+      await daySummariesApi.update(editSummId, { content });
+      cancelEditSummary();
+      await loadSummaries();
+    } catch {
+      setSummError("Impossible d'enregistrer le résumé.");
+    } finally {
+      setSavingSummary(false);
+    }
+  }
+
+  async function handleConfirmDeleteSummary() {
+    if (!deleteSummTarget || deleting) return;
+    try {
+      setDeleting(true);
+      await daySummariesApi.delete(deleteSummTarget.id);
+      setDeleteSummTarget(null);
+      if (editSummId === deleteSummTarget.id) cancelEditSummary();
+      await loadSummaries();
+    } catch {
+      setSummError('Impossible de supprimer le résumé.');
     } finally {
       setDeleting(false);
     }
@@ -111,16 +217,19 @@ export default function CarnetPage() {
     return notes.filter((n) => n.content.toLowerCase().includes(q));
   }, [notes, search]);
 
+  const deleteTarget = deleteNoteTarget ?? deleteSummTarget;
+  const confirmTitle = deleteSummTarget ? 'Supprimer ce résumé ?' : 'Supprimer cette note ?';
+  const confirmMessage = deleteSummTarget
+    ? 'Voulez-vous vraiment supprimer ce résumé de journée ?'
+    : 'Voulez-vous vraiment supprimer cette note ?';
+
   return (
     <AppLayout
       title="Carnet"
-      subtitle="Vos notes rapides, de la plus récente à la plus ancienne"
+      subtitle="Notes rapides et traces de vos journées"
       actions={
         <button
-          onClick={() => {
-            const el = document.getElementById('carnet-new-input');
-            el?.focus();
-          }}
+          onClick={() => document.getElementById('carnet-new-input')?.focus()}
           className="btn btn-md btn-primary"
         >
           <Plus className="h-4 w-4" />
@@ -128,148 +237,287 @@ export default function CarnetPage() {
         </button>
       }
     >
-      <div className="space-y-6">
-        {/* Search */}
-        <div className="relative max-w-md">
-          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-          <input
-            type="text"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Rechercher dans les notes..."
-            className="input-base pl-9"
-          />
-        </div>
+      <div className="space-y-8">
+        {/* ═══ Section 1 : Notes rapides ═══ */}
+        <section className="space-y-4">
+          <h2 className="flex items-center gap-2 text-lg font-semibold text-slate-900">
+            <StickyNote className="h-5 w-5 text-primary-500" />
+            Notes rapides
+          </h2>
 
-        {/* New note */}
-        <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-          <textarea
-            id="carnet-new-input"
-            value={newContent}
-            onChange={(e) => setNewContent(e.target.value)}
-            placeholder="Écrire une nouvelle note..."
-            rows={3}
-            className="input-base resize-y"
-          />
-          <div className="mt-3 flex items-center justify-end gap-3">
-            {newContent.trim() && (
-              <button
-                onClick={() => setNewContent('')}
-                className="rounded-lg border border-slate-200 px-4 py-2 text-sm font-medium text-slate-600 transition hover:bg-slate-50"
-              >
-                Annuler
-              </button>
-            )}
-            <button
-              onClick={handleCreate}
-              disabled={!newContent.trim() || creating}
-              className="btn btn-md btn-primary disabled:opacity-50"
-            >
-              <Plus className="h-4 w-4" />
-              {creating ? 'Enregistrement...' : 'Enregistrer'}
-            </button>
+          <div className="relative max-w-md">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+            <input
+              type="text"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Rechercher dans les notes..."
+              className="input-base pl-9"
+            />
           </div>
-        </div>
 
-        {error && (
-          <div className="rounded-xl border border-danger-200 bg-danger-50 px-4 py-3 text-sm text-danger-700">{error}</div>
-        )}
-
-        {/* Notes list */}
-        {loading ? (
-          <div className="flex flex-col items-center justify-center gap-3 py-16 text-slate-400">
-            <StickyNote className="h-8 w-8 animate-pulse" />
-            <p className="text-sm">Chargement...</p>
-          </div>
-        ) : filteredNotes.length === 0 ? (
-          <div className="flex flex-col items-center justify-center gap-3 rounded-2xl border border-dashed border-slate-200 bg-white py-16 text-slate-400">
-            <BookHeart className="h-10 w-10" />
-            <p className="text-sm font-medium">
-              {search.trim() ? 'Aucune note ne correspond à la recherche' : 'Aucune note pour le moment'}
-            </p>
-            {!search.trim() && <p className="text-xs">Écrivez votre première note ci-dessus.</p>}
-          </div>
-        ) : (
-          <div className="space-y-3">
-            {filteredNotes.map((note) => {
-              const isEditing = editId === note.id;
-              return (
-                <div
-                  key={note.id}
-                  className="group rounded-2xl border border-slate-200 bg-white p-4 shadow-sm transition hover:shadow-md"
+          <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+            <textarea
+              id="carnet-new-input"
+              value={newContent}
+              onChange={(e) => setNewContent(e.target.value)}
+              placeholder="Écrire une nouvelle note..."
+              rows={3}
+              className="input-base resize-y"
+            />
+            <div className="mt-3 flex items-center justify-end gap-3">
+              {newContent.trim() && (
+                <button
+                  onClick={() => setNewContent('')}
+                  className="rounded-lg border border-slate-200 px-4 py-2 text-sm font-medium text-slate-600 transition hover:bg-slate-50"
                 >
-                  {isEditing ? (
-                    <div className="space-y-3">
-                      <textarea
-                        value={editContent}
-                        onChange={(e) => setEditContent(e.target.value)}
-                        rows={4}
-                        autoFocus
-                        className="input-base resize-y"
-                      />
-                      <div className="flex items-center justify-end gap-2">
-                        <button
-                          onClick={cancelEdit}
-                          disabled={saving}
-                          className="flex items-center gap-1.5 rounded-lg border border-slate-200 px-4 py-2 text-sm font-medium text-slate-600 transition hover:bg-slate-50 disabled:opacity-50"
-                        >
-                          <X className="h-4 w-4" />
-                          Annuler
-                        </button>
-                        <button
-                          onClick={handleSaveEdit}
-                          disabled={!editContent.trim() || saving}
-                          className="btn btn-md btn-primary disabled:opacity-50"
-                        >
-                          {saving ? 'Enregistrement...' : 'Enregistrer'}
-                        </button>
-                      </div>
-                    </div>
-                  ) : (
-                    <>
-                      <p className="whitespace-pre-wrap break-words text-sm leading-relaxed text-slate-800">
-                        {note.content}
-                      </p>
-                      <div className="mt-3 flex items-center justify-between gap-3">
-                        <div className="text-xs text-slate-400">
-                          <span>Créée le {formatDateTimeFr(note.created_at)}</span>
-                          {note.updated_at !== note.created_at && (
-                            <span> · Modifiée le {formatDateTimeFr(note.updated_at)}</span>
-                          )}
-                        </div>
-                        <div className="flex items-center gap-1 opacity-60 transition group-hover:opacity-100">
-                          <button
-                            onClick={() => startEdit(note)}
-                            className="rounded-lg p-1.5 text-slate-400 transition hover:bg-primary-50 hover:text-primary-600"
-                            title="Modifier"
-                          >
-                            <Pencil className="h-4 w-4" />
-                          </button>
-                          <button
-                            onClick={() => setDeleteTarget(note)}
-                            className="rounded-lg p-1.5 text-slate-400 transition hover:bg-danger-50 hover:text-danger-600"
-                            title="Supprimer"
-                          >
-                            <Trash2 className="h-4 w-4" />
-                          </button>
-                        </div>
-                      </div>
-                    </>
-                  )}
-                </div>
-              );
-            })}
+                  Annuler
+                </button>
+              )}
+              <button
+                onClick={handleCreate}
+                disabled={!newContent.trim() || creating}
+                className="btn btn-md btn-primary disabled:opacity-50"
+              >
+                <Plus className="h-4 w-4" />
+                {creating ? 'Enregistrement...' : 'Enregistrer'}
+              </button>
+            </div>
           </div>
-        )}
+
+          {error && (
+            <div className="rounded-xl border border-danger-200 bg-danger-50 px-4 py-3 text-sm text-danger-700">{error}</div>
+          )}
+
+          {loading ? (
+            <div className="flex flex-col items-center justify-center gap-3 py-12 text-slate-400">
+              <StickyNote className="h-8 w-8 animate-pulse" />
+              <p className="text-sm">Chargement...</p>
+            </div>
+          ) : filteredNotes.length === 0 ? (
+            <div className="flex flex-col items-center justify-center gap-3 rounded-2xl border border-dashed border-slate-200 bg-white py-12 text-slate-400">
+              <BookHeart className="h-10 w-10" />
+              <p className="text-sm font-medium">
+                {search.trim() ? 'Aucune note ne correspond à la recherche' : 'Aucune note pour le moment'}
+              </p>
+              {!search.trim() && <p className="text-xs">Écrivez votre première note ci-dessus.</p>}
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {filteredNotes.map((note) => {
+                const isEditing = editId === note.id;
+                return (
+                  <div
+                    key={note.id}
+                    className="group rounded-2xl border border-slate-200 bg-white p-4 shadow-sm transition hover:shadow-md"
+                  >
+                    {isEditing ? (
+                      <div className="space-y-3">
+                        <textarea
+                          value={editContent}
+                          onChange={(e) => setEditContent(e.target.value)}
+                          rows={4}
+                          autoFocus
+                          className="input-base resize-y"
+                        />
+                        <div className="flex items-center justify-end gap-2">
+                          <button
+                            onClick={cancelEdit}
+                            disabled={saving}
+                            className="flex items-center gap-1.5 rounded-lg border border-slate-200 px-4 py-2 text-sm font-medium text-slate-600 transition hover:bg-slate-50 disabled:opacity-50"
+                          >
+                            <X className="h-4 w-4" />
+                            Annuler
+                          </button>
+                          <button
+                            onClick={handleSaveEdit}
+                            disabled={!editContent.trim() || saving}
+                            className="btn btn-md btn-primary disabled:opacity-50"
+                          >
+                            {saving ? 'Enregistrement...' : 'Enregistrer'}
+                          </button>
+                        </div>
+                      </div>
+                    ) : (
+                      <>
+                        <p className="whitespace-pre-wrap break-words text-sm leading-relaxed text-slate-800">
+                          {note.content}
+                        </p>
+                        <div className="mt-3 flex items-center justify-between gap-3">
+                          <div className="text-xs text-slate-400">
+                            <span>Créée le {formatDateTimeFr(note.created_at)}</span>
+                            {note.updated_at !== note.created_at && (
+                              <span> · Modifiée le {formatDateTimeFr(note.updated_at)}</span>
+                            )}
+                          </div>
+                          <div className="flex items-center gap-1 opacity-60 transition group-hover:opacity-100">
+                            <button
+                              onClick={() => startEdit(note)}
+                              className="rounded-lg p-1.5 text-slate-400 transition hover:bg-primary-50 hover:text-primary-600"
+                              title="Modifier"
+                            >
+                              <Pencil className="h-4 w-4" />
+                            </button>
+                            <button
+                              onClick={() => setDeleteNoteTarget(note)}
+                              className="rounded-lg p-1.5 text-slate-400 transition hover:bg-danger-50 hover:text-danger-600"
+                              title="Supprimer"
+                            >
+                              <Trash2 className="h-4 w-4" />
+                            </button>
+                          </div>
+                        </div>
+                      </>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </section>
+
+        {/* ═══ Section 2 : Résumés de journée ═══ */}
+        <section className="space-y-4">
+          <h2 className="flex items-center gap-2 text-lg font-semibold text-slate-900">
+            <CalendarDays className="h-5 w-5 text-primary-500" />
+            Résumés de journée
+          </h2>
+
+          <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+            <div className="grid gap-3 sm:grid-cols-[minmax(0,12rem)_1fr]">
+              <div>
+                <label className="mb-1 block text-xs font-medium text-slate-500">Date</label>
+                <input
+                  type="date"
+                  value={newDate}
+                  onChange={(e) => setNewDate(e.target.value)}
+                  className="input-base w-full"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-medium text-slate-500">Résumé</label>
+                <textarea
+                  value={newSummary}
+                  onChange={(e) => setNewSummary(e.target.value)}
+                  placeholder="Décrire la journée..."
+                  rows={3}
+                  className="input-base w-full resize-y"
+                />
+              </div>
+            </div>
+            <div className="mt-3 flex items-center justify-end">
+              <button
+                onClick={handleCreateSummary}
+                disabled={!newDate || !newSummary.trim() || creatingSummary}
+                className="btn btn-md btn-primary disabled:opacity-50"
+              >
+                <Plus className="h-4 w-4" />
+                {creatingSummary ? 'Enregistrement...' : 'Enregistrer'}
+              </button>
+            </div>
+          </div>
+
+          {summError && (
+            <div className="rounded-xl border border-danger-200 bg-danger-50 px-4 py-3 text-sm text-danger-700">{summError}</div>
+          )}
+
+          {summLoading ? (
+            <div className="flex flex-col items-center justify-center gap-3 py-12 text-slate-400">
+              <CalendarDays className="h-8 w-8 animate-pulse" />
+              <p className="text-sm">Chargement...</p>
+            </div>
+          ) : summaries.length === 0 ? (
+            <div className="flex flex-col items-center justify-center gap-3 rounded-2xl border border-dashed border-slate-200 bg-white py-12 text-slate-400">
+              <CalendarDays className="h-10 w-10" />
+              <p className="text-sm font-medium">Aucun résumé de journée pour le moment</p>
+              <p className="text-xs">Choisissez une date et racontez votre journée ci-dessus.</p>
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {summaries.map((summary) => {
+                const isEditing = editSummId === summary.id;
+                return (
+                  <div
+                    key={summary.id}
+                    className="group rounded-2xl border border-slate-200 bg-white p-4 shadow-sm transition hover:shadow-md"
+                  >
+                    {isEditing ? (
+                      <div className="space-y-3">
+                        <textarea
+                          value={editSummContent}
+                          onChange={(e) => setEditSummContent(e.target.value)}
+                          rows={4}
+                          autoFocus
+                          className="input-base resize-y"
+                        />
+                        <div className="flex items-center justify-end gap-2">
+                          <button
+                            onClick={cancelEditSummary}
+                            disabled={savingSummary}
+                            className="flex items-center gap-1.5 rounded-lg border border-slate-200 px-4 py-2 text-sm font-medium text-slate-600 transition hover:bg-slate-50 disabled:opacity-50"
+                          >
+                            <X className="h-4 w-4" />
+                            Annuler
+                          </button>
+                          <button
+                            onClick={handleSaveEditSummary}
+                            disabled={!editSummContent.trim() || savingSummary}
+                            className="btn btn-md btn-primary disabled:opacity-50"
+                          >
+                            {savingSummary ? 'Enregistrement...' : 'Enregistrer'}
+                          </button>
+                        </div>
+                      </div>
+                    ) : (
+                      <>
+                        <p className="text-sm font-semibold capitalize text-primary-700">{formatDateFr(summary.summary_date)}</p>
+                        <p className="mt-2 whitespace-pre-wrap break-words text-sm leading-relaxed text-slate-800">
+                          {summary.content}
+                        </p>
+                        <div className="mt-3 flex items-center justify-between gap-3">
+                          <div className="text-xs text-slate-400">
+                            <span>Créé le {formatDateTimeFr(summary.created_at)}</span>
+                            {summary.updated_at !== summary.created_at && (
+                              <span> · Modifié le {formatDateTimeFr(summary.updated_at)}</span>
+                            )}
+                          </div>
+                          <div className="flex items-center gap-1 opacity-60 transition group-hover:opacity-100">
+                            <button
+                              onClick={() => startEditSummary(summary)}
+                              className="rounded-lg p-1.5 text-slate-400 transition hover:bg-primary-50 hover:text-primary-600"
+                              title="Modifier"
+                            >
+                              <Pencil className="h-4 w-4" />
+                            </button>
+                            <button
+                              onClick={() => setDeleteSummTarget(summary)}
+                              className="rounded-lg p-1.5 text-slate-400 transition hover:bg-danger-50 hover:text-danger-600"
+                              title="Supprimer"
+                            >
+                              <Trash2 className="h-4 w-4" />
+                            </button>
+                          </div>
+                        </div>
+                      </>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </section>
       </div>
 
       <ConfirmDialog
         open={deleteTarget !== null}
-        title="Supprimer cette note ?"
-        message="Voulez-vous vraiment supprimer cette note ?"
+        title={confirmTitle}
+        message={confirmMessage}
         busy={deleting}
-        onConfirm={handleConfirmDelete}
-        onCancel={() => setDeleteTarget(null)}
+        onConfirm={deleteSummTarget ? handleConfirmDeleteSummary : handleConfirmDeleteNote}
+        onCancel={() => {
+          setDeleteNoteTarget(null);
+          setDeleteSummTarget(null);
+        }}
       />
     </AppLayout>
   );
