@@ -20,6 +20,7 @@ import { useSchoolYear } from '@/lib/school-year-context';
 import { PDF_PRINT_FOOTER_CSS, pdfPrintFooterHtml, PDF_PAGE_MARGIN_BOTTOM } from '@/lib/pdf-footer';
 import { ArchivesTab, ImportPassationModal } from '@/components/PassationComponents';
 import StudentNotesTab from '@/components/StudentNotesTab';
+import ClassListModal from '@/components/ClassListModal';
 
 const GENDER_OPTIONS = [
   { value: '', label: '—' },
@@ -61,6 +62,7 @@ export default function StudentsPage() {
   const [editingStudent, setEditingStudent] = useState<StudentItem | null>(null);
   const [creatingStudent, setCreatingStudent] = useState<{ classId: number } | null>(null);
   const [showImport, setShowImport] = useState(false);
+  const [listClass, setListClass] = useState<{ id: number; name: string } | null>(null);
 
   const activeClasses = classes.filter((c) => !c.archived);
 
@@ -201,6 +203,16 @@ export default function StudentsPage() {
         </div>
       )}
 
+      {listClass && (
+        <ClassListModal
+          className={listClass.name}
+          students={students.filter((s) => s.class_id === listClass.id)}
+          schoolYearId={activeYearId ?? null}
+          onClose={() => setListClass(null)}
+          onError={(msg) => setError(msg)}
+        />
+      )}
+
       {showImport && (
         <ImportPassationModal
           classes={activeClasses.map((c) => ({ id: c.id, name: c.name }))}
@@ -262,6 +274,13 @@ export default function StudentsPage() {
                       <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-medium text-slate-600">
                         <Users className="h-3 w-3" />{classStudents.length}
                       </span>
+                      <button
+                        onClick={() => setListClass({ id: cls.id, name: cls.name })}
+                        className="flex h-7 w-7 items-center justify-center rounded-lg text-slate-400 transition hover:bg-primary-50 hover:text-primary-600"
+                        title="Générer une liste de classe (PDF)"
+                      >
+                        <FileText className="h-4 w-4" />
+                      </button>
                       <button
                         onClick={() => setCreatingStudent({ classId: cls.id })}
                         className="flex h-7 w-7 items-center justify-center rounded-lg text-slate-400 transition hover:bg-slate-100 hover:text-primary-600"
