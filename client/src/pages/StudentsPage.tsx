@@ -721,7 +721,7 @@ function InterviewsHistoryTab({ interviews, classItem }: { interviews: Interview
                       <p className="mt-0.5 whitespace-pre-line text-sm text-slate-700">{itv.report}</p>
                     </div>
                   )}
-                  <InterviewCommentsSection interviewId={itv.id} teamLabels={cardTeamLabels} />
+                  <InterviewCommentsSection interviewId={itv.id} teamLabels={cardTeamLabels} canComment={itv.can_comment !== false} canDeleteOthers={itv.can_edit === true} />
                 </div>
               </div>
             ))}

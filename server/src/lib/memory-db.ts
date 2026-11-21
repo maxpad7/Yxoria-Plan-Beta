@@ -2914,6 +2914,7 @@ export interface ClassTeamMemberRecord {
   class_id: number;
   role: string;
   name: string;
+  email: string;
   created_at: Date;
   updated_at: Date;
 }
@@ -2946,11 +2947,21 @@ class MemoryClassTeamMemberModel {
     return results;
   }
 
-  async createMany({ data }: { data: Omit<ClassTeamMemberRecord, 'id' | 'created_at' | 'updated_at'>[] }): Promise<{ count: number }> {
+  async createMany({ data }: { data: (Omit<ClassTeamMemberRecord, 'id' | 'created_at' | 'updated_at'> & { email?: string })[] }): Promise<{ count: number }> {
     const now = new Date();
     for (const item of data) {
       const id = this.nextId++;
-      this.records.set(id, { id, ...item, created_at: now, updated_at: now });
+      const record: ClassTeamMemberRecord = {
+        id,
+        user_id: item.user_id,
+        class_id: item.class_id,
+        role: item.role,
+        name: item.name,
+        email: item.email ?? '',
+        created_at: now,
+        updated_at: now,
+      };
+      this.records.set(id, record);
     }
     return { count: data.length };
   }

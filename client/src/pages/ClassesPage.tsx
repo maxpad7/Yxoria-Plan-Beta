@@ -119,7 +119,7 @@ export default function ClassesPage() {
       level: cls.level,
       school_year: cls.school_year,
       description: cls.description,
-      team: (cls.team ?? []).map((m) => ({ role: m.role, name: m.name })),
+      team: (cls.team ?? []).map((m) => ({ role: m.role, name: m.name, email: m.email ?? '' })),
     });
     setEditingId(cls.id);
     setError(null);
@@ -433,7 +433,7 @@ export default function ClassesPage() {
                   <label className="block text-sm font-semibold text-slate-700">Équipe de classe</label>
                   <button
                     type="button"
-                    onClick={() => setForm({ ...form, team: [...form.team, { role: 'Titulaire', name: '' }] })}
+                    onClick={() => setForm({ ...form, team: [...form.team, { role: 'Titulaire', name: '', email: '' }] })}
                     className="btn btn-sm btn-secondary"
                   >
                     <Plus className="h-3.5 w-3.5" />
@@ -441,11 +441,12 @@ export default function ClassesPage() {
                   </button>
                 </div>
                 {form.team.length === 0 ? (
-                  <p className="text-xs text-slate-400">Aucun membre pour le moment. Ajoutez le titulaire, l'AVS, le logopédiste...</p>
+                  <p className="text-xs text-slate-400">Aucun membre pour le moment. Ajoutez le titulaire, l'AVS, le logopédiste... Saisissez l'email de son compte pour lui donner accès aux entretiens de la classe.</p>
                 ) : (
                   <div className="space-y-2">
                     {form.team.map((member, idx) => (
-                      <div key={idx} className="flex items-center gap-2">
+                      <div key={idx} className="space-y-1 rounded-lg border border-slate-200 bg-white px-2.5 py-2">
+                        <div className="flex items-center gap-2">
                         <select
                           value={member.role}
                           onChange={(e) => {
@@ -478,6 +479,18 @@ export default function ClassesPage() {
                         >
                           <Trash2 className="h-4 w-4" />
                         </button>
+                        </div>
+                        <input
+                          type="email"
+                          value={member.email ?? ''}
+                          onChange={(e) => {
+                            const team = [...form.team];
+                            team[idx] = { ...team[idx], email: e.target.value };
+                            setForm({ ...form, team });
+                          }}
+                          placeholder="Email du compte (accès aux entretiens) — optionnel"
+                          className="w-full rounded-lg border border-slate-200 px-3 py-1.5 text-xs text-slate-600 placeholder:text-slate-400 focus:border-primary-400 focus:outline-none focus:ring-1 focus:ring-primary-400"
+                        />
                       </div>
                     ))}
                   </div>

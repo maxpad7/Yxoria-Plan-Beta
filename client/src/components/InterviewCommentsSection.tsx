@@ -10,6 +10,8 @@ import {
 interface Props {
   interviewId: number;
   teamLabels: string[];
+  canComment?: boolean;
+  canDeleteOthers?: boolean;
 }
 
 function nowDate(): string {
@@ -20,7 +22,7 @@ function nowTime(): string {
   return new Date().toTimeString().slice(0, 5);
 }
 
-export default function InterviewCommentsSection({ interviewId, teamLabels }: Props) {
+export default function InterviewCommentsSection({ interviewId, teamLabels, canComment = true, canDeleteOthers = false }: Props) {
   const { user } = useAuth();
   const [expanded, setExpanded] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -146,12 +148,16 @@ export default function InterviewCommentsSection({ interviewId, teamLabels }: Pr
                         <p className="text-sm text-slate-700 whitespace-pre-wrap mt-1">{c.content}</p>
                       </div>
                       <div className="flex items-center gap-0.5 opacity-0 group-hover:opacity-100 transition flex-shrink-0">
-                        <button onClick={() => openEdit(c)} className="p-1 rounded text-slate-400 hover:text-primary-600 transition" title="Modifier">
-                          <Pencil className="h-3.5 w-3.5" />
-                        </button>
-                        <button onClick={() => setDeleteTarget(c)} className="p-1 rounded text-slate-400 hover:text-danger-500 transition" title="Supprimer">
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </button>
+                        {canComment && c.user_id === user?.id && (
+                          <button onClick={() => openEdit(c)} className="p-1 rounded text-slate-400 hover:text-primary-600 transition" title="Modifier mon commentaire">
+                            <Pencil className="h-3.5 w-3.5" />
+                          </button>
+                        )}
+                        {(c.user_id === user?.id || canDeleteOthers) && (
+                          <button onClick={() => setDeleteTarget(c)} className="p-1 rounded text-slate-400 hover:text-danger-500 transition" title="Supprimer">
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        )}
                       </div>
                     </div>
                   </li>
@@ -159,6 +165,7 @@ export default function InterviewCommentsSection({ interviewId, teamLabels }: Pr
               </ul>
 
               {/* Add / edit form */}
+              {canComment && (
               <div className="rounded-lg border border-slate-200 bg-white p-3 space-y-2">
                 <p className="text-xs font-medium text-slate-600">
                   {editingId ? 'Modifier le commentaire' : 'Ajouter un commentaire'}
@@ -230,6 +237,7 @@ export default function InterviewCommentsSection({ interviewId, teamLabels }: Pr
                   </button>
                 </div>
               </div>
+              )}
             </>
           )}
         </div>

@@ -39,6 +39,7 @@ export interface ClassItem {
 export interface ClassTeamMemberData {
   role: string;
   name: string;
+  email?: string;
 }
 
 export const CLASS_TEAM_ROLES = [
@@ -964,6 +965,8 @@ export interface InterviewItem {
   report: string;
   created_at: string;
   updated_at: string;
+  can_edit?: boolean;
+  can_comment?: boolean;
 }
 
 export type InterviewCreateBody = {

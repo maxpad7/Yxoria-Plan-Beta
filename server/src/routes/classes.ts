@@ -15,7 +15,7 @@ interface ClassBody {
   description?: string;
   archived?: boolean;
   is_primary?: boolean;
-  team?: { role: string; name: string }[];
+  team?: { role: string; name: string; email?: string }[];
 }
 
 // Returns a flat array: own classes + accepted shared classes merged together.
@@ -32,15 +32,15 @@ router.get('/', async (req: AuthedRequest, res: Response) => {
     });
 
     const ownClassIds = ownClasses.map((c: any) => c.id);
-    const teamByClass = new Map<number, { role: string; name: string }[]>();
+    const teamByClass = new Map<number, { role: string; name: string; email: string }[]>();
     if (ownClassIds.length > 0) {
       const members = await prisma.classTeamMember.findMany({
         where: { user_id: req.user!.userId, class_id: { in: ownClassIds } },
         orderBy: { id: 'asc' },
       } as never);
-      for (const m of members as unknown as { class_id: number; role: string; name: string }[]) {
+      for (const m of members as unknown as { class_id: number; role: string; name: string; email: string }[]) {
         const arr = teamByClass.get(m.class_id) ?? [];
-        arr.push({ role: m.role, name: m.name });
+        arr.push({ role: m.role, name: m.name, email: m.email ?? '' });
         teamByClass.set(m.class_id, arr);
       }
     }
@@ -127,6 +127,7 @@ router.post('/', async (req: AuthedRequest, res: Response) => {
             class_id: newClass.id,
             role: m.role,
             name: m.name.trim(),
+            email: (m.email ?? '').trim().toLowerCase(),
           })),
       } as never);
     }
@@ -194,6 +195,7 @@ router.put('/:id', async (req: AuthedRequest, res: Response) => {
             class_id: id,
             role: m.role,
             name: m.name.trim(),
+            email: (m.email ?? '').trim().toLowerCase(),
           })),
         } as never);
       }

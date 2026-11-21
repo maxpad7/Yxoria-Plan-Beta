@@ -154,6 +154,7 @@ export default function InterviewPage() {
   }
 
   function openEditInterview(it: InterviewItem) {
+    if (it.can_edit === false) return;
     setEditingId(it.id);
     setForm({
       student_id: it.student_id,
@@ -263,14 +264,16 @@ export default function InterviewPage() {
                       </div>
                     </div>
                   </div>
-                  <div className="flex items-center gap-0.5 opacity-0 group-hover:opacity-100 transition">
-                    <button onClick={() => openEditInterview(it)} className="p-1.5 rounded-lg text-slate-400 hover:text-primary-600 hover:bg-primary-50 transition" title="Modifier">
-                      <Pencil className="h-4 w-4" />
-                    </button>
-                    <button onClick={() => setDeleteTarget(it)} className="p-1.5 rounded-lg text-slate-400 hover:text-danger-500 hover:bg-danger-50 transition" title="Supprimer">
-                      <Trash2 className="h-4 w-4" />
-                    </button>
-                  </div>
+                  {it.can_edit !== false && (
+                    <div className="flex items-center gap-0.5 opacity-0 group-hover:opacity-100 transition">
+                      <button onClick={() => openEditInterview(it)} className="p-1.5 rounded-lg text-slate-400 hover:text-primary-600 hover:bg-primary-50 transition" title="Modifier">
+                        <Pencil className="h-4 w-4" />
+                      </button>
+                      <button onClick={() => setDeleteTarget(it)} className="p-1.5 rounded-lg text-slate-400 hover:text-danger-500 hover:bg-danger-50 transition" title="Supprimer">
+                        <Trash2 className="h-4 w-4" />
+                      </button>
+                    </div>
+                  )}
                 </div>
                 {it.purposes && (
                   <p className="text-sm text-slate-700 whitespace-pre-wrap mt-2"><span className="font-medium text-slate-500">Finalités : </span>{it.purposes}</p>
@@ -285,7 +288,7 @@ export default function InterviewPage() {
                   </div>
                 )}
 
-                <InterviewCommentsSection interviewId={it.id} teamLabels={cardTeamLabels} />
+                <InterviewCommentsSection interviewId={it.id} teamLabels={cardTeamLabels} canComment={it.can_comment !== false} canDeleteOthers={it.can_edit === true} />
               </div>
             );
           })}
