@@ -39,6 +39,7 @@ export interface LessonContent {
   per_objectives: string[];
   operational_objectives: string;
   differentiation: string;
+  materiel: string;
   phase_type: PhaseType | '';
   custom_phase: string;
   opening: string;
@@ -110,6 +111,7 @@ export const EMPTY_LESSON_CONTENT: LessonContent = {
   per_objectives: [],
   operational_objectives: '',
   differentiation: '',
+  materiel: '',
   phase_type: '',
   custom_phase: '',
   opening: '',

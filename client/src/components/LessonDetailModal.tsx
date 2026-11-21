@@ -44,8 +44,9 @@ export default function LessonDetailModal({ lesson, classes, onClose, onSave }: 
   const existingContent = lesson.journalEntry?.content as LessonContent | undefined;
   const existingStatus = lesson.journalEntry?.status as LessonStatus | undefined;
 
-  const [content, setContent] = useState<LessonContent>(existingContent ?? {
+  const [content, setContent] = useState<LessonContent>({
     ...EMPTY_LESSON_CONTENT,
+    ...(existingContent ?? {}),
     bg_color: lesson.bg_color || EMPTY_LESSON_CONTENT.bg_color,
     border_color: lesson.border_color || EMPTY_LESSON_CONTENT.border_color,
     specifics: lesson.recurring_specifics?.trim() || '',
@@ -595,6 +596,17 @@ export default function LessonDetailModal({ lesson, classes, onClose, onSave }: 
               <PhaseField label="Fermeture / Conclusion" value={content.closing} onChange={(v) => update('closing', v)} />
               <PhaseField label="Transition" value={content.transition} onChange={(v) => update('transition', v)} />
             </div>
+          </Section>
+
+          {/* Section: Matériel */}
+          <Section title="Matériel" icon={BookOpen}>
+            <AutoTextarea
+              value={content.materiel || ''}
+              onChange={(e) => update('materiel', e.target.value)}
+              placeholder="Matériel nécessaire, photocopies, crayons, matériel sportif ou scientifique, livres, ressources..."
+              rows={2}
+              className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-700 focus:border-primary-400 focus:outline-none focus:ring-1 focus:ring-primary-400"
+            />
           </Section>
 
           {/* Intervenants */}
