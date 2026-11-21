@@ -1,5 +1,20 @@
-import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
+import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import { AuthProvider, useAuth } from '@/lib/auth-context';
+
+// YP-37 Phase 2 : association route → module (accès Alias).
+const ROUTE_MODULES: { path: string; module: string }[] = [
+  { path: '/schedules', module: 'schedules' },
+  { path: '/journal', module: 'journal' },
+  { path: '/students', module: 'students' },
+  { path: '/devoirs', module: 'devoirs' },
+  { path: '/absences', module: 'absences' },
+  { path: '/notes', module: 'notes' },
+  { path: '/observations', module: 'observations' },
+  { path: '/suivi', module: 'suivi' },
+  { path: '/entretien', module: 'entretien' },
+  { path: '/carnet', module: 'carnet' },
+  { path: '/plans', module: 'plans' },
+];
 import { SchoolYearProvider } from '@/lib/school-year-context';
 import { ThemeProvider } from '@/lib/theme-context';
 import { RemindersProvider } from '@/lib/reminders-context';
@@ -28,7 +43,8 @@ import SharesPage from '@/pages/SharesPage';
 import SettingsPage from '@/pages/SettingsPage';
 
 function ProtectedRoute({ children }: { children: React.ReactNode }) {
-  const { user, loading } = useAuth();
+  const { user, loading, alias, canAccess } = useAuth();
+  const location = useLocation();
 
   if (loading) {
     return (
@@ -41,6 +57,14 @@ function ProtectedRoute({ children }: { children: React.ReactNode }) {
 
   if (!user) {
     return <Navigate to="/login" replace />;
+  }
+
+  // Session Alias : module non autorisé → tableau de bord (accès direct URL bloqué).
+  if (alias) {
+    const match = ROUTE_MODULES.find((r) => location.pathname.startsWith(r.path));
+    if (match && !canAccess(match.module)) {
+      return <Navigate to="/" replace />;
+    }
   }
 
   return <>{children}</>;

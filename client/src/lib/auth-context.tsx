@@ -1,11 +1,21 @@
 import { createContext, useContext, useState, useEffect, ReactNode } from 'react';
-import { AuthUser, authApi, isAdmin } from './api';
+import { AuthUser, AuthResponse, authApi, isAdmin } from './api';
+
+// YP-37 Phase 2 : modules autorisés pour la session courante (non-null uniquement en session Alias).
+export interface AliasSession {
+  id: number;
+  email: string;
+  allowed_modules: string[] | null;
+}
 
 interface AuthContextValue {
   user: AuthUser | null;
   token: string | null;
   loading: boolean;
   isAdmin: boolean;
+  alias: AliasSession | null;
+  allowedModules: string[] | null;
+  canAccess: (module: string) => boolean;
   login: (email: string, password: string) => Promise<void>;
   register: (firstname: string, lastname: string, email: string, password: string) => Promise<void>;
   logout: () => void;
@@ -15,51 +25,66 @@ const AuthContext = createContext<AuthContextValue | undefined>(undefined);
 
 const TOKEN_KEY = 'yxoria_token';
 const USER_KEY = 'yxoria_user';
+const ALIAS_KEY = 'yxoria_alias';
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<AuthUser | null>(null);
   const [token, setToken] = useState<string | null>(null);
+  const [alias, setAlias] = useState<AliasSession | null>(null);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     const savedToken = localStorage.getItem(TOKEN_KEY);
     const savedUser = localStorage.getItem(USER_KEY);
+    const savedAlias = localStorage.getItem(ALIAS_KEY);
 
     if (savedToken && savedUser) {
       setToken(savedToken);
       setUser(JSON.parse(savedUser));
+      if (savedAlias) {
+        try { setAlias(JSON.parse(savedAlias)); } catch { setAlias(null); }
+      }
     }
 
     setLoading(false);
   }, []);
 
-  function handleAuthSuccess(token: string, user: AuthUser) {
+  function handleAuthSuccess(token: string, user: AuthUser, res?: AuthResponse) {
     localStorage.setItem(TOKEN_KEY, token);
     localStorage.setItem(USER_KEY, JSON.stringify(user));
+    if (res?.alias) localStorage.setItem(ALIAS_KEY, JSON.stringify(res.alias));
+    else localStorage.removeItem(ALIAS_KEY);
     setToken(token);
     setUser(user);
+    setAlias(res?.alias ?? null);
   }
 
   async function login(email: string, password: string) {
     const res = await authApi.login({ email, password });
-    handleAuthSuccess(res.token, res.user);
+    handleAuthSuccess(res.token, res.user, res);
   }
 
   async function register(firstname: string, lastname: string, email: string, password: string) {
     const res = await authApi.register({ firstname, lastname, email, password });
-    handleAuthSuccess(res.token, res.user);
+    handleAuthSuccess(res.token, res.user, res);
   }
 
   function logout() {
     authApi.logout().catch(() => {});
     localStorage.removeItem(TOKEN_KEY);
     localStorage.removeItem(USER_KEY);
+    localStorage.removeItem(ALIAS_KEY);
     setToken(null);
     setUser(null);
+    setAlias(null);
   }
 
+  // null = session principale : accès à tout. Sinon, liste des modules autorisés.
+  const allowedModules = alias ? alias.allowed_modules : null;
+  const canAccess = (module: string) => allowedModules === null || allowedModules.includes(module);
+
   return (
-    <AuthContext.Provider value={{ user, token, loading, isAdmin: isAdmin(user), login, register, logout }}>
+    <AuthContext.Provider value={{ user, token, loading, isAdmin: isAdmin(user), alias, allowedModules, canAccess, login, register, logout }}>
       {children}
     </AuthContext.Provider>
   );

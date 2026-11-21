@@ -13,6 +13,7 @@ export interface AuthUser {
 export interface AuthResponse {
   token: string;
   user: AuthUser;
+  alias?: { id: number; email: string; allowed_modules: string[] | null } | null;
 }
 
 export interface ApiResponse {
@@ -345,13 +346,13 @@ export interface UserAliasItem {
 
 export const userAliasesApi = {
   list: () =>
-    request<UserAliasItem[]>('/user-aliases'),
+    request<(UserAliasItem & { allowed_modules?: string[] | null })[]>('/user-aliases'),
 
-  create: (body: { email: string; password: string }) =>
-    request<UserAliasItem>('/user-aliases', { method: 'POST', body: JSON.stringify(body) }),
+  create: (body: { email: string; password: string; allowed_modules?: string[] | null }) =>
+    request<UserAliasItem & { allowed_modules?: string[] | null }>('/user-aliases', { method: 'POST', body: JSON.stringify(body) }),
 
-  update: (id: number, body: { is_active?: boolean; password?: string }) =>
-    request<UserAliasItem>(`/user-aliases/${id}`, { method: 'PUT', body: JSON.stringify(body) }),
+  update: (id: number, body: { is_active?: boolean; password?: string; allowed_modules?: string[] | null }) =>
+    request<UserAliasItem & { allowed_modules?: string[] | null }>(`/user-aliases/${id}`, { method: 'PUT', body: JSON.stringify(body) }),
 
   delete: (id: number) =>
     request<ApiResponse>(`/user-aliases/${id}`, { method: 'DELETE' }),

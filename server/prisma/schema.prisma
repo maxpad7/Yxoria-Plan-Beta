@@ -58,6 +58,7 @@ model UserAlias {
   password_hash String   @db.VarChar(255)
   owner_user_id Int
   is_active     Boolean  @default(true)
+  allowed_modules Json?
   created_at    DateTime @default(now())
   updated_at    DateTime @updatedAt
 

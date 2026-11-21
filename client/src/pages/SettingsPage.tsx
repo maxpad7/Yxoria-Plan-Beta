@@ -23,17 +23,18 @@ import {
 type Tab = 'sauvegardes' | 'auto' | 'preferences' | 'alias';
 
 export default function SettingsPage() {
-  const { isAdmin } = useAuth();
+  const { isAdmin, alias } = useAuth();
   const [tab, setTab] = useState<Tab>('sauvegardes');
 
-  const tabs: { key: Tab; label: string; icon: React.ReactNode; adminOnly?: boolean }[] = [
+  const tabs: { key: Tab; label: string; icon: React.ReactNode; adminOnly?: boolean; aliasHidden?: boolean }[] = [
     { key: 'sauvegardes', label: 'Sauvegardes', icon: <HardDriveDownload className="h-4 w-4" />, adminOnly: true },
     { key: 'auto', label: 'Sauvegarde automatique', icon: <Clock className="h-4 w-4" />, adminOnly: true },
     { key: 'preferences', label: 'Préférences', icon: <Settings2 className="h-4 w-4" /> },
-    { key: 'alias', label: 'Comptes Alias', icon: <UserCog className="h-4 w-4" /> },
+    { key: 'alias', label: 'Comptes Alias', icon: <UserCog className="h-4 w-4" />, aliasHidden: true },
   ];
 
-  const visibleTabs = tabs.filter((t) => !t.adminOnly || isAdmin);
+  // YP-37 Phase 2 : un compte Alias ne gère pas les Alias lui-même.
+  const visibleTabs = tabs.filter((t) => (!t.adminOnly || isAdmin) && (!t.aliasHidden || !alias));
 
   // Non-admins land on preferences tab
   useEffect(() => {
@@ -689,12 +690,59 @@ function PreferencesInfoTab() {
   );
 }
 
-// ─── Comptes Alias Tab (YP-37 Phase 1) ───────────────────────────────
+// ─── Comptes Alias Tab (YP-37 Phase 1 + Phase 2) ─────────────────────
+
+// Modules partageables à un Alias (clé interne ↔ libellé affiché).
+const ALIAS_MODULE_OPTIONS: { key: string; label: string }[] = [
+  { key: 'schedules', label: 'Horaire' },
+  { key: 'journal', label: 'Journal de classe' },
+  { key: 'students', label: 'Élèves' },
+  { key: 'student-contacts', label: 'Numéros des parents' },
+  { key: 'devoirs', label: 'Devoirs' },
+  { key: 'absences', label: 'Absences' },
+  { key: 'notes', label: 'Évaluations' },
+  { key: 'observations', label: 'Observations' },
+  { key: 'suivi', label: 'Suivis' },
+  { key: 'entretien', label: 'Entretiens' },
+  { key: 'carnet', label: 'Carnet' },
+  { key: 'plans', label: 'Plans de classe' },
+];
+
+function ModuleChecklist({ selected, onToggle }: { selected: string[]; onToggle: (key: string) => void }) {
+  return (
+    <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+      {ALIAS_MODULE_OPTIONS.map((m) => {
+        const checked = selected.includes(m.key);
+        return (
+          <button
+            key={m.key}
+            type="button"
+            onClick={() => onToggle(m.key)}
+            className={`flex items-center gap-2 rounded-xl border px-3 py-2 text-sm font-medium transition ${
+              checked
+                ? 'border-primary-600 bg-primary-50 text-primary-700 ring-1 ring-primary-200'
+                : 'border-slate-200 text-slate-600 hover:border-slate-300'
+            }`}
+          >
+            <span className={`flex h-4 w-4 items-center justify-center rounded border flex-shrink-0 ${checked ? 'bg-primary-600 border-primary-600' : 'bg-white border-slate-300'}`}>
+              {checked && <CheckCircle className="h-3 w-3 text-white" />}
+            </span>
+            {m.label}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
 function AliasTab() {
-  const [aliases, setAliases] = useState<UserAliasItem[]>([]);
+  const [aliases, setAliases] = useState<(UserAliasItem & { allowed_modules?: string[] | null })[]>([]);
   const [loading, setLoading] = useState(true);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [newModules, setNewModules] = useState<string[]>([]);
+  const [editingModules, setEditingModules] = useState<number | null>(null);
+  const [editModules, setEditModules] = useState<string[]>([]);
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
@@ -718,15 +766,29 @@ function AliasTab() {
     setError(null);
     setSuccess(null);
     try {
-      await userAliasesApi.create({ email: email.trim(), password });
+      await userAliasesApi.create({ email: email.trim(), password, allowed_modules: newModules });
       setEmail('');
       setPassword('');
+      setNewModules([]);
       setSuccess('Alias créé. Il peut maintenant se connecter.');
       await reload();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Erreur lors de la création de l’Alias');
     } finally {
       setCreating(false);
+    }
+  }
+
+  async function handleSaveModules(a: UserAliasItem & { allowed_modules?: string[] | null }) {
+    setError(null);
+    setSuccess(null);
+    try {
+      await userAliasesApi.update(a.id, { allowed_modules: editModules });
+      setEditingModules(null);
+      setSuccess('Modules de l’Alias mis à jour. Ils s’appliquent à sa prochaine connexion.');
+      await reload();
+    } catch {
+      setError('Erreur lors de la mise à jour des modules');
     }
   }
 
@@ -804,6 +866,11 @@ function AliasTab() {
             />
           </div>
         </div>
+        <div className="mt-4">
+          <label className="block text-sm font-medium text-slate-700 mb-2">Modules accessibles</label>
+          <p className="text-xs text-slate-400 mb-2">Sans aucune case cochée, l’Alias ne voit que le tableau de bord.</p>
+          <ModuleChecklist selected={newModules} onToggle={(k) => setNewModules((prev) => prev.includes(k) ? prev.filter((x) => x !== k) : [...prev, k])} />
+        </div>
         <button
           onClick={handleCreate}
           disabled={creating || !email.trim() || password.length < 6}
@@ -830,34 +897,60 @@ function AliasTab() {
           </div>
         ) : (
           <div className="divide-y divide-slate-100">
-            {aliases.map((a) => (
-              <div key={a.id} className="flex items-center justify-between px-6 py-3 hover:bg-slate-50 transition">
-                <div className="flex items-center gap-3 min-w-0">
-                  <div className={`flex h-9 w-9 items-center justify-center rounded-xl flex-shrink-0 ${a.is_active ? 'bg-success-50' : 'bg-slate-100'}`}>
-                    <UserCog className={`h-4.5 w-4.5 ${a.is_active ? 'text-success-600' : 'text-slate-400'}`} />
+            {aliases.map((a) => {
+              const isEditing = editingModules === a.id;
+              const modules = a.allowed_modules ?? null;
+              return (
+                <div key={a.id} className="px-6 py-4 hover:bg-slate-50 transition">
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div className={`flex h-9 w-9 items-center justify-center rounded-xl flex-shrink-0 ${a.is_active ? 'bg-success-50' : 'bg-slate-100'}`}>
+                        <UserCog className={`h-4.5 w-4.5 ${a.is_active ? 'text-success-600' : 'text-slate-400'}`} />
+                      </div>
+                      <div className="min-w-0">
+                        <p className="text-sm font-medium text-slate-900 truncate">{a.email}</p>
+                        <p className="text-xs text-slate-400">
+                          {a.is_active ? 'Actif' : 'Inactif'}
+                          {' · '}
+                          {modules === null ? 'Tous les modules (Phase 1)' : modules.length === 0 ? 'Aucun module' : `${modules.length} module(s)`}
+                        </p>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-1 flex-shrink-0">
+                      <button
+                        onClick={() => { setEditingModules(isEditing ? null : a.id); setEditModules(modules ?? []); }}
+                        className="px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-100 text-slate-600 hover:bg-slate-200 transition"
+                      >
+                        {isEditing ? 'Annuler' : 'Modules'}
+                      </button>
+                      <button
+                        onClick={() => handleToggle(a)}
+                        className={`px-3 py-1.5 rounded-lg text-xs font-medium transition ${a.is_active ? 'bg-slate-100 text-slate-600 hover:bg-slate-200' : 'bg-success-50 text-success-700 hover:bg-success-100'}`}
+                      >
+                        {a.is_active ? 'Désactiver' : 'Activer'}
+                      </button>
+                      <button
+                        onClick={() => handleDelete(a)}
+                        className="p-2 rounded-lg text-slate-400 hover:text-danger-600 hover:bg-danger-50 transition"
+                        title="Supprimer"
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </button>
+                    </div>
                   </div>
-                  <div className="min-w-0">
-                    <p className="text-sm font-medium text-slate-900 truncate">{a.email}</p>
-                    <p className="text-xs text-slate-400">{a.is_active ? 'Actif' : 'Inactif'}</p>
-                  </div>
+                  {isEditing && (
+                    <div className="mt-4 rounded-xl bg-slate-50 p-4">
+                      <p className="text-xs text-slate-400 mb-2">Cochez les modules accessibles à cet Alias :</p>
+                      <ModuleChecklist selected={editModules} onToggle={(k) => setEditModules((prev) => prev.includes(k) ? prev.filter((x) => x !== k) : [...prev, k])} />
+                      <button onClick={() => handleSaveModules(a)} className="btn btn-sm btn-primary mt-3">
+                        <CheckCircle className="h-3.5 w-3.5" />
+                        Enregistrer les modules
+                      </button>
+                    </div>
+                  )}
                 </div>
-                <div className="flex items-center gap-1 flex-shrink-0">
-                  <button
-                    onClick={() => handleToggle(a)}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-medium transition ${a.is_active ? 'bg-slate-100 text-slate-600 hover:bg-slate-200' : 'bg-success-50 text-success-700 hover:bg-success-100'}`}
-                  >
-                    {a.is_active ? 'Désactiver' : 'Activer'}
-                  </button>
-                  <button
-                    onClick={() => handleDelete(a)}
-                    className="p-2 rounded-lg text-slate-400 hover:text-danger-600 hover:bg-danger-50 transition"
-                    title="Supprimer"
-                  >
-                    <Trash2 className="h-4 w-4" />
-                  </button>
-                </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         )}
       </div>

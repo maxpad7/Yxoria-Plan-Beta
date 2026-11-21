@@ -8,6 +8,7 @@ import {
   Handshake,
 } from 'lucide-react';
 import AppLayout from '@/components/AppLayout';
+import { useAuth } from '@/lib/auth-context';
 import {
   classesApi, studentsApi, studentContactsApi, studentSupportsApi,
   passationApi, interviewsApi,
@@ -423,6 +424,7 @@ function StudentDossier({
   onBack: () => void;
   onError: (msg: string) => void;
 }) {
+  const { alias, canAccess } = useAuth();
   const [tab, setTab] = useState<DossierTab>('info');
   const [contacts, setContacts] = useState<StudentContactItem[]>([]);
   const [supports, setSupports] = useState<StudentSupportItem[]>([]);
@@ -556,7 +558,9 @@ function StudentDossier({
       <div className="mb-6 flex items-center gap-1 border-b border-slate-200">
         <TabButton active={tab === 'info'} onClick={() => setTab('info')} icon={<UserCircle className="h-4 w-4" />} label="Informations" />
         <TabButton active={tab === 'sport'} onClick={() => setTab('sport')} icon={<HeartPulse className="h-4 w-4" />} label="Sport et santé" />
-        <TabButton active={tab === 'family'} onClick={() => setTab('family')} icon={<Heart className="h-4 w-4" />} label="Famille" badge={contacts.length} />
+        {(!alias || canAccess('student-contacts')) && (
+          <TabButton active={tab === 'family'} onClick={() => setTab('family')} icon={<Heart className="h-4 w-4" />} label="Famille" badge={contacts.length} />
+        )}
         <TabButton active={tab === 'supports'} onClick={() => setTab('supports')} icon={<Shield className="h-4 w-4" />} label="Suivis" badge={supports.filter((s) => s.enabled).length} />
         <TabButton active={tab === 'notes'} onClick={() => setTab('notes')} icon={<GraduationCap className="h-4 w-4" />} label="Évaluations" />
         <TabButton active={tab === 'entretiens'} onClick={() => setTab('entretiens')} icon={<Handshake className="h-4 w-4" />} label="Entretiens" badge={interviews.length} />

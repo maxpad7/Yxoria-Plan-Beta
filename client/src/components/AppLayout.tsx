@@ -48,7 +48,7 @@ function entryByKey(key: MenuKey): NavEntry | undefined {
 
 
 export default function AppLayout({ children, title, subtitle, actions }: AppLayoutProps) {
-  const { logout, isAdmin } = useAuth();
+  const { logout, isAdmin, alias, canAccess } = useAuth();
   const location = useLocation();
   const { schoolYears, activeYear, activeYearId, loading: yearsLoading, setActiveYearId, refresh } = useSchoolYear();
   const [yearDropdownOpen, setYearDropdownOpen] = useState(false);
@@ -348,6 +348,14 @@ export default function AppLayout({ children, title, subtitle, actions }: AppLay
           {visibleOrder.map((key) => {
             const item = entryByKey(key);
             if (!item) return null;
+            // YP-37 Phase 2 : module non autorisé pour la session Alias → menu masqué.
+            const moduleMap: Partial<Record<MenuKey, string>> = {
+              classes: 'classes', plans: 'plans', students: 'students', schedules: 'schedules',
+              exceptions: 'exceptions', journal: 'journal', observations: 'observations',
+              absences: 'absences', devoirs: 'devoirs', suivi: 'suivi', notes: 'notes',
+              carnet: 'carnet', entretien: 'entretien', partages: 'partages',
+            };
+            if (alias && !canAccess(moduleMap[key] ?? key)) return null;
             const Icon = item.icon;
             const active = item.to === '/' ? location.pathname === '/' : location.pathname.startsWith(item.to);
             return (
