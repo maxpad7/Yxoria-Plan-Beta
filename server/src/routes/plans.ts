@@ -2,6 +2,7 @@ import { Router, Response } from 'express';
 import prisma from '../lib/prisma.js';
 import { authMiddleware, AuthedRequest } from '../middleware/auth.js';
 import { getSharedClassIds, hasSharedAccess } from '../lib/share-helpers.js';
+import { aliasCanAccessClass, aliasFilterClassIds } from '../lib/alias-access.js';
 
 const router = Router();
 
@@ -32,7 +33,7 @@ router.get('/', async (req: AuthedRequest, res: Response) => {
     const classId = req.query.class_id ? parseInt(req.query.class_id as string, 10) : undefined;
 
     if (classId !== undefined) {
-      if (!(await canAccessClass(classId, req.user!.userId))) {
+      if (!(await canAccessClass(classId, req.user!.userId)) || !aliasCanAccessClass(req.aliasAccess ?? null, classId)) {
         return res.status(404).json({ error: 'Classe introuvable' });
       }
       const plans = await prisma.classPlan.findMany({
@@ -48,7 +49,7 @@ router.get('/', async (req: AuthedRequest, res: Response) => {
     });
     const ownClassIds = ownClasses.map((c: { id: number }) => c.id);
     const { classIds: sharedClassIds } = await getSharedClassIds(req.user!.userId);
-    const allClassIds = [...new Set([...ownClassIds, ...sharedClassIds])];
+    const allClassIds = aliasFilterClassIds(req.aliasAccess ?? null, [...new Set([...ownClassIds, ...sharedClassIds])]);
 
     if (allClassIds.length === 0) {
       return res.json([]);
@@ -71,6 +72,10 @@ router.post('/', async (req: AuthedRequest, res: Response) => {
 
     if (!class_id || !name) {
       return res.status(400).json({ error: 'Classe et nom sont obligatoires' });
+    }
+
+    if (!aliasCanAccessClass(req.aliasAccess ?? null, class_id)) {
+      return res.status(403).json({ error: 'Classe non autorisée' });
     }
 
     const cls = await verifyClassOwnership(class_id, req.user!.userId);
@@ -114,6 +119,9 @@ router.put('/:id', async (req: AuthedRequest, res: Response) => {
         return res.status(403).json({ error: 'Accès non autorisé' });
       }
     }
+    if (!aliasCanAccessClass(req.aliasAccess ?? null, existing.class_id)) {
+      return res.status(403).json({ error: 'Accès non autorisé' });
+    }
 
     const { name, items } = req.body as PlanBody;
 
@@ -144,7 +152,7 @@ router.post('/:id/duplicate', async (req: AuthedRequest, res: Response) => {
       return res.status(404).json({ error: 'Plan introuvable' });
     }
 
-    if (!(await canAccessClass(existing.class_id, req.user!.userId))) {
+    if (!(await canAccessClass(existing.class_id, req.user!.userId)) || !aliasCanAccessClass(req.aliasAccess ?? null, existing.class_id)) {
       return res.status(403).json({ error: 'Accès non autorisé' });
     }
 
@@ -183,6 +191,9 @@ router.delete('/:id', async (req: AuthedRequest, res: Response) => {
       if (!(await hasSharedAccess(req.user!.userId, existing.class_id, 'write'))) {
         return res.status(403).json({ error: 'Accès non autorisé' });
       }
+    }
+    if (!aliasCanAccessClass(req.aliasAccess ?? null, existing.class_id)) {
+      return res.status(403).json({ error: 'Accès non autorisé' });
     }
 
     await prisma.classPlan.delete({ where: { id } });

@@ -2,6 +2,7 @@ import { Router, Response } from 'express';
 import prisma from '../lib/prisma.js';
 import { authMiddleware, AuthedRequest } from '../middleware/auth.js';
 import { getAccessibleShares, hasSharedAccess } from '../lib/share-helpers.js';
+import { aliasCanAccessClass } from '../lib/alias-access.js';
 
 const router = Router();
 
@@ -42,10 +43,10 @@ router.get('/', async (req: AuthedRequest, res: Response) => {
     if (reason) where.reason = reason;
     if (absenceDate) where.absence_date = absenceDate;
 
-    const ownAbsences = await prisma.absence.findMany({
+    const ownAbsences = (await prisma.absence.findMany({
       where,
       orderBy: { absence_date: 'desc' },
-    });
+    })).filter((a: any) => aliasCanAccessClass(req.aliasAccess ?? null, a.class_id));
 
     // Fetch shared absences from other teachers
     const shares = await getAccessibleShares(req.user!.userId, schoolYearId ?? undefined);
@@ -89,6 +90,10 @@ router.post('/', async (req: AuthedRequest, res: Response) => {
       return res.status(400).json({ error: 'Élève et date sont obligatoires' });
     }
 
+    if (!aliasCanAccessClass(req.aliasAccess ?? null, body.class_id ?? null)) {
+      return res.status(403).json({ error: 'Classe non autorisée' });
+    }
+
     const absence = await prisma.absence.create({
       data: {
         user_id: req.user!.userId,
@@ -118,7 +123,9 @@ router.put('/:id', async (req: AuthedRequest, res: Response) => {
 
     const existing = await prisma.absence.findUnique({ where: { id } });
     if (!existing) return res.status(404).json({ error: 'Absence introuvable' });
-    const canEdit = existing.user_id === req.user!.userId || (existing.class_id !== null && await hasSharedAccess(req.user!.userId, existing.class_id, 'write'));
+    const canEdit = (existing.user_id === req.user!.userId || (existing.class_id !== null && await hasSharedAccess(req.user!.userId, existing.class_id, 'write')))
+      && aliasCanAccessClass(req.aliasAccess ?? null, existing.class_id)
+      && aliasCanAccessClass(req.aliasAccess ?? null, (req.body as AbsenceBody).class_id ?? null);
     if (!canEdit) return res.status(403).json({ error: 'Accès non autorisé' });
 
     const body = req.body as AbsenceBody;
@@ -152,7 +159,8 @@ router.delete('/:id', async (req: AuthedRequest, res: Response) => {
 
     const existing = await prisma.absence.findUnique({ where: { id } });
     if (!existing) return res.status(404).json({ error: 'Absence introuvable' });
-    const canEdit = existing.user_id === req.user!.userId || (existing.class_id !== null && await hasSharedAccess(req.user!.userId, existing.class_id, 'write'));
+    const canEdit = (existing.user_id === req.user!.userId || (existing.class_id !== null && await hasSharedAccess(req.user!.userId, existing.class_id, 'write')))
+      && aliasCanAccessClass(req.aliasAccess ?? null, existing.class_id);
     if (!canEdit) return res.status(403).json({ error: 'Accès non autorisé' });
 
     await prisma.absence.delete({ where: { id } });

@@ -2,6 +2,7 @@ import { Router, Response } from 'express';
 import prisma from '../lib/prisma.js';
 import { authMiddleware, AuthedRequest } from '../middleware/auth.js';
 import { getAccessibleShares, hasSharedAccess } from '../lib/share-helpers.js';
+import { aliasCanAccessClass } from '../lib/alias-access.js';
 
 const router = Router();
 
@@ -42,10 +43,12 @@ router.get('/', async (req: AuthedRequest, res: Response) => {
     if (schoolYearId !== undefined) where.school_year_id = schoolYearId;
     if (classId !== undefined) where.class_id = classId;
 
-    const evaluations = await prisma.evaluation.findMany({
+    const ownEvaluations = await prisma.evaluation.findMany({
       where,
       orderBy: { evaluation_date: 'desc' },
     });
+    // YP-37 Phase 3 : les évaluations d'une classe non autorisée sont masquées pour l'Alias.
+    const evaluations = ownEvaluations.filter((e: any) => aliasCanAccessClass(req.aliasAccess ?? null, e.class_id));
 
     const shares = await getAccessibleShares(req.user!.userId, schoolYearId ?? undefined);
     let sharedEv: typeof evaluations = [];
@@ -78,6 +81,10 @@ router.post('/', async (req: AuthedRequest, res: Response) => {
     }
     if (!body.discipline) {
       return res.status(400).json({ error: 'La discipline est obligatoire' });
+    }
+
+    if (!aliasCanAccessClass(req.aliasAccess ?? null, body.class_id)) {
+      return res.status(403).json({ error: 'Classe non autorisée' });
     }
 
     const evaluation = await prisma.evaluation.create({
@@ -119,7 +126,9 @@ router.put('/:id', async (req: AuthedRequest, res: Response) => {
 
     const existing = await prisma.evaluation.findUnique({ where: { id } });
     if (!existing) return res.status(404).json({ error: 'Évaluation introuvable' });
-    const canEdit = existing.user_id === req.user!.userId || (existing.class_id !== null && await hasSharedAccess(req.user!.userId, existing.class_id, 'write'));
+    const canEdit = (existing.user_id === req.user!.userId || (existing.class_id !== null && await hasSharedAccess(req.user!.userId, existing.class_id, 'write')))
+      && aliasCanAccessClass(req.aliasAccess ?? null, existing.class_id)
+      && aliasCanAccessClass(req.aliasAccess ?? null, (req.body as EvaluationBody).class_id);
     if (!canEdit) return res.status(403).json({ error: 'Accès non autorisé' });
 
     const body = req.body as EvaluationBody;
@@ -154,7 +163,8 @@ router.post('/:id/grades', async (req: AuthedRequest, res: Response) => {
 
     const existing = await prisma.evaluation.findUnique({ where: { id } });
     if (!existing) return res.status(404).json({ error: 'Évaluation introuvable' });
-    const canEdit = existing.user_id === req.user!.userId || (existing.class_id !== null && await hasSharedAccess(req.user!.userId, existing.class_id, 'write'));
+    const canEdit = (existing.user_id === req.user!.userId || (existing.class_id !== null && await hasSharedAccess(req.user!.userId, existing.class_id, 'write')))
+      && aliasCanAccessClass(req.aliasAccess ?? null, existing.class_id);
     if (!canEdit) return res.status(403).json({ error: 'Accès non autorisé' });
 
     const { grades } = req.body as GradeBody;
@@ -188,7 +198,8 @@ router.delete('/:id', async (req: AuthedRequest, res: Response) => {
 
     const existing = await prisma.evaluation.findUnique({ where: { id } });
     if (!existing) return res.status(404).json({ error: 'Évaluation introuvable' });
-    const canEdit = existing.user_id === req.user!.userId || (existing.class_id !== null && await hasSharedAccess(req.user!.userId, existing.class_id, 'write'));
+    const canEdit = (existing.user_id === req.user!.userId || (existing.class_id !== null && await hasSharedAccess(req.user!.userId, existing.class_id, 'write')))
+      && aliasCanAccessClass(req.aliasAccess ?? null, existing.class_id);
     if (!canEdit) return res.status(403).json({ error: 'Accès non autorisé' });
 
     await prisma.grade.deleteMany({ where: { evaluation_id: id } });

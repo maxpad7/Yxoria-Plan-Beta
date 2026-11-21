@@ -13,7 +13,7 @@ export interface AuthUser {
 export interface AuthResponse {
   token: string;
   user: AuthUser;
-  alias?: { id: number; email: string; allowed_modules: string[] | null } | null;
+  alias?: { id: number; email: string; allowed_modules: string[] | null; allowed_classes: number[] | null } | null;
 }
 
 export interface ApiResponse {
@@ -294,12 +294,27 @@ const tokenStorage = {
   get: () => localStorage.getItem('yxoria_token'),
 };
 
+// YP-37 Phase 3 : identifiant de l'Alias courant, envoyé sur chaque requête
+// pour que le serveur applique le filtrage par classes autorisées.
+export function getAliasId(): number | null {
+  const raw = localStorage.getItem('yxoria_alias');
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw) as { id?: number } | null;
+    return typeof parsed?.id === 'number' ? parsed.id : null;
+  } catch {
+    return null;
+  }
+}
+
 async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   const token = tokenStorage.get();
+  const aliasId = getAliasId();
   const res = await fetch(`${API_URL}${path}`, {
     headers: {
       'Content-Type': 'application/json',
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      ...(aliasId !== null ? { 'X-Alias-Id': String(aliasId) } : {}),
       ...options.headers,
     },
     ...options,
@@ -346,13 +361,13 @@ export interface UserAliasItem {
 
 export const userAliasesApi = {
   list: () =>
-    request<(UserAliasItem & { allowed_modules?: string[] | null })[]>('/user-aliases'),
+    request<(UserAliasItem & { allowed_modules?: string[] | null; allowed_classes?: number[] | null })[]>('/user-aliases'),
 
-  create: (body: { email: string; password: string; allowed_modules?: string[] | null }) =>
-    request<UserAliasItem & { allowed_modules?: string[] | null }>('/user-aliases', { method: 'POST', body: JSON.stringify(body) }),
+  create: (body: { email: string; password: string; allowed_modules?: string[] | null; allowed_classes?: number[] | null }) =>
+    request<UserAliasItem & { allowed_modules?: string[] | null; allowed_classes?: number[] | null }>('/user-aliases', { method: 'POST', body: JSON.stringify(body) }),
 
-  update: (id: number, body: { is_active?: boolean; password?: string; allowed_modules?: string[] | null }) =>
-    request<UserAliasItem & { allowed_modules?: string[] | null }>(`/user-aliases/${id}`, { method: 'PUT', body: JSON.stringify(body) }),
+  update: (id: number, body: { is_active?: boolean; password?: string; allowed_modules?: string[] | null; allowed_classes?: number[] | null }) =>
+    request<UserAliasItem & { allowed_modules?: string[] | null; allowed_classes?: number[] | null }>(`/user-aliases/${id}`, { method: 'PUT', body: JSON.stringify(body) }),
 
   delete: (id: number) =>
     request<ApiResponse>(`/user-aliases/${id}`, { method: 'DELETE' }),

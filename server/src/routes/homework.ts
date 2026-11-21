@@ -2,6 +2,7 @@ import { Router, Response } from 'express';
 import prisma from '../lib/prisma.js';
 import { authMiddleware, AuthedRequest } from '../middleware/auth.js';
 import { getAccessibleShares, hasSharedAccess } from '../lib/share-helpers.js';
+import { aliasCanAccessClass, aliasFilterClassIds } from '../lib/alias-access.js';
 
 const router = Router();
 
@@ -41,10 +42,12 @@ router.get('/', async (req: AuthedRequest, res: Response) => {
     if (classId !== undefined) where.class_id = classId;
     if (weekStart) where.week_start = weekStart;
 
-    const homeworks = await prisma.homework.findMany({
+    const ownHomeworks = await prisma.homework.findMany({
       where,
       orderBy: { week_start: 'asc' },
     });
+    // YP-37 Phase 3 : les devoirs d'une classe non autorisée sont masqués pour l'Alias.
+    const homeworks = ownHomeworks.filter((h: any) => aliasCanAccessClass(req.aliasAccess ?? null, h.class_id));
 
     // Shared homeworks from other teachers
     const shares = await getAccessibleShares(req.user!.userId, schoolYearId ?? undefined);
@@ -73,6 +76,10 @@ router.get('/', async (req: AuthedRequest, res: Response) => {
 router.post('/', async (req: AuthedRequest, res: Response) => {
   try {
     const body = req.body as HomeworkBody;
+
+    if (!aliasCanAccessClass(req.aliasAccess ?? null, body.class_id ?? null)) {
+      return res.status(403).json({ error: 'Classe non autorisée' });
+    }
 
     if (!body.week_start || !body.day_of_week) {
       return res.status(400).json({ error: 'Semaine et jour sont obligatoires' });
@@ -112,7 +119,9 @@ router.put('/:id', async (req: AuthedRequest, res: Response) => {
 
     const existing = await prisma.homework.findUnique({ where: { id } });
     if (!existing) return res.status(404).json({ error: 'Devoir introuvable' });
-    const canEdit = existing.user_id === req.user!.userId || (existing.class_id !== null && await hasSharedAccess(req.user!.userId, existing.class_id, 'write'));
+    const canEdit = (existing.user_id === req.user!.userId || (existing.class_id !== null && await hasSharedAccess(req.user!.userId, existing.class_id, 'write')))
+      && aliasCanAccessClass(req.aliasAccess ?? null, existing.class_id)
+      && aliasCanAccessClass(req.aliasAccess ?? null, (req.body as HomeworkBody).class_id);
     if (!canEdit) return res.status(403).json({ error: 'Accès non autorisé' });
 
     const body = req.body as HomeworkBody;
@@ -151,7 +160,8 @@ router.delete('/:id', async (req: AuthedRequest, res: Response) => {
 
     const existing = await prisma.homework.findUnique({ where: { id } });
     if (!existing) return res.status(404).json({ error: 'Devoir introuvable' });
-    const canEdit = existing.user_id === req.user!.userId || (existing.class_id !== null && await hasSharedAccess(req.user!.userId, existing.class_id, 'write'));
+    const canEdit = (existing.user_id === req.user!.userId || (existing.class_id !== null && await hasSharedAccess(req.user!.userId, existing.class_id, 'write')))
+      && aliasCanAccessClass(req.aliasAccess ?? null, existing.class_id);
     if (!canEdit) return res.status(403).json({ error: 'Accès non autorisé' });
 
     await prisma.homework.delete({ where: { id } });
@@ -171,6 +181,10 @@ router.get('/missing/list', async (req: AuthedRequest, res: Response) => {
 
     if (!classId || !schoolYearId || !studentId) {
       return res.status(400).json({ error: 'class_id, school_year_id et student_id sont obligatoires' });
+    }
+
+    if (!aliasCanAccessClass(req.aliasAccess ?? null, classId)) {
+      return res.json([]);
     }
 
     const where: { user_id: number; class_id: number; school_year_id: number; week_start?: { lt: string } } = {

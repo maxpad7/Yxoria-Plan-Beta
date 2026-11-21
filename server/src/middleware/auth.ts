@@ -1,11 +1,13 @@
 import { Request, Response, NextFunction } from 'express';
 import { verifyToken, JwtPayload } from '../utils/jwt.js';
+import { resolveAliasAccess, AliasClassAccess } from '../lib/alias-access.js';
 
 export interface AuthedRequest extends Request {
   user?: JwtPayload;
+  aliasAccess?: AliasClassAccess | null;
 }
 
-export function authMiddleware(req: AuthedRequest, res: Response, next: NextFunction) {
+export async function authMiddleware(req: AuthedRequest, res: Response, next: NextFunction) {
   const authHeader = req.headers.authorization;
 
   if (!authHeader || !authHeader.startsWith('Bearer ')) {
@@ -16,10 +18,22 @@ export function authMiddleware(req: AuthedRequest, res: Response, next: NextFunc
 
   try {
     req.user = verifyToken(token);
-    next();
   } catch {
     return res.status(401).json({ error: 'Token invalide ou expiré' });
   }
+
+  // YP-37 Phase 3 : résolution de l'Alias (identité + classes autorisées).
+  // Un Alias désactivé ou supprimé perd l'accès immédiatement, même avec un jeton valide.
+  try {
+    req.aliasAccess = await resolveAliasAccess(req);
+    if (req.headers['x-alias-id'] !== undefined && !req.aliasAccess) {
+      return res.status(403).json({ error: 'Alias invalide ou désactivé' });
+    }
+  } catch {
+    req.aliasAccess = null;
+  }
+
+  next();
 }
 
 export function adminMiddleware(req: AuthedRequest, res: Response, next: NextFunction) {

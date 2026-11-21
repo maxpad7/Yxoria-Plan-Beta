@@ -2,6 +2,7 @@ import { Router, Response } from 'express';
 import prisma from '../lib/prisma.js';
 import { authMiddleware, AuthedRequest } from '../middleware/auth.js';
 import { getAccessibleShares } from '../lib/share-helpers.js';
+import { aliasFilterClassIds } from '../lib/alias-access.js';
 
 const router = Router();
 
@@ -32,7 +33,8 @@ router.get('/', async (req: AuthedRequest, res: Response) => {
       orderBy: { created_at: 'desc' },
     });
 
-    const ownClassIds = ownClasses.map((c: any) => c.id);
+    const ownClassIds = aliasFilterClassIds(req.aliasAccess ?? null, ownClasses.map((c: any) => c.id));
+    const visibleOwn = (ownClasses as any[]).filter((c) => ownClassIds.includes(c.id));
     const teamByClass = new Map<number, { role: string; name: string; email: string }[]>();
     if (ownClassIds.length > 0) {
       const members = await prisma.classTeamMember.findMany({
@@ -45,7 +47,7 @@ router.get('/', async (req: AuthedRequest, res: Response) => {
         teamByClass.set(m.class_id, arr);
       }
     }
-    const ownWithTeam = (ownClasses as any[]).map((c) => ({ ...c, team: teamByClass.get(c.id) ?? [] }));
+    const ownWithTeam = (visibleOwn).map((c) => ({ ...c, team: teamByClass.get(c.id) ?? [] }));
 
     // Only accepted shares matching the active school year
     const shares = await getAccessibleShares(req.user!.userId, schoolYearId ?? undefined);
@@ -88,9 +90,11 @@ router.get('/', async (req: AuthedRequest, res: Response) => {
       }
     }
 
-    const ownIds = new Set(ownClasses.map((c: any) => c.id));
+    const ownIds = new Set(ownClassIds);
     const dedupShared = sharedClassEntries.filter((c) => !ownIds.has(c.id));
-    const merged = [...ownWithTeam, ...dedupShared];
+    const merged = [...ownWithTeam, ...aliasFilterClassIds(req.aliasAccess ?? null, dedupShared.map((c) => c.id))
+      .map((id) => dedupShared.find((c) => c.id === id)!)
+      .filter(Boolean)];
 
     return res.json(merged);
   } catch (err) {
@@ -101,6 +105,9 @@ router.get('/', async (req: AuthedRequest, res: Response) => {
 
 router.post('/', async (req: AuthedRequest, res: Response) => {
   try {
+    if (req.aliasAccess) {
+      return res.status(403).json({ error: 'Action non autorisée pour un compte Alias' });
+    }
     const { name, level, cycle, school_year, school_year_id, description, team } = req.body as ClassBody;
 
     if (!name || !level || !school_year) {
@@ -156,6 +163,10 @@ router.put('/:id', async (req: AuthedRequest, res: Response) => {
 
     if (!(await canModifyClass(req.user!.userId, id))) {
       return res.status(403).json({ error: 'Accès non autorisé' });
+    }
+
+    if (req.aliasAccess) {
+      return res.status(403).json({ error: 'Action non autorisée pour un compte Alias' });
     }
 
     const existing = await prisma.class.findUnique({ where: { id } });
@@ -220,6 +231,10 @@ router.delete('/:id', async (req: AuthedRequest, res: Response) => {
 
     if (!(await canModifyClass(req.user!.userId, id))) {
       return res.status(403).json({ error: 'Accès non autorisé' });
+    }
+
+    if (req.aliasAccess) {
+      return res.status(403).json({ error: 'Action non autorisée pour un compte Alias' });
     }
 
     const existing = await prisma.class.findUnique({ where: { id } });

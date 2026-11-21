@@ -2,6 +2,7 @@ import { Router, Response } from 'express';
 import prisma from '../lib/prisma.js';
 import { authMiddleware, AuthedRequest } from '../middleware/auth.js';
 import { getAccessibleShares, hasSharedAccess } from '../lib/share-helpers.js';
+import { aliasCanAccessClass, aliasFilterClassIds } from '../lib/alias-access.js';
 
 const router = Router();
 
@@ -106,7 +107,7 @@ router.get('/class/:classId', async (req: AuthedRequest, res: Response) => {
 
     const isOwner = cls.user_id === req.user!.userId;
     const hasAccess = isOwner || await hasSharedAccess(req.user!.userId, classId, 'read');
-    if (!hasAccess) {
+    if (!hasAccess || !aliasCanAccessClass(req.aliasAccess ?? null, classId)) {
       return res.status(403).json({ error: 'Accès non autorisé' });
     }
 
@@ -130,7 +131,7 @@ router.get('/class', async (req: AuthedRequest, res: Response) => {
     const sharedClassIds = new Set<number>();
     for (const s of shares) for (const cid of s.class_ids) sharedClassIds.add(cid);
 
-    const allClassIds = new Set<number>(ownClasses.map((c: { id: number }) => c.id));
+    const allClassIds = new Set<number>(aliasFilterClassIds(req.aliasAccess ?? null, ownClasses.map((c: { id: number }) => c.id)));
     for (const cid of sharedClassIds) allClassIds.add(cid);
 
     if (allClassIds.size === 0) return res.json([]);
@@ -154,7 +155,7 @@ router.put('/class/:classId', async (req: AuthedRequest, res: Response) => {
     if (!cls) return res.status(404).json({ error: 'Classe introuvable' });
 
     const isOwner = cls.user_id === req.user!.userId;
-    const canWrite = isOwner || await hasSharedAccess(req.user!.userId, classId, 'write');
+    const canWrite = (isOwner || await hasSharedAccess(req.user!.userId, classId, 'write')) && aliasCanAccessClass(req.aliasAccess ?? null, classId);
     if (!canWrite) {
       return res.status(403).json({ error: 'Accès non autorisé' });
     }

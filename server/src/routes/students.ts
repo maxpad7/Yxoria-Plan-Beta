@@ -2,6 +2,7 @@ import { Router, Response } from 'express';
 import prisma from '../lib/prisma.js';
 import { authMiddleware, AuthedRequest } from '../middleware/auth.js';
 import { getSharedClassIds, hasSharedAccess } from '../lib/share-helpers.js';
+import { aliasCanAccessClass, aliasFilterClassIds } from '../lib/alias-access.js';
 
 const router = Router();
 
@@ -12,6 +13,24 @@ async function verifyClassOwnership(classId: number, userId: number) {
   if (!cls) return null;
   if (cls.user_id !== userId) {
     const hasAccess = await hasSharedAccess(userId, classId, 'read');
+    if (!hasAccess) return null;
+    return cls;
+  }
+  return cls;
+}
+
+// YP-37 Phase 3 : variante tenant compte des classes autorisées de l'Alias.
+async function verifyClassOwnershipForAlias(classId: number, userId: number, aliasAccess: import('../lib/alias-access.js').AliasClassAccess | null) {
+  if (!aliasCanAccessClass(aliasAccess, classId)) return null;
+  return verifyClassOwnership(classId, userId);
+}
+
+async function verifyClassWriteForAlias(classId: number, userId: number, aliasAccess: import('../lib/alias-access.js').AliasClassAccess | null) {
+  if (!aliasCanAccessClass(aliasAccess, classId)) return null;
+  const cls = await prisma.class.findUnique({ where: { id: classId } });
+  if (!cls) return null;
+  if (cls.user_id !== userId) {
+    const hasAccess = await hasSharedAccess(userId, classId, 'write');
     if (!hasAccess) return null;
     return cls;
   }
@@ -63,7 +82,7 @@ router.get('/', async (req: AuthedRequest, res: Response) => {
     const classId = req.query.class_id ? parseInt(req.query.class_id as string, 10) : undefined;
 
     if (classId !== undefined) {
-      const cls = await verifyClassOwnership(classId, req.user!.userId);
+      const cls = await verifyClassOwnershipForAlias(classId, req.user!.userId, req.aliasAccess ?? null);
       if (!cls) {
         return res.status(404).json({ error: 'Classe introuvable' });
       }
@@ -78,7 +97,7 @@ router.get('/', async (req: AuthedRequest, res: Response) => {
       where: { user_id: req.user!.userId },
       select: { id: true },
     });
-    const ownClassIds = ownClasses.map((c: { id: number }) => c.id);
+    const ownClassIds = aliasFilterClassIds(req.aliasAccess ?? null, ownClasses.map((c: { id: number }) => c.id));
 
     const { classIds: sharedClassIds } = await getSharedClassIds(req.user!.userId);
     const allClassIds = [...new Set([...ownClassIds, ...sharedClassIds])];
@@ -106,7 +125,7 @@ router.post('/', async (req: AuthedRequest, res: Response) => {
       return res.status(400).json({ error: 'Classe, nom et prénom sont obligatoires' });
     }
 
-    const cls = await verifyClassWrite(class_id, req.user!.userId);
+    const cls = await verifyClassWriteForAlias(class_id, req.user!.userId, req.aliasAccess ?? null);
     if (!cls) {
       return res.status(403).json({ error: 'Accès non autorisé ou classe introuvable' });
     }
@@ -161,7 +180,7 @@ router.put('/:id', async (req: AuthedRequest, res: Response) => {
       return res.status(404).json({ error: 'Élève introuvable' });
     }
 
-    const cls = await verifyClassWrite(existing.class_id, req.user!.userId);
+    const cls = await verifyClassWriteForAlias(existing.class_id, req.user!.userId, req.aliasAccess ?? null);
     if (!cls) {
       return res.status(403).json({ error: 'Accès non autorisé' });
     }
@@ -174,7 +193,7 @@ router.put('/:id', async (req: AuthedRequest, res: Response) => {
             swimming_level, ski_level, laterality } = req.body as StudentBody;
 
     if (class_id !== undefined && class_id !== existing.class_id) {
-      const newCls = await verifyClassOwnership(class_id, req.user!.userId);
+      const newCls = await verifyClassOwnershipForAlias(class_id, req.user!.userId, req.aliasAccess ?? null);
       if (!newCls) {
         return res.status(404).json({ error: 'Classe de destination introuvable' });
       }
@@ -231,7 +250,7 @@ router.delete('/:id', async (req: AuthedRequest, res: Response) => {
       return res.status(404).json({ error: 'Élève introuvable' });
     }
 
-    const cls = await verifyClassWrite(existing.class_id, req.user!.userId);
+    const cls = await verifyClassWriteForAlias(existing.class_id, req.user!.userId, req.aliasAccess ?? null);
     if (!cls) {
       return res.status(403).json({ error: 'Accès non autorisé' });
     }

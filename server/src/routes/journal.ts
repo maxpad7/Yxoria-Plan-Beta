@@ -2,6 +2,7 @@ import { Router, Response } from 'express';
 import prisma from '../lib/prisma.js';
 import { authMiddleware, AuthedRequest } from '../middleware/auth.js';
 import { hasSharedAccess } from '../lib/share-helpers.js';
+import { aliasCanAccessClass, aliasFilterClassIds } from '../lib/alias-access.js';
 
 const router = Router();
 
@@ -17,6 +18,14 @@ async function verifyClassScheduleAccess(classScheduleId: number, userId: number
   if (cls.user_id === userId) return classSchedule;
   if (await hasSharedAccess(userId, cls.id, write ? 'write' : 'read')) return classSchedule;
   return null;
+}
+
+// YP-37 Phase 3 : variante qui refuse les classes non autorisées pour l'Alias.
+async function verifyClassScheduleAccessForAlias(classScheduleId: number, userId: number, write: boolean, aliasAccess: import('../lib/alias-access.js').AliasClassAccess | null) {
+  const classSchedule = await verifyClassScheduleAccess(classScheduleId, userId, write);
+  if (!classSchedule) return null;
+  if (!aliasCanAccessClass(aliasAccess, classSchedule.class_id)) return null;
+  return classSchedule;
 }
 
 interface JournalBody {
@@ -36,7 +45,7 @@ router.get('/', async (req: AuthedRequest, res: Response) => {
     const lessonDate = req.query.lesson_date as string | undefined;
 
     if (classScheduleId !== undefined) {
-      const classSchedule = await verifyClassScheduleAccess(classScheduleId, req.user!.userId, false);
+      const classSchedule = await verifyClassScheduleAccessForAlias(classScheduleId, req.user!.userId, false, req.aliasAccess ?? null);
       if (!classSchedule) {
         return res.status(404).json({ error: 'Horaire de classe introuvable' });
       }
@@ -52,7 +61,7 @@ router.get('/', async (req: AuthedRequest, res: Response) => {
 
     // No specific class schedule — gather all class schedule IDs the user can access
     const ownClasses = await (prisma as any).class.findMany({ where: { user_id: req.user!.userId }, select: { id: true } });
-    const ownClassIds = ownClasses.map((c: { id: number }) => c.id);
+    const ownClassIds = aliasFilterClassIds(req.aliasAccess ?? null, ownClasses.map((c: { id: number }) => c.id));
 
     const shares = await (prisma as any).share.findMany({ where: { recipient_user_id: req.user!.userId, target_school_year_id: { not: null } } });
     const shareClassIds = new Set<number>();
@@ -63,10 +72,11 @@ router.get('/', async (req: AuthedRequest, res: Response) => {
     }
 
     const allClassIds = [...ownClassIds, ...Array.from(shareClassIds)];
-    if (allClassIds.length === 0) return res.json([]);
+    const visibleClassIds = aliasFilterClassIds(req.aliasAccess ?? null, allClassIds);
+    if (visibleClassIds.length === 0) return res.json([]);
 
   const classSchedules = await prisma.schedule.findMany({
-  where: { class_id: { in: allClassIds } },
+  where: { class_id: { in: visibleClassIds } },
   select: { id: true },
 });
 
@@ -94,7 +104,7 @@ router.post('/', async (req: AuthedRequest, res: Response) => {
       return res.status(400).json({ error: 'Horaire de classe, créneau et date sont obligatoires' });
     }
 
-    const classSchedule = await verifyClassScheduleAccess(class_schedule_id, req.user!.userId, true);
+    const classSchedule = await verifyClassScheduleAccessForAlias(class_schedule_id, req.user!.userId, true, req.aliasAccess ?? null);
     if (!classSchedule) {
       return res.status(404).json({ error: 'Horaire de classe introuvable ou accès insuffisant' });
     }
@@ -156,7 +166,7 @@ router.put('/:id', async (req: AuthedRequest, res: Response) => {
     if (!existing) return res.status(404).json({ error: 'Journal introuvable' });
 
     if (existing.schedule_id) {
-      const classSchedule = await verifyClassScheduleAccess(existing.schedule_id, req.user!.userId, true);
+      const classSchedule = await verifyClassScheduleAccessForAlias(existing.schedule_id, req.user!.userId, true, req.aliasAccess ?? null);
       if (!classSchedule) {
         return res.status(403).json({ error: 'Accès non autorisé' });
       }

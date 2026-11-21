@@ -3058,6 +3058,7 @@ export interface UserAliasRecord {
   owner_user_id: number;
   is_active: boolean;
   allowed_modules: string[] | null;
+  allowed_classes: number[] | null;
   created_at: Date;
   updated_at: Date;
 }
@@ -3102,7 +3103,7 @@ class MemoryUserAliasModel {
     return record;
   }
 
-  async update({ where, data }: { where: UserAliasWhereUnique; data: Partial<Pick<UserAliasRecord, 'email' | 'password_hash' | 'is_active' | 'allowed_modules'>> }): Promise<UserAliasRecord> {
+  async update({ where, data }: { where: UserAliasWhereUnique; data: Partial<Pick<UserAliasRecord, 'email' | 'password_hash' | 'is_active' | 'allowed_modules' | 'allowed_classes'>> }): Promise<UserAliasRecord> {
     let record: UserAliasRecord | null = null;
     if (where.email !== undefined) {
       const id = this.emailIndex.get(where.email.toLowerCase());

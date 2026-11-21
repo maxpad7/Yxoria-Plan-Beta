@@ -59,6 +59,7 @@ model UserAlias {
   owner_user_id Int
   is_active     Boolean  @default(true)
   allowed_modules Json?
+  allowed_classes Json?
   created_at    DateTime @default(now())
   updated_at    DateTime @updatedAt
 

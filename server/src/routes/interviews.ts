@@ -2,6 +2,7 @@ import { Router, Response } from 'express';
 import prisma from '../lib/prisma.js';
 import { authMiddleware, AuthedRequest } from '../middleware/auth.js';
 import { getInterviewClassAccesses, accessForInterview } from '../lib/interview-access.js';
+import { aliasCanAccessClass } from '../lib/alias-access.js';
 
 const router = Router();
 
@@ -26,15 +27,18 @@ router.get('/', async (req: AuthedRequest, res: Response) => {
     const ownWhere: { user_id: number; student_id?: number } = { user_id: req.user!.userId };
     if (studentId !== undefined) ownWhere.student_id = studentId;
 
-    const own = await prisma.interview.findMany({
+    const ownRaw = await prisma.interview.findMany({
       where: ownWhere,
       orderBy: [{ interview_date: 'desc' }, { id: 'desc' }] as never,
     });
+    // YP-37 Phase 3 : entretiens d'une classe non autorisée masqués pour l'Alias.
+    const own = ownRaw.filter((i: any) => aliasCanAccessClass(req.aliasAccess ?? null, i.class_id));
 
     // Entretiens des classes où l'utilisateur est membre d'équipe (consultation)
     const shared: unknown[] = [];
     for (const [classId, access] of classAccesses) {
       if (access === 'none') continue;
+      if (!aliasCanAccessClass(req.aliasAccess ?? null, classId)) continue;
       const rows = await prisma.interview.findMany({
         where: { class_id: classId, ...(studentId !== undefined && { student_id: studentId }) } as never,
         orderBy: [{ interview_date: 'desc' }, { id: 'desc' }] as never,
@@ -76,6 +80,9 @@ router.post('/', async (req: AuthedRequest, res: Response) => {
 
     const classAccesses = await getInterviewClassAccesses(req.user!.userId);
     const targetClassId = body.class_id ?? student.class_id;
+    if (!aliasCanAccessClass(req.aliasAccess ?? null, targetClassId)) {
+      return res.status(403).json({ error: 'Classe non autorisée' });
+    }
     let fullAccess = targetClassId !== null && classAccesses.get(targetClassId) === 'full';
     if (!fullAccess && targetClassId !== null) {
       const targetClass = await prisma.class.findUnique({ where: { id: targetClassId } });
@@ -115,7 +122,7 @@ router.put('/:id', async (req: AuthedRequest, res: Response) => {
     if (!existing) return res.status(404).json({ error: 'Entretien introuvable' });
 
     const classAccesses = await getInterviewClassAccesses(req.user!.userId);
-    if (accessForInterview(req.user!.userId, existing, classAccesses) !== 'full') {
+    if (accessForInterview(req.user!.userId, existing, classAccesses) !== 'full' || !aliasCanAccessClass(req.aliasAccess ?? null, existing.class_id)) {
       return res.status(403).json({ error: 'Seuls les titulaires de la classe peuvent modifier cet entretien' });
     }
 
@@ -151,7 +158,7 @@ router.delete('/:id', async (req: AuthedRequest, res: Response) => {
     if (!existing) return res.status(404).json({ error: 'Entretien introuvable' });
 
     const classAccesses = await getInterviewClassAccesses(req.user!.userId);
-    if (accessForInterview(req.user!.userId, existing, classAccesses) !== 'full') {
+    if (accessForInterview(req.user!.userId, existing, classAccesses) !== 'full' || !aliasCanAccessClass(req.aliasAccess ?? null, existing.class_id)) {
       return res.status(403).json({ error: 'Seuls les titulaires de la classe peuvent supprimer cet entretien' });
     }
 

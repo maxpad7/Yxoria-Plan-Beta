@@ -1,11 +1,12 @@
 import { createContext, useContext, useState, useEffect, ReactNode } from 'react';
 import { AuthUser, AuthResponse, authApi, isAdmin } from './api';
 
-// YP-37 Phase 2 : modules autorisés pour la session courante (non-null uniquement en session Alias).
+// YP-37 Phase 2/3 : modules et classes autorisés pour la session courante (non-null uniquement en session Alias).
 export interface AliasSession {
   id: number;
   email: string;
   allowed_modules: string[] | null;
+  allowed_classes?: number[] | null;
 }
 
 interface AuthContextValue {
@@ -16,6 +17,8 @@ interface AuthContextValue {
   alias: AliasSession | null;
   allowedModules: string[] | null;
   canAccess: (module: string) => boolean;
+  allowedClasses: number[] | null;
+  canAccessClass: (classId: number | null | undefined) => boolean;
   login: (email: string, password: string) => Promise<void>;
   register: (firstname: string, lastname: string, email: string, password: string) => Promise<void>;
   logout: () => void;
@@ -82,9 +85,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   // null = session principale : accès à tout. Sinon, liste des modules autorisés.
   const allowedModules = alias ? alias.allowed_modules : null;
   const canAccess = (module: string) => allowedModules === null || allowedModules.includes(module);
+  // YP-37 Phase 3 : classes autorisées (null = toutes, [] = aucune).
+  const allowedClasses = alias ? (alias.allowed_classes ?? null) : null;
+  const canAccessClass = (classId: number | null | undefined) => allowedClasses === null || (classId !== null && classId !== undefined && allowedClasses.includes(classId));
 
   return (
-    <AuthContext.Provider value={{ user, token, loading, isAdmin: isAdmin(user), alias, allowedModules, canAccess, login, register, logout }}>
+    <AuthContext.Provider value={{ user, token, loading, isAdmin: isAdmin(user), alias, allowedModules, canAccess, allowedClasses, canAccessClass, login, register, logout }}>
       {children}
     </AuthContext.Provider>
   );

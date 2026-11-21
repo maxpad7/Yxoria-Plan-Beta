@@ -23,8 +23,18 @@ function sanitizeModules(raw: unknown): string[] {
   return [...new Set(raw.filter((m): m is string => typeof m === 'string' && (ALIAS_MODULES as readonly string[]).includes(m)))];
 }
 
-function aliasToJson(a: { id: number; email: string; owner_user_id: number; is_active: boolean; allowed_modules: unknown }) {
-  return { id: a.id, email: a.email, owner_user_id: a.owner_user_id, is_active: a.is_active, allowed_modules: Array.isArray(a.allowed_modules) ? (a.allowed_modules as string[]) : null };
+// YP-37 Phase 3 : classes partageables (identifiants numériques, dédoublonnés).
+function sanitizeClasses(raw: unknown): number[] {
+  if (!Array.isArray(raw)) return [];
+  return [...new Set(raw.filter((c): c is number => typeof c === 'number' && Number.isFinite(c) && c > 0))];
+}
+
+function aliasToJson(a: { id: number; email: string; owner_user_id: number; is_active: boolean; allowed_modules: unknown; allowed_classes?: unknown }) {
+  return {
+    id: a.id, email: a.email, owner_user_id: a.owner_user_id, is_active: a.is_active,
+    allowed_modules: Array.isArray(a.allowed_modules) ? (a.allowed_modules as string[]) : null,
+    allowed_classes: Array.isArray(a.allowed_classes) ? (a.allowed_classes as number[]) : null,
+  };
 }
 
 // Liste des alias du compte connecté.
@@ -44,6 +54,7 @@ interface AliasCreateBody {
   email: string;
   password: string;
   allowed_modules?: unknown;
+  allowed_classes?: unknown;
 }
 
 router.post('/', async (req: Request, res: Response) => {
@@ -75,8 +86,9 @@ router.post('/', async (req: Request, res: Response) => {
 
     const passwordHash = await bcrypt.hash(password, SALT_ROUNDS);
     const allowedModules = 'allowed_modules' in req.body ? sanitizeModules((req.body as AliasCreateBody).allowed_modules) : null;
+    const allowedClasses = 'allowed_classes' in req.body ? sanitizeClasses((req.body as AliasCreateBody).allowed_classes) : null;
     const alias = await prisma.userAlias.create({
-      data: { email: normalized, password_hash: passwordHash, owner_user_id: userId, is_active: true, allowed_modules: (allowedModules ?? null) as any },
+      data: { email: normalized, password_hash: passwordHash, owner_user_id: userId, is_active: true, allowed_modules: (allowedModules ?? null) as any, allowed_classes: (allowedClasses ?? null) as any },
     });
     return res.status(201).json(aliasToJson(alias));
   } catch (err) {
@@ -89,6 +101,7 @@ interface AliasUpdateBody {
   is_active?: boolean;
   password?: string;
   allowed_modules?: unknown;
+  allowed_classes?: unknown;
 }
 
 router.put('/:id', async (req: Request, res: Response) => {
@@ -105,9 +118,10 @@ router.put('/:id', async (req: Request, res: Response) => {
     }
 
     const { is_active, password } = req.body as AliasUpdateBody;
-    const data: { is_active?: boolean; password_hash?: string; allowed_modules?: string[] } = {};
+    const data: { is_active?: boolean; password_hash?: string; allowed_modules?: string[]; allowed_classes?: number[] } = {};
     if (is_active !== undefined) data.is_active = is_active;
     if ('allowed_modules' in req.body) data.allowed_modules = sanitizeModules((req.body as AliasUpdateBody).allowed_modules);
+    if ('allowed_classes' in req.body) data.allowed_classes = sanitizeClasses((req.body as AliasUpdateBody).allowed_classes);
     if (password !== undefined) {
       if (password.length < 6) {
         return res.status(400).json({ error: 'Le mot de passe doit contenir au moins 6 caractères' });
@@ -150,7 +164,7 @@ router.delete('/:id', async (req: Request, res: Response) => {
 export async function tryAliasLogin(email: string, password: string): Promise<{
   token: string;
   user: { id: number; firstname: string; lastname: string; email: string; role: string };
-  alias: { id: number; email: string; allowed_modules: string[] | null };
+  alias: { id: number; email: string; allowed_modules: string[] | null; allowed_classes: number[] | null };
 } | null> {
   const normalized = email.trim().toLowerCase();
   const alias = await prisma.userAlias.findUnique({ where: { email: normalized } });
@@ -178,6 +192,7 @@ export async function tryAliasLogin(email: string, password: string): Promise<{
       id: alias.id,
       email: alias.email,
       allowed_modules: Array.isArray(alias.allowed_modules) ? (alias.allowed_modules as string[]) : null,
+      allowed_classes: Array.isArray(alias.allowed_classes) ? (alias.allowed_classes as number[]) : null,
     },
   };
 }

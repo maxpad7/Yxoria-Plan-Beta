@@ -2,6 +2,7 @@ import { Router, Response } from 'express';
 import prisma from '../lib/prisma.js';
 import { authMiddleware, AuthedRequest } from '../middleware/auth.js';
 import { getAccessibleShares, hasSharedAccess } from '../lib/share-helpers.js';
+import { aliasCanAccessClass } from '../lib/alias-access.js';
 
 const router = Router();
 
@@ -38,6 +39,14 @@ async function verifyStudentOwnership(studentId: number, userId: number) {
   return student;
 }
 
+// YP-37 Phase 3 : variante qui refuse les élèves d'une classe non autorisée pour l'Alias.
+async function verifyStudentOwnershipForAlias(studentId: number, userId: number, aliasAccess: import('../lib/alias-access.js').AliasClassAccess | null) {
+  const student = await verifyStudentOwnership(studentId, userId);
+  if (!student) return null;
+  if (!aliasCanAccessClass(aliasAccess, student.class_id)) return null;
+  return student;
+}
+
 router.get('/', async (req: AuthedRequest, res: Response) => {
   try {
     const studentId = req.query.student_id ? parseInt(req.query.student_id as string, 10) : undefined;
@@ -47,7 +56,14 @@ router.get('/', async (req: AuthedRequest, res: Response) => {
     if (studentId !== undefined) where.student_id = studentId;
     if (schoolYearId !== undefined) where.school_year_id = schoolYearId;
 
-    const supports = await prisma.studentSupport.findMany({ where });
+    const ownSupports = await prisma.studentSupport.findMany({ where });
+    // YP-37 Phase 3 : filtre par classes autorisées de l'Alias (via la classe de chaque élève).
+    const visibleSupports: any[] = [];
+    for (const s of ownSupports as any[]) {
+      const student = await prisma.student.findUnique({ where: { id: (s as any).student_id } });
+      if (aliasCanAccessClass(req.aliasAccess ?? null, student?.class_id)) visibleSupports.push(s);
+    }
+    const supports = visibleSupports;
 
     const shares = await getAccessibleShares(req.user!.userId, schoolYearId ?? undefined);
     let sharedSup: typeof supports = [];
@@ -81,7 +97,7 @@ router.post('/', async (req: AuthedRequest, res: Response) => {
       return res.status(400).json({ error: 'Élève et type de suivi requis' });
     }
 
-    const student = await verifyStudentOwnership(body.student_id, req.user!.userId);
+    const student = await verifyStudentOwnershipForAlias(body.student_id, req.user!.userId, req.aliasAccess ?? null);
     if (!student) return res.status(404).json({ error: 'Élève introuvable' });
 
     const schoolYearId = body.school_year_id ?? null;
@@ -156,7 +172,8 @@ router.delete('/:id', async (req: AuthedRequest, res: Response) => {
     const existing = await prisma.studentSupport.findUnique({ where: { id } });
     if (!existing) return res.status(404).json({ error: 'Suivi introuvable' });
     const student = await prisma.student.findUnique({ where: { id: existing.student_id } });
-    const canEdit = existing.user_id === req.user!.userId || (student && student.class_id !== null && await hasSharedAccess(req.user!.userId, student.class_id, 'write'));
+    const canEdit = (existing.user_id === req.user!.userId || (student && student.class_id !== null && await hasSharedAccess(req.user!.userId, student.class_id, 'write')))
+      && aliasCanAccessClass(req.aliasAccess ?? null, student?.class_id);
     if (!canEdit) return res.status(403).json({ error: 'Accès non autorisé' });
 
     await prisma.studentSupport.delete({ where: { id } });
