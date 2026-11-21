@@ -42,10 +42,10 @@ router.get('/', async (req: AuthedRequest, res: Response) => {
       shared.push(...rows);
     }
 
-    const ownIds = new Set(own.map((i) => i.id));
+    const ownIds = new Set(own.map((i: { id: number }) => i.id));
     const merged = [
       ...own,
-      ...(shared as (typeof own)[number][]).filter((i) => !ownIds.has(i.id)),
+      ...(shared as (typeof own)[number][]).filter((i: { id: number }) => !ownIds.has(i.id)),
     ];
 
     return res.json(

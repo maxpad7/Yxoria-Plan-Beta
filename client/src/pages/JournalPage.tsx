@@ -1,17 +1,19 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   Loader2, Calendar, Clock, ChevronLeft, ChevronRight,
   Download, CircleDot, CalendarX, Check,
 } from 'lucide-react';
 
 import AppLayout from '@/components/AppLayout';
-import { schedulesApi, journalApi, classesApi, scheduleExceptionsApi, perObjectivesApi, type ClassScheduleItem, type ClassScheduleSlot, type ClassItem, type ScheduleExceptionItem, type JournalEntry as ApiJournalEntry, type PerObjectiveItem } from '@/lib/api';
+import { schedulesApi, journalApi, classesApi, scheduleExceptionsApi, perObjectivesApi, interviewsApi, studentsApi, type ClassScheduleItem, type ClassScheduleSlot, type ClassItem, type ScheduleExceptionItem, type JournalEntry as ApiJournalEntry, type PerObjectiveItem, type InterviewItem, type StudentItem } from '@/lib/api';
 import { GRID_DAYS, OTHER_DISCIPLINE, START_HOUR, END_HOUR, HOUR_HEIGHT, timeToGridMinutes, readableTextColor } from '@/lib/schedule-types';
 import { LessonContent, LessonStatus } from '@/lib/journal-types';
 import { PDF_PRINT_FOOTER_CSS, pdfPrintFooterHtml, PDF_PAGE_MARGIN_BOTTOM } from '@/lib/pdf-footer';
 import { useSchoolYear } from '@/lib/school-year-context';
 import LessonDetailModal from '@/components/LessonDetailModal';
+import { buildInterviewBlocks, groupInterviewBlocksByDay, type InterviewBlock } from '@/lib/schedule-interviews';
+import InterviewBlockCard from '@/components/InterviewBlockCard';
 
 function displayDiscipline(d: string, custom: string): string {
   if (d === OTHER_DISCIPLINE && custom.trim()) return custom.trim();
@@ -83,6 +85,8 @@ export default function JournalPage() {
   const [selectedLesson, setSelectedLesson] = useState<LessonWithSchedule | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [perObjectives, setPerObjectives] = useState<PerObjectiveItem[]>([]);
+  const [interviews, setInterviews] = useState<InterviewItem[]>([]);
+  const [students, setStudents] = useState<StudentItem[]>([]);
   const [journalClassFilter, setJournalClassFilter] = useState<number | null>(null);
   const [journalFilterTouched, setJournalFilterTouched] = useState(false);
   const [searchParams, setSearchParams] = useSearchParams();
@@ -144,6 +148,23 @@ export default function JournalPage() {
     window.addEventListener('focus', onFocus);
     return () => window.removeEventListener('focus', onFocus);
   }, [loadSchedulesAndJournals]);
+
+  // Entretiens de la semaine (affichage dérivé, YP-36 — jamais d'entrée de journal)
+  useEffect(() => {
+    interviewsApi.list().then(setInterviews).catch(() => setInterviews([]));
+  }, [loadSchedulesAndJournals]);
+
+  useEffect(() => {
+    const all: StudentItem[] = [];
+    (async () => {
+      for (const cls of classes) {
+        try {
+          all.push(...await studentsApi.list(cls.id));
+        } catch { /* ignore */ }
+      }
+      setStudents(all);
+    })();
+  }, [classes]);
 
   const lessonsByDay = useMemo(() => {
     const map: Record<string, LessonWithSchedule[]> = {};
@@ -211,6 +232,32 @@ export default function JournalPage() {
 
     return map;
   }, [schedules, journals, classes, dates, exceptions, journalClassFilter]);
+
+  // Blocs entretiens de la semaine affichée (YP-36 — source : entretiens existants)
+  const interviewBlocksByDay = useMemo(() => {
+    const weekDates: Record<string, string> = {};
+    GRID_DAYS.forEach((day, i) => { weekDates[day] = formatDate(dates[i]); });
+    const filtered = journalClassFilter !== null
+      ? interviews.filter((it) => it.class_id === journalClassFilter)
+      : interviews;
+    return groupInterviewBlocksByDay(
+      buildInterviewBlocks(
+        filtered,
+        weekDates,
+        (classId) => classes.find((c) => c.id === classId)?.name ?? '',
+        (studentId) => {
+          const stu = students.find((s) => s.id === studentId);
+          return stu ? `${stu.firstname} ${stu.lastname}` : '';
+        },
+      ),
+    );
+  }, [interviews, classes, students, dates, journalClassFilter]);
+
+  const navigate = useNavigate();
+
+  function handleInterviewClick(block: InterviewBlock) {
+    navigate('/entretien', { state: { openInterviewId: block.interview.id } });
+  }
 
   // Deep-link: open a specific lesson from URL params (date + slot + cs).
   const deepLinkDate = searchParams.get('date');
@@ -388,6 +435,7 @@ export default function JournalPage() {
               </div>
               {GRID_DAYS.map((day, dayIdx) => {
                 const dayLessons = lessonsByDay[day] ?? [];
+                const dayInterviewBlocks = interviewBlocksByDay[day] ?? [];
                 return (
                   <div
                     key={day}
@@ -397,7 +445,7 @@ export default function JournalPage() {
                       <div className="text-xs font-semibold text-slate-700">{day}</div>
                       <div className="text-[10px] text-slate-400">{formatDateLabel(dates[dayIdx])}</div>
                     </div>
-                    {dayLessons.length > 0 && (
+                    {(dayLessons.length > 0 || dayInterviewBlocks.length > 0) && (
                       <button
                         onClick={() => exportDayPdf(day, dayLessons)}
                         className="inline-flex items-center justify-center w-6 h-6 rounded-md text-slate-400 hover:text-primary-600 hover:bg-primary-50 transition"
@@ -538,7 +586,24 @@ export default function JournalPage() {
                       );
                     })}
 
-                    {dayLessons.length === 0 && nonAffecting.length === 0 && (
+                    {/* Interview blocks (YP-36 — affichage dérivé, clic = fiche entretien) */}
+                    {(interviewBlocksByDay[day] ?? []).map((block) => {
+                      const startMin = timeToGridMinutes(block.start_time);
+                      const endMin = timeToGridMinutes(block.end_time);
+                      const top = (startMin / 60) * HOUR_HEIGHT;
+                      const height = Math.max(((endMin - startMin) / 60) * HOUR_HEIGHT, 28);
+                      return (
+                        <InterviewBlockCard
+                          key={`interview-${block.interview.id}`}
+                          block={block}
+                          top={top}
+                          height={height}
+                          onClick={() => handleInterviewClick(block)}
+                        />
+                      );
+                    })}
+
+                    {dayLessons.length === 0 && (interviewBlocksByDay[day]?.length ?? 0) === 0 && nonAffecting.length === 0 && (
                       <div className="absolute inset-2 rounded-lg border-2 border-dashed border-slate-100 flex items-center justify-center text-xs text-slate-300 pointer-events-none">
                         Libre
                       </div>

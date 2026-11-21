@@ -9,6 +9,7 @@ export interface InterviewBlock {
   start_time: string;
   end_time: string;
   className: string;
+  studentName?: string;
 }
 
 // Dates (yyyy-mm-dd) du lundi au vendredi de la semaine courante.
@@ -27,6 +28,7 @@ export function buildInterviewBlocks(
   interviews: InterviewItem[],
   weekDates: Record<string, string>,
   classNameOf: (classId: number | null) => string,
+  studentNameOf?: (studentId: number) => string,
 ): InterviewBlock[] {
   const blocks: InterviewBlock[] = [];
   for (const it of interviews) {
@@ -42,6 +44,7 @@ export function buildInterviewBlocks(
       start_time: it.interview_time,
       end_time: minutesToTime(endMin),
       className: classNameOf(it.class_id),
+      ...(studentNameOf && { studentName: studentNameOf(it.student_id) }),
     });
   }
   return blocks;

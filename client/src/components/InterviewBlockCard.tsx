@@ -36,6 +36,11 @@ export default function InterviewBlockCard({
       </div>
       {!isVeryShort && (
         <div className="px-1.5 mt-0.5 text-[11px] font-bold leading-tight text-slate-800 truncate">
+          {block.studentName || block.interview.main_subject || 'Sans sujet'}
+        </div>
+      )}
+      {!isVeryShort && block.studentName && (
+        <div className="px-1.5 mt-0.5 text-[9px] font-medium text-slate-600 truncate">
           {block.interview.main_subject || 'Sans sujet'}
         </div>
       )}
