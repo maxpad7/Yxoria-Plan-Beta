@@ -61,29 +61,52 @@ export const DEFAULT_DISCIPLINES = [
 ] as const;
 
 export const BG_COLOR_PALETTE = [
+  { name: 'Rose', value: '#fce7f3' },
+  { name: 'Rouge', value: '#fecaca' },
+  { name: 'Jaune', value: '#fde047' },
+  { name: 'Orange', value: '#fed7aa' },
+  { name: 'Bleu', value: '#bfdbfe' },
+  { name: 'Turquoise', value: '#cffafe' },
   { name: 'Blanc', value: '#ffffff' },
-  { name: 'Jaune pâle', value: '#fef9c3' },
-  { name: 'Bleu pâle', value: '#dbeafe' },
-  { name: 'Vert pâle', value: '#dcfce7' },
-  { name: 'Rose pâle', value: '#fce7f3' },
-  { name: 'Orange pâle', value: '#fed7aa' },
-  { name: 'Violet pâle', value: '#ede9fe' },
-  { name: 'Gris pâle', value: '#f1f5f9' },
-  { name: 'Turquoise pâle', value: '#cffafe' },
+  { name: 'Gris', value: '#f1f5f9' },
+  { name: 'Noir', value: '#1e293b' },
+  { name: 'Brun', value: '#d2b48c' },
+  { name: 'Vert', value: '#a7f3d0' },
+  { name: 'Violet', value: '#ede9fe' },
+  { name: 'Jaune clair', value: '#fef9c3' },
+  { name: 'Vert clair', value: '#dcfce7' },
+  { name: 'Bleu clair', value: '#dbeafe' },
 ];
 
 export const BORDER_COLOR_PALETTE = [
-  { name: 'Bleu', value: '#3b82f6' },
-  { name: 'Vert', value: '#22c55e' },
-  { name: 'Rouge', value: '#ef4444' },
-  { name: 'Orange', value: '#f97316' },
-  { name: 'Violet', value: '#8b5cf6' },
   { name: 'Rose', value: '#ec4899' },
+  { name: 'Rouge', value: '#ef4444' },
+  { name: 'Jaune', value: '#eab308' },
+  { name: 'Orange', value: '#f97316' },
+  { name: 'Bleu', value: '#3b82f6' },
   { name: 'Turquoise', value: '#06b6d4' },
+  { name: 'Blanc', value: '#cbd5e1' },
   { name: 'Gris', value: '#64748b' },
-  { name: 'Brun', value: '#92400e' },
   { name: 'Noir', value: '#1e293b' },
+  { name: 'Brun', value: '#92400e' },
+  { name: 'Vert', value: '#22c55e' },
+  { name: 'Violet', value: '#8b5cf6' },
+  { name: 'Jaune clair', value: '#facc15' },
+  { name: 'Vert clair', value: '#4ade80' },
+  { name: 'Bleu clair', value: '#60a5fa' },
 ];
+
+// Texte lisible sur n'importe quel fond : clair si le fond est sombre, foncé sinon.
+export function readableTextColor(hexColor: string): string {
+  const hex = hexColor.replace('#', '');
+  if (hex.length !== 6) return '#1e293b';
+  const r = parseInt(hex.slice(0, 2), 16) / 255;
+  const g = parseInt(hex.slice(2, 4), 16) / 255;
+  const b = parseInt(hex.slice(4, 6), 16) / 255;
+  const lin = (c: number) => (c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4));
+  const luminance = 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
+  return luminance > 0.35 ? '#1e293b' : '#f8fafc';
+}
 
 export const DEFAULT_SLOT_BG = '#dbeafe';
 export const DEFAULT_SLOT_BORDER = '#3b82f6';

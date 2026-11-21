@@ -7,7 +7,7 @@ import {
 
 import AppLayout from '@/components/AppLayout';
 import { schedulesApi, journalApi, classesApi, scheduleExceptionsApi, perObjectivesApi, type ClassScheduleItem, type ClassScheduleSlot, type ClassItem, type ScheduleExceptionItem, type JournalEntry as ApiJournalEntry, type PerObjectiveItem } from '@/lib/api';
-import { GRID_DAYS, OTHER_DISCIPLINE, START_HOUR, END_HOUR, HOUR_HEIGHT, timeToGridMinutes } from '@/lib/schedule-types';
+import { GRID_DAYS, OTHER_DISCIPLINE, START_HOUR, END_HOUR, HOUR_HEIGHT, timeToGridMinutes, readableTextColor } from '@/lib/schedule-types';
 import { LessonContent, LessonStatus } from '@/lib/journal-types';
 import { PDF_PRINT_FOOTER_CSS, pdfPrintFooterHtml, PDF_PAGE_MARGIN_BOTTOM } from '@/lib/pdf-footer';
 import { useSchoolYear } from '@/lib/school-year-context';
@@ -443,6 +443,7 @@ export default function JournalPage() {
                       const lessonContent = lesson.journalEntry?.content as LessonContent | undefined;
                       const cardBg = lessonContent?.bg_color || lesson.bg_color;
                       const cardBorder = lessonContent?.border_color || lesson.border_color;
+                      const cardText = readableTextColor(cardBg);
 
                       const startMin = timeToGridMinutes(lesson.start_time);
                       const endMin = timeToGridMinutes(lesson.end_time);
@@ -491,15 +492,15 @@ export default function JournalPage() {
                               )}
                             </div>
                           </div>
-                          <div className="px-1.5 mt-0.5 text-[10px] font-bold text-slate-800 leading-tight truncate">{dispName}</div>
+                          <div className="px-1.5 mt-0.5 text-[10px] font-bold leading-tight truncate" style={{ color: cardText }}>{dispName}</div>
                           {!isVeryShort && lesson.className && (
-                            <div className="px-1.5 mt-0.5 text-[9px] text-slate-500 truncate flex items-center gap-0.5">
+                            <div className="px-1.5 mt-0.5 text-[9px] truncate flex items-center gap-0.5" style={{ color: cardText, opacity: 0.7 }}>
                               {lesson.isSharedClass && <span title="Classe partagée">👥</span>}
                               {lesson.className}
                             </div>
                           )}
                           {!isShort && lesson.room && (
-                            <div className="px-1.5 mt-0.5 text-[8px] text-slate-400 truncate">Salle: {lesson.room}</div>
+                            <div className="px-1.5 mt-0.5 text-[8px] truncate" style={{ color: cardText, opacity: 0.7 }}>Salle: {lesson.room}</div>
                           )}
                         </button>
                       );

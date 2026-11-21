@@ -13,6 +13,7 @@ import { useSchoolYear } from '@/lib/school-year-context';
 import { useAuth } from '@/lib/auth-context';
 import {
   DAYS, GRID_DAYS, OTHER_DISCIPLINE,
+  readableTextColor,
   START_HOUR, END_HOUR, SCHEDULE_HOUR_HEIGHT as HOUR_HEIGHT, timeToGridMinutes,
 } from '@/lib/schedule-types';
 import { openSchedulePdf, type PdfSlotRow } from '@/lib/schedule-pdf';
@@ -683,6 +684,7 @@ function SlotCard({
 }) {
   const isShort = height < 44;
   const isVeryShort = height < 30;
+  const textColor = readableTextColor(slot.bg_color);
 
   return (
     <div
@@ -707,28 +709,28 @@ function SlotCard({
           <X className="h-2.5 w-2.5" />
         </button>
       )}
-      <div className="flex items-center gap-0.5 px-1.5 pt-1 text-[9px] font-semibold" style={{ color: slot.border_color }}>
+      <div className="flex items-center gap-0.5 px-1.5 pt-1 text-[9px] font-semibold" style={{ color: textColor, opacity: 0.8 }}>
         <Clock className="h-2.5 w-2.5" />
         {slot.start_time}–{slot.end_time}
       </div>
 
       {!isVeryShort && (
-        <div className="px-1.5 mt-0.5 text-[9px] font-medium text-slate-500 truncate flex items-center gap-0.5">
+        <div className="px-1.5 mt-0.5 text-[9px] font-medium truncate flex items-center gap-0.5" style={{ color: textColor, opacity: 0.7 }}>
           {isShared && <Users className="h-2.5 w-2.5" />}
           {className}
         </div>
       )}
 
-      <div className="px-1.5 text-[11px] font-bold text-slate-800 leading-tight">
+      <div className="px-1.5 text-[11px] font-bold leading-tight" style={{ color: textColor }}>
         {displayDiscipline(slot.discipline, slot.custom_discipline)}
       </div>
 
       {!isVeryShort && slot.room && (
-        <div className="px-1.5 mt-0.5 text-[9px] text-slate-500 truncate">Salle: {slot.room}</div>
+        <div className="px-1.5 mt-0.5 text-[9px] truncate" style={{ color: textColor, opacity: 0.7 }}>Salle: {slot.room}</div>
       )}
 
       {detailed && !isShort && (
-        <div className="px-1.5 mt-1 text-[9px] text-slate-400">
+        <div className="px-1.5 mt-1 text-[9px]" style={{ color: textColor, opacity: 0.5 }}>
           {slot.start_time} → {slot.end_time}
         </div>
       )}
