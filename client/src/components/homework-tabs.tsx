@@ -209,7 +209,6 @@ export function FicheTab(props: FicheTabProps) {
     const map: Record<string, HomeworkItem[]> = {};
     for (const day of HOMEWORK_DAYS) map[day] = [];
     for (const hw of homeworks) if (map[hw.day_of_week]) map[hw.day_of_week].push(hw);
-    console.log('[DEBUG-YP][DISPLAY] homeworks state:', homeworks.length, '| par jour:', Object.entries(map).map(([d, hws]) => `${d}=${hws.length}`).join(', '), '| jours hors grille:', homeworks.filter((h) => !HOMEWORK_DAYS.includes(h.day_of_week as any)).map((h) => h.day_of_week));
     return map;
   }, [homeworks]);
 
@@ -291,7 +290,6 @@ export function FicheTab(props: FicheTabProps) {
       };
       if (editingHw) await homeworkApi.update(editingHw.id, body);
       else await homeworkApi.create(body);
-      console.log('[DEBUG-YP][CREATE] OK. activeYearId:', activeYearId, '| selectedClassId:', selectedClassId, '| weekStartStr:', weekStartStr, '| day:', form.day_of_week, '| discipline:', form.discipline);
       setModalOpen(false);
       await loadHomeworks();
     } catch { /* ignore */ } finally { setSaving(false); }

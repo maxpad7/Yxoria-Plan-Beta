@@ -57,17 +57,14 @@ export default function HomeworkPage() {
   const loadHomeworks = useCallback(async () => {
     // Ne plus exiger activeYearId : un devoir créé sans année active (school_year_id null)
     // doit rester visible ; on filtre sur l'année seulement si elle est définie.
-    if (!selectedClassId) { console.log('[DEBUG-YP][GET] SABORDAGE: selectedClassId null, API jamais appelée. activeYearId:', activeYearId, 'weekStartStr:', weekStartStr); setHomeworks([]); setLoading(false); return; }
+    if (!selectedClassId) { setHomeworks([]); setLoading(false); return; }
     setLoading(true);
     try {
-      const params = {
+      const data = await homeworkApi.list({
         ...(activeYearId ? { school_year_id: activeYearId } : {}),
         class_id: selectedClassId,
         week_start: weekStartStr,
-      };
-      console.log('[DEBUG-YP][GET /homework] params:', params, '| activeYearId:', activeYearId, '| selectedClassId:', selectedClassId, '| weekStartStr:', weekStartStr);
-      const data = await homeworkApi.list(params);
-      console.log('[DEBUG-YP][GET /homework] nb devoirs retournés:', data.length, '| premier:', data.length > 0 ? JSON.stringify(data[0]) : 'AUCUN');
+      });
       setHomeworks(data);
     } catch { setHomeworks([]); }
     finally { setLoading(false); }
