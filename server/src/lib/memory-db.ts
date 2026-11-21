@@ -16,6 +16,7 @@ export interface ClassRecord {
   school_year_id: number | null;
   name: string;
   level: string;
+  cycle: string | null;
   school_year: string;
   description: string;
   archived: boolean;
@@ -111,6 +112,7 @@ interface ClassCreateData {
   school_year_id?: number | null;
   name: string;
   level: string;
+  cycle?: string | null;
   school_year: string;
   description: string;
   archived: boolean;
@@ -184,6 +186,7 @@ class MemoryClassModel {
       id,
       school_year_id: data.school_year_id ?? null,
       is_primary: data.is_primary ?? false,
+      cycle: data.cycle ?? null,
       ...data,
       created_at: now,
       updated_at: now,

@@ -91,6 +91,7 @@ model Class {
   school_year_id  Int?
   name            String   @db.VarChar(100)
   level           String   @db.VarChar(50)
+  cycle           String?  @db.Text
   school_year     String   @db.VarChar(20)
   description     String   @db.Text
   archived        Boolean  @default(false)

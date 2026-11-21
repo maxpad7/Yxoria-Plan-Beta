@@ -10,6 +10,7 @@ router.use(authMiddleware);
 interface ClassBody {
   name?: string;
   level?: string;
+  cycle?: string | null;
   school_year?: string;
   school_year_id?: number | null;
   description?: string;
@@ -100,7 +101,7 @@ router.get('/', async (req: AuthedRequest, res: Response) => {
 
 router.post('/', async (req: AuthedRequest, res: Response) => {
   try {
-    const { name, level, school_year, school_year_id, description, team } = req.body as ClassBody;
+    const { name, level, cycle, school_year, school_year_id, description, team } = req.body as ClassBody;
 
     if (!name || !level || !school_year) {
       return res.status(400).json({ error: 'Nom, niveau et année scolaire sont obligatoires' });
@@ -112,6 +113,7 @@ router.post('/', async (req: AuthedRequest, res: Response) => {
         school_year_id: school_year_id ?? null,
         name,
         level,
+        cycle: cycle || null,
         school_year,
         description: description || '',
         archived: false,
@@ -161,7 +163,7 @@ router.put('/:id', async (req: AuthedRequest, res: Response) => {
       return res.status(404).json({ error: 'Classe introuvable' });
     }
 
-    const { name, level, school_year, school_year_id, description, archived, is_primary, team } = req.body as ClassBody;
+    const { name, level, cycle, school_year, school_year_id, description, archived, is_primary, team } = req.body as ClassBody;
 
     // Une seule classe principale par utilisateur : on retire l'étoile des autres avant de la poser.
     if (is_primary === true) {
@@ -176,6 +178,7 @@ router.put('/:id', async (req: AuthedRequest, res: Response) => {
       data: {
         ...(name !== undefined && { name }),
         ...(level !== undefined && { level }),
+        ...(cycle !== undefined && { cycle: cycle || null }),
         ...(school_year !== undefined && { school_year }),
         ...(school_year_id !== undefined && { school_year_id }),
         ...(description !== undefined && { description }),

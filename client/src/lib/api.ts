@@ -27,6 +27,7 @@ export interface ClassItem {
   school_year_id: number | null;
   name: string;
   level: string;
+  cycle?: string | null;
   school_year: string;
   description: string;
   archived: boolean;

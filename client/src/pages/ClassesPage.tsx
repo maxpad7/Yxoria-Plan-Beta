@@ -27,6 +27,7 @@ import { useNavigate } from 'react-router-dom';
 interface ClassFormData {
   name: string;
   level: string;
+  cycle: string;
   school_year: string;
   description: string;
   team: ClassTeamMemberData[];
@@ -35,10 +36,14 @@ interface ClassFormData {
 const EMPTY_FORM: ClassFormData = {
   name: '',
   level: '',
+  cycle: '',
   school_year: '',
   description: '',
   team: [],
 };
+
+// YP-33 Phase 1 : cycles de classe (PER)
+export const CLASS_CYCLES = ['Cycle 1', 'Cycle 2', 'Cycle 3'] as const;
 
 const CURRENT_YEAR = '2025-2026';
 
@@ -117,6 +122,7 @@ export default function ClassesPage() {
     setForm({
       name: cls.name,
       level: cls.level,
+      cycle: cls.cycle ?? '',
       school_year: cls.school_year,
       description: cls.description,
       team: (cls.team ?? []).map((m) => ({ role: m.role, name: m.name, email: m.email ?? '' })),
@@ -130,6 +136,10 @@ export default function ClassesPage() {
     e.preventDefault();
     if (!form.name.trim() || !form.level.trim() || !form.school_year.trim()) {
       setError('Nom, niveau et année scolaire sont obligatoires');
+      return;
+    }
+    if (!form.cycle) {
+      setError('Le cycle est obligatoire');
       return;
     }
 
@@ -275,7 +285,7 @@ export default function ClassesPage() {
                         {shared && <span title="Classe partagée">👥</span>}
                         {cls.name}
                       </h3>
-                      <p className="text-sm text-slate-500">{cls.level}</p>
+                      <p className="text-sm text-slate-500">{cls.level}{!shared && cls.cycle ? ` · ${cls.cycle}` : ''}</p>
                     </div>
                   </div>
                   {shared ? (
@@ -412,6 +422,22 @@ export default function ClassesPage() {
                     className="w-full rounded-lg border border-slate-200 px-3 py-2.5 text-sm text-slate-700 placeholder:text-slate-400 focus:border-primary-400 focus:outline-none focus:ring-1 focus:ring-primary-400"
                   />
                 </div>
+              </div>
+
+              <div>
+                <label className="block text-sm font-medium text-slate-700 mb-1.5">
+                  Cycle <span className="text-danger-500">*</span>
+                </label>
+                <select
+                  value={form.cycle}
+                  onChange={(e) => setForm({ ...form, cycle: e.target.value })}
+                  className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-700 focus:border-primary-400 focus:outline-none focus:ring-1 focus:ring-primary-400"
+                >
+                  <option value="">Sélectionner...</option>
+                  {CLASS_CYCLES.map((c) => (
+                    <option key={c} value={c}>{c}</option>
+                  ))}
+                </select>
               </div>
 
               <div>
