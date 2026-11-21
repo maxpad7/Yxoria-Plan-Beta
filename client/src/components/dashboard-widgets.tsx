@@ -1,19 +1,20 @@
-import { useState, useEffect, useRef, useCallback } from 'react';
+import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { Link } from 'react-router-dom';
 import { useReminders } from '@/lib/reminders-context';
 import {
   BookOpen, Users, CalendarX, ClipboardList, Eye, NotebookPen, Plus, Trash2,
   Clock, CheckCircle2, AlertTriangle, Circle, Calendar, GraduationCap, Layers,
   Shuffle, RefreshCw, Cake, X, ArrowRight, MapPin, FileText, AlertCircle,
-  TrendingUp, LayoutGrid, Mail, Phone, Bell, Volume2, VolumeX, CalendarClock, Settings, Pencil,
+  TrendingUp, LayoutGrid, Mail, Phone, Bell, Volume2, VolumeX, CalendarClock, Settings, Pencil, Handshake,
 } from 'lucide-react';
 import {
   classesApi, studentsApi, observationsApi, absencesApi, homeworkApi,
   trackingApi, scheduleExceptionsApi, schedulesApi, plansApi, journalApi,
-  evaluationsApi, todosApi,
+  evaluationsApi, todosApi, interviewsApi,
   type ClassItem, type StudentItem, type ObservationItem, type AbsenceItem,
   type HomeworkItem, type TrackingItem, type ScheduleExceptionItem,
   type ClassPlanItem, type EvaluationItem, type ReminderItem, type TodoTaskItem,
+  type InterviewItem,
 } from '@/lib/api';
 import ConfirmDialog from '@/components/ConfirmDialog';
 
@@ -1284,9 +1285,23 @@ export function RemindersWidget({ onDelete, classes }: WidgetProps) {
   const [formDescription, setFormDescription] = useState('');
   const [formClassId, setFormClassId] = useState<number | null>(null);
   const [saving, setSaving] = useState(false);
+  const [interviews, setInterviews] = useState<InterviewItem[]>([]);
+  const [interviewStudentNames, setInterviewStudentNames] = useState<Record<number, string>>({});
 
   // Rappels créés hors du widget (leçon du journal) : rafraîchir à l'affichage du widget.
   useEffect(() => { reload(); }, [reload]);
+
+  // Entretiens à venir : lecture seule, aucun rappel créé en base.
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const data = await interviewsApi.list();
+        if (!cancelled) setInterviews(data);
+      } catch { /* ignore */ }
+    })();
+    return () => { cancelled = true; };
+  }, []);
 
   async function createReminder() {
     if (!formTitle.trim() || saving) return;
@@ -1309,6 +1324,33 @@ export function RemindersWidget({ onDelete, classes }: WidgetProps) {
   }
 
   const todayStr = new Date().toISOString().slice(0, 10);
+
+  const upcomingInterviews = useMemo(() => {
+    return interviews
+      .filter((it) => it.interview_date >= todayStr)
+      .sort((a, b) => (a.interview_date + (a.interview_time || '')).localeCompare(b.interview_date + (b.interview_time || '')))
+      .slice(0, 20);
+  }, [interviews, todayStr]);
+
+  const interviewClassIds = useMemo(
+    () => [...new Set(upcomingInterviews.map((it) => it.class_id).filter((id): id is number => id !== null))],
+    [upcomingInterviews],
+  );
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      const map: Record<number, string> = {};
+      for (const cid of interviewClassIds) {
+        try {
+          const studs = await studentsApi.list(cid);
+          for (const s of studs) map[s.id] = `${s.firstname} ${s.lastname}`;
+        } catch { /* ignore */ }
+      }
+      if (!cancelled) setInterviewStudentNames(map);
+    })();
+    return () => { cancelled = true; };
+  }, [interviewClassIds]);
 
   function isDue(r: ReminderItem): boolean {
     return r.reminder_date <= todayStr && (!r.reminder_time || r.reminder_time <= new Date().toTimeString().slice(0, 5));
@@ -1428,10 +1470,39 @@ export function RemindersWidget({ onDelete, classes }: WidgetProps) {
 
       {loading ? (
         <p className="py-6 text-center text-sm text-slate-400">Chargement...</p>
-      ) : reminders.length === 0 ? (
+      ) : reminders.length === 0 && upcomingInterviews.length === 0 ? (
         <p className="py-6 text-center text-sm text-slate-400">Aucun rappel. Cliquez sur « Rappel » pour en créer un.</p>
       ) : (
-        <ul className="space-y-2">
+        <>
+          {upcomingInterviews.length > 0 && (
+            <ul className="space-y-2 mb-3">
+              {upcomingInterviews.map((it) => {
+                const studentName = interviewStudentNames[it.student_id] ?? 'Élève';
+                return (
+                  <li
+                    key={`interview-${it.id}`}
+                    className="flex items-start gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 transition"
+                  >
+                    <Handshake className="mt-0.5 h-4 w-4 flex-shrink-0 text-emerald-600" />
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-center gap-1.5">
+                        <span className="rounded bg-emerald-600 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-white">Entretien</span>
+                        <span className="text-sm font-medium text-slate-800 truncate">{it.main_subject || 'Sans sujet'}</span>
+                      </div>
+                      <div className="flex items-center gap-2 mt-1 text-[11px] text-slate-500">
+                        <span>{formatDate(it.interview_date)}</span>
+                        {it.interview_time && <span>· {it.interview_time}</span>}
+                        <span>· {studentName}</span>
+                      </div>
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+
+          {reminders.length > 0 && (
+            <ul className="space-y-2">
           {reminders.slice(0, 20).map((r) => {
             const due = isDue(r) && !r.triggered;
             const overdue = r.reminder_date < todayStr && !r.triggered;
@@ -1478,6 +1549,8 @@ export function RemindersWidget({ onDelete, classes }: WidgetProps) {
             );
           })}
         </ul>
+          )}
+        </>
       )}
     </WidgetShell>
   );
