@@ -947,6 +947,56 @@ export interface TrackingCreateBody {
 
 export type TrackingUpdateBody = Partial<TrackingCreateBody>;
 
+// ============================================================
+// ENTRETIENS (YP-36 Phase 1)
+// ============================================================
+
+export interface InterviewItem {
+  id: number;
+  user_id: number;
+  student_id: number;
+  class_id: number | null;
+  interview_date: string;
+  interview_time: string;
+  main_subject: string;
+  present_people: string;
+  purposes: string;
+  report: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export type InterviewCreateBody = {
+  student_id: number;
+  class_id?: number | null;
+  interview_date: string;
+  interview_time?: string;
+  main_subject?: string;
+  present_people?: string;
+  purposes?: string;
+  report?: string;
+};
+
+export type InterviewUpdateBody = Partial<InterviewCreateBody>;
+
+export const interviewsApi = {
+  list: (params?: { student_id?: number }) => {
+    const qs = new URLSearchParams();
+    if (params?.student_id) qs.set('student_id', String(params.student_id));
+    const query = qs.toString();
+    return request<InterviewItem[]>(`/interviews${query ? `?${query}` : ''}`);
+  },
+
+  create: (body: InterviewCreateBody) =>
+    request<InterviewItem>('/interviews', { method: 'POST', body: JSON.stringify(body) }),
+
+  update: (id: number, body: InterviewUpdateBody) =>
+    request<InterviewItem>(`/interviews/${id}`, { method: 'PUT', body: JSON.stringify(body) }),
+
+  delete: (id: number) =>
+    request<ApiResponse>(`/interviews/${id}`, { method: 'DELETE' }),
+};
+
 export const trackingApi = {
   list: (params?: { school_year_id?: number; class_id?: number; student_id?: number; status?: string; source?: string }) => {
     const qs = new URLSearchParams();

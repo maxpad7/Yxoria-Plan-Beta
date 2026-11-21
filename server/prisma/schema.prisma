@@ -43,6 +43,7 @@ model User {
   carnetNotes          CarnetNote[]
   daySummaries         DaySummary[]
   classTeamMembers     ClassTeamMember[]
+  interviews           Interview[]
   userPreference       UserPreference?
 
   @@map("users")
@@ -105,6 +106,7 @@ model Class {
   evaluations     Evaluation[]
   shareClasses    ShareClass[]
   teamMembers     ClassTeamMember[]
+  interviews      Interview[]
 
   @@map("classes")
 }
@@ -149,6 +151,7 @@ model Student {
   supports    StudentSupport[]
   archives    StudentArchive[]
   documents   StudentDocument[]
+  interviews  Interview[]
 
   @@map("students")
 }
@@ -720,4 +723,27 @@ model ClassTeamMember {
   @@index([user_id])
   @@index([class_id])
   @@map("class_team_members")
+}
+
+model Interview {
+  id             Int      @id @default(autoincrement())
+  user_id        Int
+  student_id     Int
+  class_id       Int?
+  interview_date String   @db.VarChar(20)
+  interview_time String   @default("") @db.VarChar(10)
+  main_subject   String   @default("") @db.VarChar(200)
+  present_people String   @default("") @db.Text
+  purposes       String   @default("") @db.Text
+  report         String   @default("") @db.Text
+  created_at     DateTime @default(now())
+  updated_at     DateTime @updatedAt
+
+  user    User    @relation(fields: [user_id], references: [id], onDelete: Cascade)
+  student Student  @relation(fields: [student_id], references: [id], onDelete: Cascade)
+  class   Class?  @relation(fields: [class_id], references: [id], onDelete: SetNull)
+
+  @@index([user_id])
+  @@index([student_id])
+  @@map("interviews")
 }

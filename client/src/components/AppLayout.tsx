@@ -2,7 +2,7 @@ import { ReactNode, useState, useEffect, useRef } from 'react';
 import {
   GraduationCap, LogOut, Shield, LayoutDashboard, BookOpen, Users,
   LayoutGrid, Calendar, Notebook, ChevronDown, Plus, Pencil, Trash2, Star,
-  ClipboardList, CalendarX, BookCheck, ClipboardCheck, CalendarOff, Share2, BookHeart,
+  ClipboardList, CalendarX, BookCheck, ClipboardCheck, CalendarOff, Share2, BookHeart, Handshake,
   Palette, Check, SlidersHorizontal, Settings,
 } from 'lucide-react';
 import { Link, useLocation } from 'react-router-dom';
@@ -37,6 +37,7 @@ const navItems: NavEntry[] = [
   { to: '/suivi', label: 'Suivis', icon: ClipboardCheck, key: 'suivi' },
   { to: '/notes', label: 'Évaluations', icon: GraduationCap, key: 'notes' },
   { to: '/carnet', label: 'Carnet', icon: BookHeart, key: 'carnet' },
+  { to: '/entretien', label: 'Entretien', icon: Handshake, key: 'entretien' },
   { to: '/partages', label: 'Partages', icon: Share2, key: 'partages' },
   { to: '/parametres', label: 'Paramètres', icon: Settings, key: undefined },
 ];

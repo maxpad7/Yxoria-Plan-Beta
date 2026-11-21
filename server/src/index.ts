@@ -30,6 +30,7 @@ import reminderRoutes from './routes/reminders.js';
 import todoRoutes from './routes/todos.js';
 import carnetRoutes from './routes/carnet.js';
 import daySummaryRoutes from './routes/day-summaries.js';
+import interviewRoutes from './routes/interviews.js';
 import backupRoutes from './routes/backup.js';
 import userPreferenceRoutes from './routes/user-preferences.js';
 import prisma from './lib/prisma.js';
@@ -75,6 +76,7 @@ app.use('/api/reminders', reminderRoutes);
 app.use('/api/todos', todoRoutes);
 app.use('/api/carnet', carnetRoutes);
 app.use('/api/day-summaries', daySummaryRoutes);
+app.use('/api/interviews', interviewRoutes);
 app.use('/api/backup', backupRoutes);
 app.use('/api/user-preferences', userPreferenceRoutes);
 

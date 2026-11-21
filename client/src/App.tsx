@@ -23,6 +23,7 @@ import TrackingPage from '@/pages/TrackingPage';
 import ScheduleExceptionsPage from '@/pages/ScheduleExceptionsPage';
 import NotesPage from '@/pages/NotesPage';
 import CarnetPage from '@/pages/CarnetPage';
+import InterviewPage from '@/pages/InterviewPage';
 import SharesPage from '@/pages/SharesPage';
 import SettingsPage from '@/pages/SettingsPage';
 
@@ -108,6 +109,9 @@ function AppRoutes() {
       } />
       <Route path="/carnet" element={
         <ProtectedRoute><CarnetPage /></ProtectedRoute>
+      } />
+      <Route path="/entretien" element={
+        <ProtectedRoute><InterviewPage /></ProtectedRoute>
       } />
       <Route path="/partages" element={
         <ProtectedRoute><SharesPage /></ProtectedRoute>
