@@ -115,7 +115,10 @@ router.post('/', async (req: AuthedRequest, res: Response) => {
       },
     });
 
-    return res.status(201).json(exception);
+    return res.status(201).json({
+      ...exception,
+      scope: exception.class_id !== null && exception.class_id !== undefined ? 'class' : 'personal',
+    });
   } catch (err) {
     console.error('Create schedule exception error:', err);
     return res.status(500).json({ error: 'Erreur serveur' });
@@ -156,7 +159,10 @@ router.put('/:id', async (req: AuthedRequest, res: Response) => {
       },
     });
 
-    return res.json(updated);
+    return res.json({
+      ...updated,
+      scope: updated.class_id !== null && updated.class_id !== undefined ? 'class' : 'personal',
+    });
   } catch (err) {
     console.error('Update schedule exception error:', err);
     return res.status(500).json({ error: 'Erreur serveur' });
