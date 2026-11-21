@@ -5,6 +5,7 @@ import {
 } from 'lucide-react';
 import AppLayout from '@/components/AppLayout';
 import ClassScheduleEditor from '@/components/ClassScheduleEditor';
+import ConfirmDialog from '@/components/ConfirmDialog';
 import {
   classesApi, schedulesApi, type ClassItem, type ClassScheduleItem, type ClassScheduleSlot,
 } from '@/lib/api';
@@ -23,6 +24,7 @@ interface MergedSlot {
   classId: number;
   className: string;
   isShared: boolean;
+  canEdit: boolean;
   slot: ClassScheduleSlot;
 }
 
@@ -42,6 +44,7 @@ export default function SchedulePage() {
   const [editorClass, setEditorClass] = useState<{ id: number; name: string; canEdit: boolean } | null>(null);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [prefill, setPrefill] = useState<{ day: string; startTime: string } | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<{ classId: number; slotId: string } | null>(null);
 
   const { activeYearId } = useSchoolYear();
   const { user } = useAuth();
@@ -89,12 +92,14 @@ export default function SchedulePage() {
       if (!cls) continue;
       if (filterClassId !== null && cs.class_id !== filterClassId) continue;
       const shared = (cls as any).shared === true;
+      const canEdit = !shared || (cls as any).share_permission === 'write';
       for (const slot of cs.slots) {
         out.push({
           key: `${cs.class_id}-${slot.id}`,
           classId: cs.class_id,
           className: cls.name,
           isShared: shared,
+          canEdit,
           slot,
         });
       }
@@ -161,6 +166,26 @@ export default function SchedulePage() {
   function openEditorForClass(cls: ClassItem, canEdit: boolean) {
     setEditorClass({ id: cls.id, name: cls.name, canEdit });
     setPickerOpen(false);
+  }
+
+  async function confirmDeleteSlot() {
+    if (!deleteTarget) return;
+    const cs = classSchedules.find((s) => s.class_id === deleteTarget.classId);
+    if (!cs) {
+      setDeleteTarget(null);
+      return;
+    }
+    try {
+      const updated = await schedulesApi.updateClassSchedule(
+        deleteTarget.classId,
+        cs.slots.filter((s) => s.id !== deleteTarget.slotId),
+      );
+      setClassSchedules((prev) => prev.map((s) => (s.class_id === updated.class_id ? updated : s)));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Erreur lors de la suppression');
+    } finally {
+      setDeleteTarget(null);
+    }
   }
 
   function handleEmptyClick(day: string, startTime: string) {
@@ -318,12 +343,14 @@ export default function SchedulePage() {
                 slotsByDay={slotsByDay}
                 emptyDays={GRID_DAYS.filter((d) => (slotsByDay[d]?.length ?? 0) === 0)}
                 onEmptyClick={handleEmptyClick}
+                onDeleteSlot={(ms) => setDeleteTarget({ classId: ms.classId, slotId: ms.slot.id })}
               />
             ) : (
               <DayView
                 day={selectedDay}
                 slots={slotsByDay[selectedDay] ?? []}
                 onEmptyClick={handleEmptyClick}
+                onDeleteSlot={(ms) => setDeleteTarget({ classId: ms.classId, slotId: ms.slot.id })}
               />
             )}
           </div>
@@ -394,6 +421,14 @@ export default function SchedulePage() {
           onSaved={reloadSchedules}
         />
       )}
+
+      <ConfirmDialog
+        open={deleteTarget !== null}
+        title="Supprimer cette plage horaire ?"
+        message="Voulez-vous vraiment supprimer cette plage horaire ?"
+        onConfirm={confirmDeleteSlot}
+        onCancel={() => setDeleteTarget(null)}
+      />
     </AppLayout>
   );
 }
@@ -403,11 +438,13 @@ function WeekView({
   slotsByDay,
   emptyDays,
   onEmptyClick,
+  onDeleteSlot,
 }: {
   days: readonly string[];
   slotsByDay: Record<string, MergedSlot[]>;
   emptyDays: readonly string[];
   onEmptyClick?: (day: string, startTime: string) => void;
+  onDeleteSlot?: (ms: MergedSlot) => void;
 }) {
   const hours: number[] = [];
   for (let h = START_HOUR; h <= END_HOUR; h++) hours.push(h);
@@ -479,6 +516,8 @@ function WeekView({
                       isShared={ms.isShared}
                       top={top}
                       height={height}
+                      canEdit={ms.canEdit}
+                      onDelete={onDeleteSlot ? () => onDeleteSlot(ms) : undefined}
                     />
                   );
                 })}
@@ -501,10 +540,12 @@ function DayView({
   day,
   slots,
   onEmptyClick,
+  onDeleteSlot,
 }: {
   day: string;
   slots: MergedSlot[];
   onEmptyClick?: (day: string, startTime: string) => void;
+  onDeleteSlot?: (ms: MergedSlot) => void;
 }) {
   const hours: number[] = [];
   for (let h = START_HOUR; h <= END_HOUR; h++) hours.push(h);
@@ -570,6 +611,8 @@ function DayView({
                     top={top}
                     height={height}
                     detailed
+                    canEdit={ms.canEdit}
+                    onDelete={onDeleteSlot ? () => onDeleteSlot(ms) : undefined}
                   />
                 );
               })}
@@ -626,6 +669,8 @@ function SlotCard({
   top,
   height,
   detailed,
+  canEdit,
+  onDelete,
 }: {
   slot: ClassScheduleSlot;
   className: string;
@@ -633,6 +678,8 @@ function SlotCard({
   top: number;
   height: number;
   detailed?: boolean;
+  canEdit?: boolean;
+  onDelete?: () => void;
 }) {
   const isShort = height < 44;
   const isVeryShort = height < 30;
@@ -648,6 +695,18 @@ function SlotCard({
       }}
       onClick={(e) => e.stopPropagation()}
     >
+      {canEdit && onDelete && (
+        <button
+          onClick={(e) => {
+            e.stopPropagation();
+            onDelete();
+          }}
+          className="absolute right-0.5 top-0.5 z-10 flex h-4 w-4 items-center justify-center rounded-full bg-white/80 text-slate-500 shadow-sm transition hover:bg-white hover:text-danger-600 print:hidden"
+          title="Supprimer cette plage horaire"
+        >
+          <X className="h-2.5 w-2.5" />
+        </button>
+      )}
       <div className="flex items-center gap-0.5 px-1.5 pt-1 text-[9px] font-semibold" style={{ color: slot.border_color }}>
         <Clock className="h-2.5 w-2.5" />
         {slot.start_time}–{slot.end_time}
