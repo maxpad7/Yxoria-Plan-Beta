@@ -12,7 +12,8 @@ interface Props {
 export default function PerObjectiveSelect({ selected, onChange, disciplines, defaultCycle }: Props) {
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState('');
-  const [cycleFilter, setCycleFilter] = useState<string>('');
+  // YP-33 P2 : cycle imposé par la classe du journal (aucun filtre si la classe n'a pas de cycle)
+  const [cycleFilter, setCycleFilter] = useState<string>(defaultCycle ?? '');
   const [disciplineFilter, setDisciplineFilter] = useState<string>('');
   const [objectives, setObjectives] = useState<PerObjectiveItem[]>([]);
   const [loading, setLoading] = useState(false);
@@ -114,14 +115,18 @@ export default function PerObjectiveSelect({ selected, onChange, disciplines, de
 
           <div className="flex items-center gap-2 px-3 py-1.5 border-b border-slate-50 bg-slate-50/50">
             <Filter className="h-3 w-3 text-slate-400 flex-shrink-0" />
-            <select
-              value={cycleFilter}
-              onChange={(e) => setCycleFilter(e.target.value)}
-              className="text-xs rounded-md border border-slate-200 px-2 py-1 text-slate-600 focus:border-primary-400 focus:outline-none"
-            >
-              <option value="">Tous cycles</option>
-              {PER_CYCLES.map((c) => <option key={c} value={c}>{c}</option>)}
-            </select>
+            {defaultCycle ? (
+              <span className="text-xs font-medium text-slate-600 px-1">{defaultCycle}</span>
+            ) : (
+              <select
+                value={cycleFilter}
+                onChange={(e) => setCycleFilter(e.target.value)}
+                className="text-xs rounded-md border border-slate-200 px-2 py-1 text-slate-600 focus:border-primary-400 focus:outline-none"
+              >
+                <option value="">Tous cycles</option>
+                {PER_CYCLES.map((c) => <option key={c} value={c}>{c}</option>)}
+              </select>
+            )}
             <select
               value={disciplineFilter}
               onChange={(e) => setDisciplineFilter(e.target.value)}
@@ -133,7 +138,7 @@ export default function PerObjectiveSelect({ selected, onChange, disciplines, de
             {(cycleFilter || disciplineFilter) && (
               <button
                 type="button"
-                onClick={() => { setCycleFilter(''); setDisciplineFilter(''); }}
+                onClick={() => { setCycleFilter(defaultCycle ?? ''); setDisciplineFilter(''); }}
                 className="text-xs text-slate-400 hover:text-slate-600"
               >
                 Effacer

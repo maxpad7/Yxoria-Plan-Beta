@@ -100,6 +100,7 @@ export default function LessonDetailModal({ lesson, classes, onClose, onSave }: 
   const primaryDiscipline = lesson.discipline;
   const dispDiscipline = displayDiscipline(primaryDiscipline, lesson.custom_discipline);
   const cls = classes.find((c) => c.id === lesson.classId);
+  const classCycle = cls?.cycle ?? '';
 
   function toggleStudentSelection(id: number) {
     setSelectedStudentIds((prev) => prev.includes(id) ? prev.filter((sid) => sid !== id) : [...prev, id]);
@@ -536,6 +537,7 @@ export default function LessonDetailModal({ lesson, classes, onClose, onSave }: 
             <PerObjectiveSelect
               selected={content.per_objectives}
               onChange={(codes) => update('per_objectives', codes)}
+              defaultCycle={classCycle || undefined}
             />
             {content.per_objectives.length > 0 && (
               <div className="mt-2 text-xs text-slate-400">
