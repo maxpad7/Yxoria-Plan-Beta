@@ -6,7 +6,7 @@ import {
 } from 'lucide-react';
 
 import AppLayout from '@/components/AppLayout';
-import { schedulesApi, journalApi, classesApi, scheduleExceptionsApi, perObjectivesApi, interviewsApi, studentsApi, type ClassScheduleItem, type ClassScheduleSlot, type ClassItem, type ScheduleExceptionItem, type JournalEntry as ApiJournalEntry, type PerObjectiveItem, type InterviewItem, type StudentItem } from '@/lib/api';
+import { schedulesApi, journalApi, classesApi, scheduleExceptionsApi, perObjectivesApi, interviewsApi, studentsApi, userPreferencesApi, type ClassScheduleItem, type ClassScheduleSlot, type ClassItem, type ScheduleExceptionItem, type JournalEntry as ApiJournalEntry, type PerObjectiveItem, type InterviewItem, type StudentItem } from '@/lib/api';
 import { GRID_DAYS, OTHER_DISCIPLINE, START_HOUR, END_HOUR, HOUR_HEIGHT, timeToGridMinutes, readableTextColor } from '@/lib/schedule-types';
 import { LessonContent, LessonStatus } from '@/lib/journal-types';
 import { PDF_PRINT_FOOTER_CSS, pdfPrintFooterHtml, PDF_PAGE_MARGIN_BOTTOM } from '@/lib/pdf-footer';
@@ -89,6 +89,7 @@ export default function JournalPage() {
   const [students, setStudents] = useState<StudentItem[]>([]);
   const [journalClassFilter, setJournalClassFilter] = useState<number | null>(null);
   const [journalFilterTouched, setJournalFilterTouched] = useState(false);
+  const [isSpecialist, setIsSpecialist] = useState(false);
   const [searchParams, setSearchParams] = useSearchParams();
 
   const { monday, friday, dates } = useMemo(() => getWeekDates(weekOffset), [weekOffset]);
@@ -143,6 +144,18 @@ export default function JournalPage() {
     loadSchedulesAndJournals();
   }, [loadSchedulesAndJournals]);
 
+  // YP-35 Phase 3 : en mode spécialisé, seules les plages « Inclure dans mon journal » alimentent le journal
+  useEffect(() => {
+    (async () => {
+      try {
+        const data = await userPreferencesApi.get();
+        setIsSpecialist(data.is_specialist === true);
+      } catch {
+        setIsSpecialist(false);
+      }
+    })();
+  }, []);
+
   useEffect(() => {
     const onFocus = () => loadSchedulesAndJournals();
     window.addEventListener('focus', onFocus);
@@ -176,6 +189,7 @@ export default function JournalPage() {
       if (journalClassFilter !== null && sch.class_id !== journalClassFilter) continue;
       for (const slot of sch.slots) {
         if (!GRID_DAYS.includes(slot.day as typeof GRID_DAYS[number])) continue;
+        if (isSpecialist && slot.include_in_journal !== true) continue;
 
         const dayIndex = GRID_DAYS.indexOf(slot.day as typeof GRID_DAYS[number]);
         const lessonDate = dateStrs[dayIndex];
@@ -231,7 +245,7 @@ export default function JournalPage() {
     }
 
     return map;
-  }, [schedules, journals, classes, dates, exceptions, journalClassFilter]);
+  }, [schedules, journals, classes, dates, exceptions, journalClassFilter, isSpecialist]);
 
   // Blocs entretiens de la semaine affichée (YP-36 — source : entretiens existants)
   const interviewBlocksByDay = useMemo(() => {
