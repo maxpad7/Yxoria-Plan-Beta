@@ -6,7 +6,7 @@ import {
 } from 'lucide-react';
 
 import AppLayout from '@/components/AppLayout';
-import { schedulesApi, journalApi, classesApi, scheduleExceptionsApi, type ClassScheduleItem, type ClassScheduleSlot, type ClassItem, type ScheduleExceptionItem, type JournalEntry as ApiJournalEntry } from '@/lib/api';
+import { schedulesApi, journalApi, classesApi, scheduleExceptionsApi, perObjectivesApi, type ClassScheduleItem, type ClassScheduleSlot, type ClassItem, type ScheduleExceptionItem, type JournalEntry as ApiJournalEntry, type PerObjectiveItem } from '@/lib/api';
 import { GRID_DAYS, OTHER_DISCIPLINE, START_HOUR, END_HOUR, HOUR_HEIGHT, timeToGridMinutes } from '@/lib/schedule-types';
 import { LessonContent, LessonStatus } from '@/lib/journal-types';
 import { PDF_PRINT_FOOTER_CSS, pdfPrintFooterHtml, PDF_PAGE_MARGIN_BOTTOM } from '@/lib/pdf-footer';
@@ -82,6 +82,7 @@ export default function JournalPage() {
   const [loadingSchedules, setLoadingSchedules] = useState(false);
   const [selectedLesson, setSelectedLesson] = useState<LessonWithSchedule | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [perObjectives, setPerObjectives] = useState<PerObjectiveItem[]>([]);
   const [searchParams, setSearchParams] = useSearchParams();
 
   const { monday, friday, dates } = useMemo(() => getWeekDates(weekOffset), [weekOffset]);
@@ -114,6 +115,8 @@ export default function JournalPage() {
 
       const excData = await scheduleExceptionsApi.list(activeYearId ? { school_year_id: activeYearId } : undefined);
       setExceptions(excData);
+
+      perObjectivesApi.list().then(setPerObjectives).catch(() => {});
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Erreur lors du chargement');
     } finally {
@@ -276,7 +279,7 @@ export default function JournalPage() {
     const w = window.open('', '_blank');
     if (!w) return;
 
-    const html = generateDayPdfHtml(day, dateStr, lessons);
+    const html = generateDayPdfHtml(day, dateStr, lessons, perObjectives);
     w.document.write(html);
     w.document.close();
     w.focus();
@@ -530,11 +533,10 @@ export default function JournalPage() {
   );
 }
 
-function generateDayPdfHtml(day: string, dateStr: string, lessons: LessonWithSchedule[]): string {
+function generateDayPdfHtml(day: string, dateStr: string, lessons: LessonWithSchedule[], perObjectives: PerObjectiveItem[]): string {
   const lessonsHtml = lessons.map((lesson) => {
     const content = lesson.journalEntry?.content as LessonContent | undefined;
     const dispName = displayDiscipline(lesson.discipline, lesson.custom_discipline);
-    const status = lesson.journalEntry?.status === 'completed' ? 'Terminé' : lesson.journalEntry?.status === 'draft' ? 'Brouillon' : 'Nouveau';
     const isReplaced = !!lesson.replacedByException;
     const specificsText = content?.specifics?.trim()
       || (!isReplaced && !content && lesson.recurring_specifics?.trim())
@@ -546,8 +548,9 @@ function generateDayPdfHtml(day: string, dateStr: string, lessons: LessonWithSch
 
     const perObjLabels = content?.per_objectives?.length
       ? content.per_objectives.map((code) => {
-          return code;
-        }).join(', ')
+          const obj = perObjectives.find((o) => o.code === code);
+          return `<div class="per-obj"><strong>${code}</strong>${obj ? ` — ${obj.title}` : ''}</div>`;
+        }).join('')
       : '';
 
     const observationsHtml = content?.observations?.length
@@ -561,10 +564,10 @@ function generateDayPdfHtml(day: string, dateStr: string, lessons: LessonWithSch
       : '';
 
     const phasesHtml = [
-      { label: 'Ouverture', value: content?.opening, intervention: content?.has_opening_intervention ? content?.intervention_opening : '' },
-      { label: 'Déroulement', value: content?.main_activity, intervention: content?.has_main_intervention ? content?.intervention_main : '' },
+      { label: 'Ouverture/Introduction', value: content?.opening, intervention: content?.has_opening_intervention ? content?.intervention_opening : '' },
+      { label: 'Déroulement/Partie principale', value: content?.main_activity, intervention: content?.has_main_intervention ? content?.intervention_main : '' },
+      { label: 'Fermeture/Conclusion', value: content?.closing, intervention: content?.has_closing_intervention ? content?.intervention_closing : '' },
       { label: 'Transition', value: content?.transition, intervention: '' },
-      { label: 'Clôture', value: content?.closing, intervention: content?.has_closing_intervention ? content?.intervention_closing : '' },
     ].filter((p) => p.value?.trim() || p.intervention?.trim()).map((p) =>
       `<div class="phase"><div class="phase-label">${p.label}</div>${p.value?.trim() ? `<div class="phase-content">${p.value}</div>` : ''}${p.intervention?.trim() ? `<div style="${interventionStyle}"><div class="phase-label" style="color: #7c3aed;">Commentaires intervenant</div><div class="phase-content">${p.intervention}</div></div>` : ''}</div>`
     ).join('');
@@ -573,7 +576,6 @@ function generateDayPdfHtml(day: string, dateStr: string, lessons: LessonWithSch
       <div class="lesson">
         <div class="lesson-header">
           <div class="lesson-time">${lesson.start_time} – ${lesson.end_time}</div>
-          <div class="lesson-status status-${lesson.journalEntry?.status ?? 'new'}">${status}</div>
         </div>
         <div class="lesson-title">${disciplines}</div>
         <div class="lesson-meta">
@@ -599,38 +601,40 @@ function generateDayPdfHtml(day: string, dateStr: string, lessons: LessonWithSch
 <style>
   * { margin: 0; padding: 0; box-sizing: border-box; }
   body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; color: #1e293b; padding: 24px; max-width: 800px; margin: 0 auto; }
-  h1 { font-size: 20px; color: #2563eb; margin-bottom: 4px; }
-  .date { font-size: 14px; color: #64748b; margin-bottom: 24px; }
-  .lesson { border: 1px solid #e2e8f0; border-radius: 8px; padding: 16px; margin-bottom: 16px; page-break-inside: avoid; }
-  .lesson-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+  .pdf-header { display: flex; align-items: center; gap: 10px; border-bottom: 2px solid #2563eb; padding-bottom: 8px; margin-bottom: 12px; }
+  .pdf-header img { width: 36px; height: 36px; object-fit: contain; }
+  .pdf-header h1 { font-size: 18px; color: #2563eb; margin: 0; }
+  .pdf-header .date { font-size: 12px; color: #64748b; margin: 0 0 0 auto; }
+  .lesson { border: 1px solid #e2e8f0; border-radius: 8px; padding: 16px; margin-bottom: 20px; page-break-inside: avoid; }
+  .lesson-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
   .lesson-time { font-size: 13px; font-weight: 600; color: #475569; }
-  .lesson-status { font-size: 11px; padding: 2px 8px; border-radius: 12px; font-weight: 500; }
-  .status-completed { background: #d1fae5; color: #065f46; }
-  .status-draft { background: #ffedd5; color: #9a3412; }
-  .status-new { background: #f1f5f9; color: #64748b; }
-  .lesson-title { font-size: 16px; font-weight: 700; color: #1e293b; margin-bottom: 4px; }
-  .lesson-meta { font-size: 12px; color: #64748b; margin-bottom: 12px; display: flex; gap: 16px; }
-  .section { margin-top: 12px; }
-  .section-title { font-size: 11px; font-weight: 600; color: #2563eb; margin-bottom: 4px; text-transform: uppercase; letter-spacing: 0.5px; }
-  .section-content { font-size: 13px; color: #334155; white-space: pre-wrap; }
-  .phase { margin-bottom: 8px; padding-left: 12px; border-left: 3px solid #e2e8f0; }
+  .lesson-title { font-size: 16px; font-weight: 700; color: #1e293b; margin-bottom: 6px; }
+  .lesson-meta { font-size: 12px; color: #64748b; margin-bottom: 14px; display: flex; gap: 16px; }
+  .section { margin-top: 16px; }
+  .section-title { font-size: 11px; font-weight: 600; color: #2563eb; margin-bottom: 6px; text-transform: uppercase; letter-spacing: 0.5px; }
+  .section-content { font-size: 13px; color: #334155; white-space: pre-wrap; line-height: 1.55; }
+  .per-obj { font-size: 13px; color: #334155; line-height: 1.55; margin-bottom: 4px; }
+  .phase { margin-bottom: 12px; padding-left: 12px; border-left: 3px solid #e2e8f0; }
   .phase-label { font-size: 11px; font-weight: 600; color: #475569; margin-bottom: 2px; }
   .phase-content { font-size: 13px; color: #334155; white-space: pre-wrap; }
-  .obs-item { font-size: 12px; color: #334155; margin-bottom: 4px; }
+  .obs-item { font-size: 12px; color: #334155; margin-bottom: 6px; }
   .obs-student { font-weight: 600; color: #1e293b; }
   .obs-text { color: #475569; }
   .obs-empty { font-size: 12px; color: #94a3b8; font-style: italic; }
   ${PDF_PRINT_FOOTER_CSS}
   @media print {
     body { padding: 0; }
+    @page { size: A4 landscape; }
     ${PDF_PAGE_MARGIN_BOTTOM}
   }
 </style>
 </head>
 <body>
-  <img src="${window.location.origin}/Yxoria_Plan.png" alt="Yxoria Plan" style="width:88px;height:88px;object-fit:contain;display:block;margin-bottom:14px">
-  <h1>Journal de classe</h1>
-  <div class="date">${day} ${dateStr}</div>
+  <div class="pdf-header">
+    <img src="${window.location.origin}/Yxoria_Plan.png" alt="Yxoria Plan">
+    <h1>Journal de classe</h1>
+    <div class="date">${day} ${dateStr}</div>
+  </div>
   ${lessonsHtml}
   ${pdfPrintFooterHtml()}
 </body>

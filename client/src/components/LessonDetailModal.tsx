@@ -1677,10 +1677,12 @@ function generateLessonPdfHtml(lesson: LessonWithSchedule, content: LessonConten
 </style>
 </head>
 <body>
-  <img src="${window.location.origin}/Yxoria_Plan.png" alt="Yxoria Plan" style="width:88px;height:88px;object-fit:contain;display:block;margin-bottom:14px">
-  <div class="header">
-    <h1>${dispName}</h1>
-    <div class="meta">${lesson.day} ${lesson.lessonDate} | ${lesson.start_time}–${lesson.end_time} | Classe : ${className || '—'} | Salle : ${lesson.room || '—'}</div>
+  <div class="header" style="display:flex;align-items:center;gap:10px;">
+    <img src="${window.location.origin}/Yxoria_Plan.png" alt="Yxoria Plan" style="width:36px;height:36px;object-fit:contain">
+    <div>
+      <h1>${dispName}</h1>
+      <div class="meta">${lesson.day} ${lesson.lessonDate} | ${lesson.start_time}–${lesson.end_time} | Classe : ${className || '—'} | Salle : ${lesson.room || '—'}</div>
+    </div>
   </div>
 
   ${content.is_interdisciplinary && additionalDis ? `<div class="section"><div class="section-title">Interdisciplinarité</div><div class="section-content">Disciplines : ${additionalDis}</div></div>` : ''}
