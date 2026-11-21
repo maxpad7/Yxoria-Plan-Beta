@@ -55,10 +55,16 @@ export default function HomeworkPage() {
   }, [selectedClassId]);
 
   const loadHomeworks = useCallback(async () => {
-    if (!selectedClassId || !activeYearId) { setHomeworks([]); setLoading(false); return; }
+    // Ne plus exiger activeYearId : un devoir créé sans année active (school_year_id null)
+    // doit rester visible ; on filtre sur l'année seulement si elle est définie.
+    if (!selectedClassId) { setHomeworks([]); setLoading(false); return; }
     setLoading(true);
     try {
-      const data = await homeworkApi.list({ school_year_id: activeYearId, class_id: selectedClassId, week_start: weekStartStr });
+      const data = await homeworkApi.list({
+        ...(activeYearId ? { school_year_id: activeYearId } : {}),
+        class_id: selectedClassId,
+        week_start: weekStartStr,
+      });
       setHomeworks(data);
     } catch { setHomeworks([]); }
     finally { setLoading(false); }
