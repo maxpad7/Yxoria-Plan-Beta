@@ -308,6 +308,9 @@ export default function ObservationsPage() {
     return (cls?.team ?? []).map((m) => ({ ...m, label: m.name.trim() ? `${m.role} — ${m.name.trim()}` : m.role }));
   }, [classes, form.class_id]);
 
+  // YP-33 P3 : cycle de la classe choisie (réutilisation de la logique du Journal)
+  const formClassCycle = form.class_id ? classes.find((c) => c.id === form.class_id)?.cycle ?? '' : '';
+
   const teamFilterOptionsList = useMemo(() => teamFilterOptions(classes), [classes]);
 
   const studentObservations = useMemo(() => {
@@ -999,6 +1002,7 @@ ${pdfPrintFooterHtml()}
                 <PerObjectiveSelect
                   selected={form.per_objectives}
                   onChange={(codes) => updateForm('per_objectives', codes)}
+                  defaultCycle={formClassCycle || undefined}
                 />
               </div>
 
