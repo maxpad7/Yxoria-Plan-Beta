@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
+import { useNavigate } from 'react-router-dom';
 import {
   Plus, Pencil, Trash2, X, Clock, Loader2, Save, Calendar, Printer, FileDown,
 } from 'lucide-react';
@@ -9,6 +10,9 @@ import {
 } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
 import { openSchedulePdf, type PdfSlotRow } from '@/lib/schedule-pdf';
+import InterviewBlockCard from '@/components/InterviewBlockCard';
+import { buildInterviewBlocks, getCurrentWeekDates, groupInterviewBlocksByDay, type InterviewBlock } from '@/lib/schedule-interviews';
+import { interviewsApi } from '@/lib/api';
 import {
   DAYS,
   GRID_DAYS,
@@ -57,6 +61,7 @@ interface Props {
 
 export default function ClassScheduleEditor({ classId, className, canEdit, onClose, onSaved, prefillDay, prefillStartTime }: Props) {
   const { user } = useAuth();
+  const navigate = useNavigate();
   const [schedule, setSchedule] = useState<ClassScheduleItem | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -64,6 +69,7 @@ export default function ClassScheduleEditor({ classId, className, canEdit, onClo
   const [editingSlot, setEditingSlot] = useState<ClassScheduleSlot | null>(null);
   const [editIndex, setEditIndex] = useState<number | -1>(-1);
   const [pendingDelete, setPendingDelete] = useState<number | null>(null);
+  const [interviewBlocks, setInterviewBlocks] = useState<Record<string, InterviewBlock[]>>({});
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -81,6 +87,21 @@ export default function ClassScheduleEditor({ classId, className, canEdit, onClo
   useEffect(() => {
     load();
   }, [load]);
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const list = await interviewsApi.list();
+        if (cancelled) return;
+        const blocks = buildInterviewBlocks(list, getCurrentWeekDates(), () => className);
+        setInterviewBlocks(groupInterviewBlocksByDay(blocks));
+      } catch {
+        if (!cancelled) setInterviewBlocks({});
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [className]);
 
   useEffect(() => {
     if (prefillDay && prefillStartTime && canEdit && !loading && !editingSlot) {
@@ -381,7 +402,26 @@ export default function ClassScheduleEditor({ classId, className, canEdit, onClo
                             );
                           })}
 
-                          {daySlots.length === 0 && (
+                          {(interviewBlocks[day] ?? []).map((block) => {
+                            const startMin = timeToGridMinutes(block.start_time);
+                            const endMin = timeToGridMinutes(block.end_time);
+                            const top = (startMin / 60) * HOUR_HEIGHT;
+                            const height = Math.max(((endMin - startMin) / 60) * HOUR_HEIGHT, 20);
+                            return (
+                              <InterviewBlockCard
+                                key={`interview-${block.interview.id}`}
+                                block={block}
+                                top={top}
+                                height={height}
+                                onClick={() => {
+                                  if (!canEdit) return;
+                                  navigate('/entretien', { state: { openInterviewId: block.interview.id } });
+                                }}
+                              />
+                            );
+                          })}
+
+                          {daySlots.length === 0 && (interviewBlocks[day]?.length ?? 0) === 0 && (
                             <div className="absolute inset-2 rounded-lg border-2 border-dashed border-slate-100 flex items-center justify-center text-xs text-slate-300 pointer-events-none">
                               <Plus className="h-4 w-4" />
                             </div>

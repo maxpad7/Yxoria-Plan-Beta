@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { Handshake, Pencil, Plus, Search, Trash2, Users, X } from 'lucide-react';
 import AppLayout from '@/components/AppLayout';
 import ConfirmDialog from '@/components/ConfirmDialog';
@@ -43,6 +44,8 @@ function emptyForm(): InterviewForm {
 export default function InterviewPage() {
   const { user } = useAuth();
   const { activeYearId } = useSchoolYear();
+  const location = useLocation();
+  const navigate = useNavigate();
 
   const [classes, setClasses] = useState<ClassItem[]>([]);
   const [students, setStudents] = useState<StudentItem[]>([]);
@@ -88,6 +91,17 @@ export default function InterviewPage() {
   useEffect(() => { loadClasses(); }, [loadClasses]);
   useEffect(() => { if (classes.length > 0) loadStudents(); else setStudents([]); }, [classes, loadStudents]);
   useEffect(() => { loadInterviews(); }, [loadInterviews]);
+
+  // Ouverture directe de la fiche depuis l'horaire (YP-36 P2)
+  useEffect(() => {
+    const state = (location.state ?? {}) as { openInterviewId?: number };
+    if (state.openInterviewId && interviews.length > 0) {
+      const target = interviews.find((it) => it.id === state.openInterviewId);
+      if (target) openEditInterview(target);
+      navigate(location.pathname, { replace: true, state: null });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [location.state, interviews]);
 
   const studentMap = useMemo(() => new Map(students.map((s) => [s.id, s])), [students]);
   const classMap = useMemo(() => new Map(classes.map((c) => [c.id, c])), [classes]);

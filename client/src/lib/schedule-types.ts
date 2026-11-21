@@ -111,8 +111,8 @@ export function readableTextColor(hexColor: string): string {
 export const DEFAULT_SLOT_BG = '#dbeafe';
 export const DEFAULT_SLOT_BORDER = '#3b82f6';
 
-export const START_HOUR = 7;
-export const END_HOUR = 19;
+export const START_HOUR = 6;
+export const END_HOUR = 22;
 export const HOUR_HEIGHT = 72;
 export const SCHEDULE_HOUR_HEIGHT = 96;
 

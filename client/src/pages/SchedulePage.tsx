@@ -1,14 +1,17 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import {
-  Calendar, Clock, Loader2, X, Users, Printer, FileDown, Plus,
+  Calendar, Clock, Loader2, X, Users, Printer, FileDown, Plus, Handshake,
   LayoutGrid, CalendarDays, Filter, CalendarClock,
 } from 'lucide-react';
 import AppLayout from '@/components/AppLayout';
 import ClassScheduleEditor from '@/components/ClassScheduleEditor';
 import ConfirmDialog from '@/components/ConfirmDialog';
+import { useNavigate } from 'react-router-dom';
 import {
-  classesApi, schedulesApi, type ClassItem, type ClassScheduleItem, type ClassScheduleSlot,
+  classesApi, schedulesApi, interviewsApi, type ClassItem, type ClassScheduleItem, type ClassScheduleSlot, type InterviewItem,
 } from '@/lib/api';
+import { buildInterviewBlocks, getCurrentWeekDates, groupInterviewBlocksByDay } from '@/lib/schedule-interviews';
+import InterviewBlockCard from '@/components/InterviewBlockCard';
 import { useSchoolYear } from '@/lib/school-year-context';
 import { useAuth } from '@/lib/auth-context';
 import {
@@ -16,6 +19,7 @@ import {
   readableTextColor,
   START_HOUR, END_HOUR, SCHEDULE_HOUR_HEIGHT as HOUR_HEIGHT, timeToGridMinutes,
 } from '@/lib/schedule-types';
+import type { InterviewBlock } from '@/lib/schedule-interviews';
 import { openSchedulePdf, type PdfSlotRow } from '@/lib/schedule-pdf';
 
 type ViewMode = 'week' | 'day';
@@ -35,8 +39,10 @@ function displayDiscipline(d: string, custom: string): string {
 }
 
 export default function SchedulePage() {
+  const navigate = useNavigate();
   const [classes, setClasses] = useState<ClassItem[]>([]);
   const [classSchedules, setClassSchedules] = useState<ClassScheduleItem[]>([]);
+  const [interviews, setInterviews] = useState<InterviewItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [viewMode, setViewMode] = useState<ViewMode>('week');
@@ -68,13 +74,21 @@ export default function SchedulePage() {
     }
   }, []);
 
+  const loadInterviews = useCallback(async () => {
+    try {
+      setInterviews(await interviewsApi.list());
+    } catch {
+      setInterviews([]);
+    }
+  }, []);
+
   useEffect(() => {
     (async () => {
       setLoading(true);
-      await Promise.all([loadClasses(), loadSchedules()]);
+      await Promise.all([loadClasses(), loadSchedules(), loadInterviews()]);
       setLoading(false);
     })();
-  }, [loadClasses, loadSchedules]);
+  }, [loadClasses, loadSchedules, loadInterviews]);
 
   const reloadSchedules = useCallback(async () => {
     await loadSchedules();
@@ -119,6 +133,16 @@ export default function SchedulePage() {
     }
     return m;
   }, [mergedSlots]);
+
+  const interviewBlocksByDay = useMemo(() => {
+    const weekDates = getCurrentWeekDates();
+    const blocks = buildInterviewBlocks(
+      interviews.filter((it) => !filterClassId || it.class_id === filterClassId),
+      weekDates,
+      (classId) => (classId !== null ? classMap.get(classId)?.name ?? '' : ''),
+    );
+    return groupInterviewBlocksByDay(blocks);
+  }, [interviews, filterClassId, classMap]);
 
   const allDisciplineNames = useMemo(() => {
     const s = new Set<string>();
@@ -189,6 +213,10 @@ export default function SchedulePage() {
     }
   }
 
+  function handleInterviewClick(block: Parameters<typeof InterviewBlockCard>[0]['block']) {
+    navigate('/entretien', { state: { openInterviewId: block.interview.id } });
+  }
+
   function handleEmptyClick(day: string, startTime: string) {
     setPrefill({ day, startTime });
     if (filterClassId !== null) {
@@ -251,7 +279,7 @@ export default function SchedulePage() {
         <div className="flex items-center justify-center py-20">
           <Loader2 className="h-8 w-8 animate-spin text-slate-300" />
         </div>
-      ) : totalSlots === 0 ? (
+      ) : totalSlots === 0 && Object.values(interviewBlocksByDay).every((b) => b.length === 0) ? (
         <div className="rounded-2xl border-2 border-dashed border-slate-200 bg-white py-16 text-center print:hidden">
           <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-slate-100">
             <Calendar className="h-7 w-7 text-slate-400" />
@@ -342,15 +370,19 @@ export default function SchedulePage() {
               <WeekView
                 days={activeDays}
                 slotsByDay={slotsByDay}
-                emptyDays={GRID_DAYS.filter((d) => (slotsByDay[d]?.length ?? 0) === 0)}
+                interviewBlocks={interviewBlocksByDay}
+                emptyDays={GRID_DAYS.filter((d) => (slotsByDay[d]?.length ?? 0) === 0 && (interviewBlocksByDay[d]?.length ?? 0) === 0)}
                 onEmptyClick={handleEmptyClick}
+                onInterviewClick={handleInterviewClick}
                 onDeleteSlot={(ms) => setDeleteTarget({ classId: ms.classId, slotId: ms.slot.id })}
               />
             ) : (
               <DayView
                 day={selectedDay}
                 slots={slotsByDay[selectedDay] ?? []}
+                interviewBlocks={interviewBlocksByDay[selectedDay] ?? []}
                 onEmptyClick={handleEmptyClick}
+                onInterviewClick={handleInterviewClick}
                 onDeleteSlot={(ms) => setDeleteTarget({ classId: ms.classId, slotId: ms.slot.id })}
               />
             )}
@@ -437,14 +469,18 @@ export default function SchedulePage() {
 function WeekView({
   days,
   slotsByDay,
+  interviewBlocks,
   emptyDays,
   onEmptyClick,
+  onInterviewClick,
   onDeleteSlot,
 }: {
   days: readonly string[];
   slotsByDay: Record<string, MergedSlot[]>;
+  interviewBlocks: Record<string, InterviewBlock[]>;
   emptyDays: readonly string[];
   onEmptyClick?: (day: string, startTime: string) => void;
+  onInterviewClick?: (block: InterviewBlock) => void;
   onDeleteSlot?: (ms: MergedSlot) => void;
 }) {
   const hours: number[] = [];
@@ -523,7 +559,23 @@ function WeekView({
                   );
                 })}
 
-                {daySlots.length === 0 && (
+                {(interviewBlocks[day] ?? []).map((block) => {
+                  const startMin = timeToGridMinutes(block.start_time);
+                  const endMin = timeToGridMinutes(block.end_time);
+                  const top = (startMin / 60) * HOUR_HEIGHT;
+                  const height = Math.max(((endMin - startMin) / 60) * HOUR_HEIGHT, 24);
+                  return (
+                    <InterviewBlockCard
+                      key={`interview-${block.interview.id}`}
+                      block={block}
+                      top={top}
+                      height={height}
+                      onClick={() => onInterviewClick?.(block)}
+                    />
+                  );
+                })}
+
+                {daySlots.length === 0 && (interviewBlocks[day]?.length ?? 0) === 0 && (
                   <div className="absolute inset-2 rounded-lg border-2 border-dashed border-slate-100 flex items-center justify-center text-xs text-slate-300 pointer-events-none">
                     Libre
                   </div>
@@ -540,12 +592,16 @@ function WeekView({
 function DayView({
   day,
   slots,
+  interviewBlocks,
   onEmptyClick,
+  onInterviewClick,
   onDeleteSlot,
 }: {
   day: string;
   slots: MergedSlot[];
+  interviewBlocks: InterviewBlock[];
   onEmptyClick?: (day: string, startTime: string) => void;
+  onInterviewClick?: (block: InterviewBlock) => void;
   onDeleteSlot?: (ms: MergedSlot) => void;
 }) {
   const hours: number[] = [];
@@ -618,6 +674,22 @@ function DayView({
                 );
               })}
 
+              {interviewBlocks.map((block) => {
+                const startMin = timeToGridMinutes(block.start_time);
+                const endMin = timeToGridMinutes(block.end_time);
+                const top = (startMin / 60) * HOUR_HEIGHT;
+                const height = Math.max(((endMin - startMin) / 60) * HOUR_HEIGHT, 32);
+                return (
+                  <InterviewBlockCard
+                    key={`interview-${block.interview.id}`}
+                    block={block}
+                    top={top}
+                    height={height}
+                    onClick={() => onInterviewClick?.(block)}
+                  />
+                );
+              })}
+
               {sorted.length === 0 && (
                 <div className="absolute inset-2 rounded-lg border-2 border-dashed border-slate-100 flex items-center justify-center text-sm text-slate-300 pointer-events-none">
                   Aucun cours ce jour
@@ -631,9 +703,28 @@ function DayView({
       {/* Day summary list */}
       <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm print:hidden">
         <h3 className="text-sm font-semibold text-slate-700 mb-3">
-          {day} — {sorted.length} cours
+          {day} — {sorted.length} cours{interviewBlocks.length > 0 ? ` · ${interviewBlocks.length} entretien${interviewBlocks.length > 1 ? 's' : ''}` : ''}
         </h3>
         <div className="space-y-2">
+          {interviewBlocks.map((block) => (
+            <button
+              key={`interview-${block.interview.id}`}
+              type="button"
+              onClick={() => onInterviewClick?.(block)}
+              className="w-full rounded-lg border-l-4 p-2.5 text-sm text-left transition hover:shadow-sm"
+              style={{ borderColor: '#22c55e', backgroundColor: '#f0fdf4' }}
+            >
+              <div className="flex items-center gap-1.5 text-xs font-semibold text-emerald-700">
+                <Clock className="h-3 w-3" />
+                {block.start_time} – {block.end_time}
+              </div>
+              <div className="mt-1 font-semibold text-slate-800 flex items-center gap-1.5">
+                <Handshake className="h-3.5 w-3.5 text-emerald-600" />
+                Entretien : {block.interview.main_subject || 'Sans sujet'}
+              </div>
+              {block.className && <div className="mt-0.5 text-xs text-slate-600">{block.className}</div>}
+            </button>
+          ))}
           {sorted.map((ms) => (
             <div
               key={ms.key}
