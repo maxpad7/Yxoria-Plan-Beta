@@ -3,6 +3,7 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import { Handshake, Pencil, Plus, Search, Trash2, Users, X } from 'lucide-react';
 import AppLayout from '@/components/AppLayout';
 import ConfirmDialog from '@/components/ConfirmDialog';
+import InterviewCommentsSection from '@/components/InterviewCommentsSection';
 import { useAuth } from '@/lib/auth-context';
 import { useSchoolYear } from '@/lib/school-year-context';
 import {
@@ -245,6 +246,7 @@ export default function InterviewPage() {
           {sortedInterviews.map((it) => {
             const stu = studentMap.get(it.student_id);
             const cls = it.class_id ? classMap.get(it.class_id) : null;
+            const cardTeamLabels = (cls?.team ?? []).map((m) => (m.name.trim() ? `${m.role} — ${m.name.trim()}` : m.role));
             return (
               <div key={it.id} className="group rounded-xl border border-slate-200 bg-white p-4 shadow-sm transition hover:shadow-md">
                 <div className="flex items-start justify-between gap-3 mb-2">
@@ -282,6 +284,8 @@ export default function InterviewPage() {
                     <span>Présents : {it.present_people.split('\n').join(', ')}</span>
                   </div>
                 )}
+
+                <InterviewCommentsSection interviewId={it.id} teamLabels={cardTeamLabels} />
               </div>
             );
           })}

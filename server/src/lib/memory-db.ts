@@ -2695,6 +2695,74 @@ class MemoryInterviewModel {
   }
 }
 
+// ─── Interview Comment Model (commentaires d'intervenants, YP-36 Phase 4) ──
+export interface InterviewCommentRecord {
+  id: number;
+  interview_id: number;
+  user_id: number;
+  author: string;
+  role: string;
+  comment_date: string;
+  comment_time: string;
+  content: string;
+  created_at: Date;
+  updated_at: Date;
+}
+
+class MemoryInterviewCommentModel {
+  private records: Map<number, InterviewCommentRecord> = new Map();
+  private nextId = 1;
+
+  async findMany(args?: {
+    where?: { user_id?: number; interview_id?: number };
+    orderBy?: { [key: string]: 'asc' | 'desc' };
+  }): Promise<InterviewCommentRecord[]> {
+    let results = Array.from(this.records.values());
+    if (args?.where?.user_id !== undefined) results = results.filter((r) => r.user_id === args.where!.user_id);
+    if (args?.where?.interview_id !== undefined) results = results.filter((r) => r.interview_id === args.where!.interview_id);
+    if (args?.orderBy) {
+      const key = Object.keys(args.orderBy)[0];
+      const dir = args.orderBy[key];
+      results.sort((a, b) => {
+        const av = a[key as keyof InterviewCommentRecord] as string | number;
+        const bv = b[key as keyof InterviewCommentRecord] as string | number;
+        if (av === bv) return 0;
+        const cmp = av < bv ? -1 : 1;
+        return dir === 'desc' ? -cmp : cmp;
+      });
+    }
+    return results;
+  }
+
+  async findUnique({ where }: { where: { id?: number } }): Promise<InterviewCommentRecord | null> {
+    if (where.id !== undefined) return this.records.get(where.id) ?? null;
+    return null;
+  }
+
+  async create({ data }: { data: Omit<InterviewCommentRecord, 'id' | 'created_at' | 'updated_at'> }): Promise<InterviewCommentRecord> {
+    const id = this.nextId++;
+    const now = new Date();
+    const record: InterviewCommentRecord = { id, ...data, created_at: now, updated_at: now };
+    this.records.set(id, record);
+    return record;
+  }
+
+  async update({ where, data }: { where: { id: number }; data: Partial<Omit<InterviewCommentRecord, 'id' | 'created_at' | 'updated_at'>> }): Promise<InterviewCommentRecord> {
+    const existing = this.records.get(where.id);
+    if (!existing) throw new Error('Record not found');
+    const updated: InterviewCommentRecord = { ...existing, ...data, updated_at: new Date() };
+    this.records.set(where.id, updated);
+    return updated;
+  }
+
+  async delete({ where }: { where: { id: number } }): Promise<InterviewCommentRecord> {
+    const record = this.records.get(where.id);
+    if (!record) throw new Error('Record not found');
+    this.records.delete(record.id);
+    return record;
+  }
+}
+
 // ─── Carnet Note Model (onglet Carnet) ───────────────────────────────
 export interface CarnetNoteRecord {
   id: number;
@@ -3096,6 +3164,7 @@ export interface MemoryPrismaClient {
   daySummary: MemoryDaySummaryModel;
   classTeamMember: MemoryClassTeamMemberModel;
   interview: MemoryInterviewModel;
+  interviewComment: MemoryInterviewCommentModel;
 }
 
 export function createMemoryClient(): MemoryPrismaClient {
@@ -3135,6 +3204,7 @@ export function createMemoryClient(): MemoryPrismaClient {
     daySummary: withGenericCrud(new MemoryDaySummaryModel()),
     classTeamMember: withGenericCrud(new MemoryClassTeamMemberModel()),
     interview: withGenericCrud(new MemoryInterviewModel()),
+    interviewComment: withGenericCrud(new MemoryInterviewCommentModel()),
     $connect: async () => {},
     $disconnect: async () => {},
   };

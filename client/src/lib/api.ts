@@ -997,6 +997,54 @@ export const interviewsApi = {
     request<ApiResponse>(`/interviews/${id}`, { method: 'DELETE' }),
 };
 
+export interface InterviewCommentItem {
+  id: number;
+  interview_id: number;
+  user_id: number;
+  author: string;
+  role: string;
+  comment_date: string;
+  comment_time: string;
+  content: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface InterviewCommentCreateBody {
+  author: string;
+  role: string;
+  comment_date: string;
+  comment_time: string;
+  content: string;
+}
+
+export type InterviewCommentUpdateBody = Partial<InterviewCommentCreateBody>;
+
+export const INTERVIEW_COMMENT_ROLES = [
+  'Titulaire',
+  'Enseignant spécialisé',
+  'Logopédiste',
+  'Psychologue',
+  'Psychomotricien',
+  'AVS',
+  'Intervenant',
+  'Autre',
+] as const;
+
+export const interviewCommentsApi = {
+  list: (interviewId: number) =>
+    request<InterviewCommentItem[]>(`/interview-comments?interview_id=${interviewId}`),
+
+  create: (interviewId: number, body: InterviewCommentCreateBody) =>
+    request<InterviewCommentItem>(`/interview-comments?interview_id=${interviewId}`, { method: 'POST', body: JSON.stringify(body) }),
+
+  update: (id: number, body: InterviewCommentUpdateBody) =>
+    request<InterviewCommentItem>(`/interview-comments/${id}`, { method: 'PUT', body: JSON.stringify(body) }),
+
+  delete: (id: number) =>
+    request<ApiResponse>(`/interview-comments/${id}`, { method: 'DELETE' }),
+};
+
 export const trackingApi = {
   list: (params?: { school_year_id?: number; class_id?: number; student_id?: number; status?: string; source?: string }) => {
     const qs = new URLSearchParams();

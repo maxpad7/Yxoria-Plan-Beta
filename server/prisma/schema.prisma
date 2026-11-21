@@ -44,6 +44,7 @@ model User {
   daySummaries         DaySummary[]
   classTeamMembers     ClassTeamMember[]
   interviews           Interview[]
+  interviewComments    InterviewComment[]
   userPreference       UserPreference?
 
   @@map("users")
@@ -742,8 +743,29 @@ model Interview {
   user    User    @relation(fields: [user_id], references: [id], onDelete: Cascade)
   student Student  @relation(fields: [student_id], references: [id], onDelete: Cascade)
   class   Class?  @relation(fields: [class_id], references: [id], onDelete: SetNull)
+  comments InterviewComment[]
 
   @@index([user_id])
   @@index([student_id])
   @@map("interviews")
+}
+
+model InterviewComment {
+  id            Int      @id @default(autoincrement())
+  interview_id  Int
+  user_id       Int
+  author        String   @default("") @db.VarChar(150)
+  role          String   @default("") @db.VarChar(60)
+  comment_date  String   @default("") @db.VarChar(20)
+  comment_time  String   @default("") @db.VarChar(10)
+  content       String   @db.Text
+  created_at    DateTime @default(now())
+  updated_at    DateTime @updatedAt
+
+  interview Interview @relation(fields: [interview_id], references: [id], onDelete: Cascade)
+  user      User      @relation(fields: [user_id], references: [id], onDelete: Cascade)
+
+  @@index([interview_id])
+  @@index([user_id])
+  @@map("interview_comments")
 }
