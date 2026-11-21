@@ -580,6 +580,8 @@ export interface JournalEntry {
   lesson_date: string;
   status: 'draft' | 'completed';
   content: unknown;
+  class_id?: number | null;
+  owner_user_id?: number | null;
   created_at: string;
   updated_at: string;
 }

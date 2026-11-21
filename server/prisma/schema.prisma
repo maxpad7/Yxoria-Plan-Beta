@@ -290,6 +290,8 @@ model Journal {
   lesson_date  String   @db.VarChar(20)
   status       String   @default("draft") @db.VarChar(20)
   content      Json
+  class_id     Int?
+  owner_user_id Int?
   created_at   DateTime @default(now())
   updated_at   DateTime @updatedAt
 

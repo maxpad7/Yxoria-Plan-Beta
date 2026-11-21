@@ -99,6 +99,9 @@ router.post('/', async (req: AuthedRequest, res: Response) => {
       return res.status(404).json({ error: 'Horaire de classe introuvable ou accès insuffisant' });
     }
 
+    // YP-35 Phase 4 : traçabilité — classe source + enseignant propriétaire de la classe
+    const sourceClass = await (prisma as any).class.findUnique({ where: { id: classSchedule.class_id } });
+
     const existingJournal = await (prisma as any).journal.findFirst({
   where: {
     schedule_id: class_schedule_id,
@@ -115,6 +118,8 @@ if (existingJournal) {
     data: {
       status: status ?? existingJournal.status,
       content: (content ?? {}) as never,
+      ...(classSchedule.class_id !== null && { class_id: classSchedule.class_id }),
+      ...(sourceClass?.user_id != null && { owner_user_id: sourceClass.user_id }),
     },
   });
 } else {
@@ -126,6 +131,8 @@ if (existingJournal) {
       lesson_date,
       status: status ?? 'draft',
       content: (content ?? {}) as never,
+      ...(classSchedule.class_id !== null && { class_id: classSchedule.class_id }),
+      ...(sourceClass?.user_id != null && { owner_user_id: sourceClass.user_id }),
     },
   });
 }

@@ -672,6 +672,8 @@ export interface JournalRecord {
   lesson_date: string;
   status: string;
   content: unknown;
+  class_id?: number | null;
+  owner_user_id?: number | null;
   created_at: Date;
   updated_at: Date;
 }
