@@ -337,6 +337,9 @@ export default function TrackingPage() {
     return (cls?.team ?? []).map((m, i) => ({ id: i, label: m.name ? `${m.role} — ${m.name}` : m.role }));
   }, [form.class_id, classes]);
 
+  // YP-33 P5 : cycle de la classe choisie (réutilisation de la logique Journal / Observations / Évaluations)
+  const formClassCycle = form.class_id ? classes.find((c) => c.id === form.class_id)?.cycle ?? '' : '';
+
   function togglePresentPerson(label: string) {
     setForm((prev) => ({
       ...prev,
@@ -1823,6 +1826,7 @@ ${pdfPrintFooterHtml()}
                 <PerObjectiveSelect
                   selected={form.per_objectives}
                   onChange={(codes) => updateForm('per_objectives', codes)}
+                  defaultCycle={formClassCycle || undefined}
                 />
               </div>
 
