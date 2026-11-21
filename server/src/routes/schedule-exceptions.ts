@@ -59,12 +59,16 @@ router.get('/', async (req: AuthedRequest, res: Response) => {
     }
 
     // Dedup by id across own + shared (shared may re-include items already owned).
+    // scope is not stored in the DB: derive it from class_id (class exception = class linked).
     const seen = new Set<number>();
     const merged = [...ownExceptions, ...sharedExc].filter((e: any) => {
       if (seen.has(e.id)) return false;
       seen.add(e.id);
       return true;
-    });
+    }).map((e: any) => ({
+      ...e,
+      scope: e.class_id !== null && e.class_id !== undefined ? 'class' : 'personal',
+    }));
     return res.json(merged);
   } catch (err) {
     console.error('Get schedule exceptions error:', err);
@@ -90,11 +94,11 @@ router.post('/', async (req: AuthedRequest, res: Response) => {
       return res.status(400).json({ error: 'Une classe est obligatoire pour une exception de classe' });
     }
 
+    // scope is derived from class_id — it is not a database column.
     const exception = await prisma.scheduleException.create({
       data: {
         user_id: req.user!.userId,
         school_year_id: body.school_year_id ?? null,
-        scope,
         title: body.title ?? '',
         type: body.type,
         custom_type: body.custom_type ?? '',
@@ -136,7 +140,6 @@ router.put('/:id', async (req: AuthedRequest, res: Response) => {
       where: { id },
       data: {
         ...(body.school_year_id !== undefined && { school_year_id: body.school_year_id }),
-        ...(body.scope !== undefined && { scope: body.scope }),
         ...(body.title !== undefined && { title: body.title }),
         ...(body.type !== undefined && { type: body.type }),
         ...(body.custom_type !== undefined && { custom_type: body.custom_type }),
