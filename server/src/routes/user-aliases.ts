@@ -11,6 +11,10 @@ import { authMiddleware } from '../middleware/auth.js';
 // l'Alias a donc exactement les mêmes droits que le compte propriétaire.
 const router = Router();
 
+// Toutes les routes de gestion des Alias exigent un compte connecté. La connexion
+// Alias elle-même (tryAliasLogin) est appelée par auth.ts et ne passe pas par ce routeur.
+router.use(authMiddleware);
+
 const SALT_ROUNDS = parseInt(process.env.BCRYPT_SALT_ROUNDS || '10', 10);
 
 // YP-37 Phase 6 : verrouillage après tentatives. 5 échecs en 15 minutes →
@@ -57,7 +61,13 @@ async function aliasSecurityInfo(aliasId: number, is_active: boolean) {
   const lastSuccess = allLogs
     .filter((l) => l.success)
     .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime())[0] ?? null;
-  } catch (err) {
+  return {
+    recent_failures: recentFailures,
+    locked_until: lockedUntil ? lockedUntil.toISOString() : null,
+    status: !is_active ? 'suspended' : lockedUntil ? 'locked' : 'active',
+    last_login_at: lastSuccess ? new Date(lastSuccess.created_at).toISOString() : null,
+  };
+} catch (err) {
     console.error('Alias security info error:', err);
     // En cas d'échec de lecture de l'historique, on n'empêche pas l'usage de l'app :
     // état « actif » sans statistiques (même philosophie que la journalisation P5).
@@ -71,7 +81,7 @@ router.get('/', async (req: Request, res: Response) => {
     const userId = (req as any).user?.userId;
     if (!userId) return res.status(401).json({ error: 'Non authentifié' });
     const aliases = await prisma.userAlias.findMany({ where: { owner_user_id: userId } });
-    const enriched = await Promise.all(aliases.map(async (a) => ({
+    const enriched = await Promise.all(aliases.map(async (a: any) => ({
       ...aliasToJson(a),
       ...(await aliasSecurityInfo(a.id, a.is_active)),
     })));
@@ -201,7 +211,7 @@ router.get('/login-logs/history', async (req: Request, res: Response) => {
     if (!userId) return res.status(401).json({ error: 'Non authentifié' });
 
     const aliases = await prisma.userAlias.findMany({ where: { owner_user_id: userId } });
-    const aliasById = new Map(aliases.map((a) => [a.id, a]));
+    const aliasById = new Map(aliases.map((a: any) => [a.id, a]));
 
     const logs = await (prisma as any).aliasLoginLog.findMany({ take: 200 });
     const visible = (logs as { id: number; alias_id: number; success: boolean; created_at: string }[])
@@ -211,7 +221,7 @@ router.get('/login-logs/history', async (req: Request, res: Response) => {
     return res.json(visible.map((l) => ({
       id: l.id,
       alias_id: l.alias_id,
-      alias_email: aliasById.get(l.alias_id)?.email ?? '',
+      alias_email: (aliasById.get(l.alias_id) as any)?.email ?? '',
       success: l.success,
       created_at: l.created_at,
     })));
