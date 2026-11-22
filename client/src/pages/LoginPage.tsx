@@ -18,8 +18,9 @@ export default function LoginPage() {
     setLoading(true);
 
     try {
-      await login(email, password);
-      navigate('/');
+      const res = await login(email, password);
+      // Phase 7 : un compte Alias arrive directement sur l'Assistant de remplacement.
+      navigate(res?.alias ? '/assistant' : '/');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Erreur de connexion');
     } finally {

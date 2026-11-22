@@ -25,7 +25,7 @@ interface AuthContextValue {
   canAccess: (module: string) => boolean;
   allowedClasses: number[] | null;
   canAccessClass: (classId: number | null | undefined) => boolean;
-  login: (email: string, password: string) => Promise<void>;
+  login: (email: string, password: string) => Promise<AuthResponse>;
   register: (firstname: string, lastname: string, email: string, password: string) => Promise<void>;
   logout: () => void;
 }
@@ -100,6 +100,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   async function login(email: string, password: string) {
     const res = await authApi.login({ email, password });
     handleAuthSuccess(res.token, res.user, res);
+    // Phase 7 : retour de la réponse brute pour que l'écran de connexion
+    // puisse rediriger un Alias directement vers l'Assistant de remplacement.
+    return res;
   }
 
   async function register(firstname: string, lastname: string, email: string, password: string) {
