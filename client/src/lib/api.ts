@@ -701,6 +701,7 @@ export interface ObservationItem {
   observation_text: string;
   written_by: string;
   present_people: string;
+  important_for_replacement: boolean | null;
   created_at: string;
   updated_at: string;
 }
@@ -722,6 +723,7 @@ export interface ObservationCreateBody {
   observation_text?: string;
   written_by?: string;
   present_people?: string;
+  important_for_replacement?: boolean;
 }
 
 export type ObservationUpdateBody = Partial<ObservationCreateBody>;
@@ -1004,6 +1006,7 @@ export interface TrackingItem {
   operational_objectives: string;
   written_by: string;
   present_people: string;
+  important_for_replacement: boolean | null;
   created_at: string;
   updated_at: string;
 }
@@ -1026,6 +1029,7 @@ export interface TrackingCreateBody {
   operational_objectives?: string;
   written_by?: string;
   present_people?: string;
+  important_for_replacement?: boolean;
 }
 
 export type TrackingUpdateBody = Partial<TrackingCreateBody>;
@@ -1045,6 +1049,7 @@ export interface InterviewItem {
   present_people: string;
   purposes: string;
   report: string;
+  important_for_replacement: boolean | null;
   created_at: string;
   updated_at: string;
   can_edit?: boolean;
@@ -1060,6 +1065,7 @@ export type InterviewCreateBody = {
   present_people?: string;
   purposes?: string;
   report?: string;
+  important_for_replacement?: boolean;
 };
 
 export type InterviewUpdateBody = Partial<InterviewCreateBody>;
@@ -1744,6 +1750,7 @@ export interface CarnetNoteItem {
   id: number;
   user_id: number;
   content: string;
+  important_for_replacement: boolean | null;
   created_at: string;
   updated_at: string;
 }
@@ -1752,10 +1759,10 @@ export const carnetApi = {
   list: () =>
     request<CarnetNoteItem[]>('/carnet'),
 
-  create: (body: { content: string }) =>
+  create: (body: { content: string; important_for_replacement?: boolean }) =>
     request<CarnetNoteItem>('/carnet', { method: 'POST', body: JSON.stringify(body) }),
 
-  update: (id: number, body: { content: string }) =>
+  update: (id: number, body: { content: string; important_for_replacement?: boolean }) =>
     request<CarnetNoteItem>(`/carnet/${id}`, { method: 'PUT', body: JSON.stringify(body) }),
 
   delete: (id: number) =>

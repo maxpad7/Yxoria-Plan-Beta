@@ -61,6 +61,7 @@ interface TrackingForm {
   operational_objectives: string;
   written_by: string;
   present_people: string[];
+  important_for_replacement: boolean;
 }
 
 function emptyForm(): TrackingForm {
@@ -82,6 +83,7 @@ function emptyForm(): TrackingForm {
     operational_objectives: '',
     written_by: '',
     present_people: [],
+    important_for_replacement: false,
   };
 }
 
@@ -265,6 +267,7 @@ export default function TrackingPage() {
       operational_objectives: trk.operational_objectives ?? '',
       written_by: trk.written_by ?? '',
       present_people: (trk.present_people ?? '').split('\n').filter(Boolean),
+      important_for_replacement: trk.important_for_replacement ?? false,
     });
     setCustomLabelEditing(trk.status === CUSTOM_STATUS_KEY);
     setModalOpen(true);
@@ -289,6 +292,7 @@ export default function TrackingPage() {
         operational_objectives: form.operational_objectives,
         written_by: form.written_by.trim(),
         present_people: form.present_people.join('\n'),
+        important_for_replacement: form.important_for_replacement,
       };
 
       if (editingTrk) {
@@ -1897,6 +1901,21 @@ ${pdfPrintFooterHtml()}
                   />
                 )}
               </div>
+            </div>
+
+            <div className="rounded-xl border border-danger-200 bg-danger-50 p-4">
+              <label className="flex items-start gap-3 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={form.important_for_replacement}
+                  onChange={(e) => updateForm('important_for_replacement', e.target.checked)}
+                  className="mt-0.5 h-4 w-4 rounded border-slate-300 text-danger-600 focus:ring-danger-400"
+                />
+                <span>
+                  <span className="block text-sm font-semibold text-danger-800">Important pour le remplaçant</span>
+                  <span className="block text-xs text-danger-600">Coché, cette information sera affichée en tête de l'assistant de remplacement et du dossier PDF.</span>
+                </span>
+              </label>
             </div>
 
             <div className="sticky bottom-0 z-10 flex items-center justify-end gap-3 border-t border-slate-100 px-6 py-4 bg-white">

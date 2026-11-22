@@ -359,6 +359,7 @@ model Observation {
   // YP-34 Phase 2 : auteur et personnes présentes
   written_by        String   @default("") @db.VarChar(150)
   present_people    String   @default("") @db.Text
+  important_for_replacement Boolean?
   created_at        DateTime @default(now())
   updated_at        DateTime @updatedAt
 
@@ -488,6 +489,7 @@ model Tracking {
   operational_objectives String @default("") @db.Text
   written_by          String   @default("") @db.VarChar(150)
   present_people      String   @default("") @db.Text
+  important_for_replacement Boolean?
   created_at          DateTime @default(now())
   updated_at          DateTime @updatedAt
 
@@ -725,6 +727,7 @@ model CarnetNote {
   id         Int      @id @default(autoincrement())
   user_id    Int
   content    String   @db.Text
+  important_for_replacement Boolean?
   created_at DateTime @default(now())
   updated_at DateTime @updatedAt
 
@@ -779,6 +782,7 @@ model Interview {
   present_people String   @default("") @db.Text
   purposes       String   @default("") @db.Text
   report         String   @default("") @db.Text
+  important_for_replacement Boolean?
   created_at     DateTime @default(now())
   updated_at     DateTime @updatedAt
 

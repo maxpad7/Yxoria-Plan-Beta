@@ -25,6 +25,7 @@ interface TrackingBody {
   operational_objectives?: string;
   written_by?: string;
   present_people?: string;
+  important_for_replacement?: boolean;
 }
 
 router.get('/', async (req: AuthedRequest, res: Response) => {
@@ -110,6 +111,7 @@ router.post('/', async (req: AuthedRequest, res: Response) => {
             operational_objectives: body.operational_objectives ?? '',
             written_by: body.written_by ?? '',
             present_people: body.present_people ?? '',
+            important_for_replacement: body.important_for_replacement ?? false,
           },
         });
         created.push(tracking);
@@ -140,6 +142,7 @@ router.post('/', async (req: AuthedRequest, res: Response) => {
         operational_objectives: body.operational_objectives ?? '',
         written_by: body.written_by ?? '',
         present_people: body.present_people ?? '',
+        important_for_replacement: body.important_for_replacement ?? false,
       },
     });
 
@@ -181,6 +184,7 @@ router.put('/:id', async (req: AuthedRequest, res: Response) => {
         ...(body.operational_objectives !== undefined && { operational_objectives: body.operational_objectives }),
         ...(body.written_by !== undefined && { written_by: body.written_by }),
         ...(body.present_people !== undefined && { present_people: body.present_people }),
+        ...(body.important_for_replacement !== undefined && { important_for_replacement: body.important_for_replacement }),
       },
     });
 

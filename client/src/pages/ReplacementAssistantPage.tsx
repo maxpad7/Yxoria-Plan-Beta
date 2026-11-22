@@ -1,7 +1,7 @@
 import { useState, useEffect, useMemo, useCallback } from 'react';
 import {
   Calendar, Clock, BookCheck, Handshake, BellRing, BookHeart,
-  ChevronLeft, ChevronRight, NotebookPen, Loader2, CalendarX2, ClipboardCheck, Users, FileDown,
+  ChevronLeft, ChevronRight, NotebookPen, Loader2, CalendarX2, ClipboardCheck, Users, FileDown, AlertTriangle,
 } from 'lucide-react';
 import AppLayout from '@/components/AppLayout';
 import { useAuth } from '@/lib/auth-context';
@@ -397,6 +397,62 @@ export default function ReplacementAssistantPage() {
     return rows.sort((x, y) => x.name.localeCompare(y.name));
   }, [data, date, students, canAccessClass]);
 
+  // ─── Informations critiques (Phase 5) : uniquement les éléments explicitement cochés
+  // « Important pour le remplaçant » + les rappels du jour. Aucune interprétation.
+  // Tri : 1. entretiens · 2. éléments marqués importants (carnet, observations, suivis) · 3. rappels du jour.
+  const criticalItems = useMemo(() => {
+    if (!data) return [];
+    const minDate = shiftDate(date, -7);
+    const items: { icon: string; text: string }[] = [];
+    for (const it of data.interviews) {
+      if (!it.important_for_replacement) continue;
+      if (it.interview_date > date || it.interview_date < minDate) continue;
+      if (it.class_id !== null && !canAccessClass(it.class_id)) continue;
+      const student = students.find((s) => s.id === it.student_id);
+      const name = student ? `${student.firstname} ${student.lastname}` : `élève #${it.student_id}`;
+      items.push({
+        icon: 'interview',
+        text: `Entretien le ${it.interview_date}${it.interview_time ? ` à ${it.interview_time}` : ''} — ${name}${it.main_subject ? ` : ${it.main_subject}` : ''}${it.report ? ` — ${it.report.length > 120 ? `${it.report.slice(0, 120)}…` : it.report}` : ''}`,
+      });
+    }
+    for (const n of data.notes) {
+      if (!n.important_for_replacement) continue;
+      const d = n.created_at.slice(0, 10);
+      if (d > date || d < minDate) continue;
+      items.push({ icon: 'note', text: `Carnet (${d}) — ${n.content.length > 140 ? `${n.content.slice(0, 140)}…` : n.content}` });
+    }
+    for (const o of data.observations) {
+      if (!o.important_for_replacement) continue;
+      if (o.observation_date > date || o.observation_date < minDate) continue;
+      if (o.class_id !== null && !canAccessClass(o.class_id)) continue;
+      const student = students.find((s) => s.id === o.student_id);
+      const name = student ? student.firstname : `élève #${o.student_id}`;
+      const text = o.observation_text.trim();
+      items.push({
+        icon: 'observation',
+        text: `Observation (${o.observation_date}) — ${name} : ${text.length > 120 ? `${text.slice(0, 120)}…` : text}`,
+      });
+    }
+    for (const t of data.trackings) {
+      if (!t.important_for_replacement) continue;
+      if (t.tracking_date > date || t.tracking_date < minDate) continue;
+      if (t.class_id !== null && !canAccessClass(t.class_id)) continue;
+      const student = students.find((s) => s.id === t.student_id);
+      const name = student ? student.firstname : `élève #${t.student_id}`;
+      const text = (t.description || t.title).trim();
+      items.push({
+        icon: 'tracking',
+        text: `Suivi (${t.tracking_date}) — ${name} : ${text.length > 120 ? `${text.slice(0, 120)}…` : text}`,
+      });
+    }
+    for (const r of data.reminders) {
+      if (r.reminder_date !== date) continue;
+      if (r.class_id !== null && r.class_id !== undefined && !canAccessClass(r.class_id)) continue;
+      items.push({ icon: 'reminder', text: r.title });
+    }
+    return items;
+  }, [data, date, students, canAccessClass]);
+
   // ─── Dossier remplaçant (Phase 4) : impression PDF de la vue, mêmes données que l'écran. ───
   function generateDossierPdf() {
     if (!data) return;
@@ -414,6 +470,9 @@ export default function ReplacementAssistantPage() {
       return `<h2>${esc(title)} (${rows.length})</h2>${items}`;
     };
 
+    const criticalHtml = criticalItems.length > 0
+      ? `<h2 class="critical-title">Informations critiques (${criticalItems.length})</h2><ul class="critical-list">${criticalItems.map((c) => `<li>${esc(c.text)}</li>`).join('')}</ul>`
+      : '';
     const highlightsHtml = highlights.length > 0
       ? `<h2>À retenir aujourd'hui (${highlights.length})</h2><ul>${highlights.map((h) => `<li>${esc(h.text)}</li>`).join('')}</ul>`
       : '';
@@ -428,7 +487,7 @@ export default function ReplacementAssistantPage() {
       ? `<div class="item"><div class="item-head"><span class="item-title">Résumé de la journée</span></div><div class="item-detail">${esc(daySummary.content)}</div></div>`
       : '';
     const carnetRows = dayNotes.length === 0 && !daySummary ? [] : dayNotes;
-    const emptyHtml = highlightsHtml === '' && watchHtml === '' && daySchedule.length === 0 && dayJournal.length === 0
+    const emptyHtml = criticalHtml === '' && highlightsHtml === '' && watchHtml === '' && daySchedule.length === 0 && dayJournal.length === 0
       && dayHomeworks.length === 0 && dayInterviews.length === 0 && dayReminders.length === 0
       && carnetRows.length === 0
       ? '<p class="empty">Aucune donnée pour cette journée.</p>'
@@ -459,6 +518,9 @@ export default function ReplacementAssistantPage() {
   .watch ul { margin: 2px 0 0 18px; }
   .watch li { font-size: 11px; color: #475569; }
   .empty { font-size: 13px; color: #64748b; margin-top: 16px; }
+  .critical-title { color: #b91c1c; border-bottom-color: #fecaca; }
+  .critical-list { margin: 0 0 4px 18px; }
+  .critical-list li { color: #b91c1c; font-weight: 500; }
   @media print {
     body { padding: 0; }
     @page { size: A4 portrait; }
@@ -473,6 +535,7 @@ export default function ReplacementAssistantPage() {
     <div class="date">${esc(dateLabel)}</div>
   </div>
   ${emptyHtml}
+  ${criticalHtml}
   ${section('Horaire du jour', daySchedule)}
   ${section('Journal du jour', dayJournal)}
   ${section('Devoirs du jour', dayHomeworks)}
@@ -577,6 +640,27 @@ export default function ReplacementAssistantPage() {
         <div className="rounded-2xl border border-danger-200 bg-danger-50 p-6 text-sm text-danger-700">
           {error}
         </div>
+      )}
+
+      {!loading && !error && data && criticalItems.length > 0 && (
+        <section className="mb-6 rounded-2xl border-2 border-danger-300 bg-gradient-to-r from-danger-50 via-white to-white p-5 animate-fade-in shadow-sm">
+          <header className="flex items-center gap-2 mb-3">
+            <AlertTriangle className="h-5 w-5 text-danger-600" />
+            <h2 className="text-sm font-bold uppercase tracking-wide text-danger-800">Informations critiques</h2>
+            <span className="ml-auto text-xs text-danger-600">{criticalItems.length}</span>
+          </header>
+          <ul className="space-y-2">
+            {criticalItems.map((c, i) => {
+              const Icon = HIGHLIGHT_ICONS[c.icon] ?? AlertTriangle;
+              return (
+                <li key={i} className="flex items-start gap-2.5 text-sm leading-relaxed text-slate-900">
+                  <Icon className="mt-0.5 h-4 w-4 flex-shrink-0 text-danger-600" />
+                  <span>{c.text}</span>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
       )}
 
       {!loading && !error && data && highlights.length > 0 && (

@@ -28,6 +28,7 @@ interface InterviewForm {
   present_people: string[];
   purposes: string;
   report: string;
+  important_for_replacement: boolean;
 }
 
 // YP-36 correctif : participants fixes + « Autre » (précision stockée en ligne « Autre — … »)
@@ -45,6 +46,7 @@ function emptyForm(): InterviewForm {
     present_people: [],
     purposes: '',
     report: '',
+    important_for_replacement: false,
   };
 }
 
@@ -187,6 +189,7 @@ export default function InterviewPage() {
       present_people: (it.present_people ?? '').split('\n').filter(Boolean),
       purposes: it.purposes,
       report: it.report,
+      important_for_replacement: it.important_for_replacement ?? false,
     });
     const otherLine = (it.present_people ?? '').split('\n').find((l) => l.startsWith(OTHER_PREFIX));
     setOtherDetail(otherLine ? otherLine.slice(OTHER_PREFIX.length) : '');
@@ -209,6 +212,7 @@ export default function InterviewPage() {
         present_people: [...withoutOther, ...otherLines].join('\n'),
         purposes: form.purposes,
         report: form.report,
+        important_for_replacement: form.important_for_replacement,
       };
       if (editingId) {
         await interviewsApi.update(editingId, body);
@@ -477,6 +481,21 @@ export default function InterviewPage() {
                   rows={5}
                   className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-700 focus:border-primary-400 focus:outline-none focus:ring-1 focus:ring-primary-400"
                 />
+              </div>
+
+              <div className="rounded-xl border border-danger-200 bg-danger-50 p-4">
+                <label className="flex items-start gap-3 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={form.important_for_replacement}
+                    onChange={(e) => updateForm('important_for_replacement', e.target.checked)}
+                    className="mt-0.5 h-4 w-4 rounded border-slate-300 text-danger-600 focus:ring-danger-400"
+                  />
+                  <span>
+                    <span className="block text-sm font-semibold text-danger-800">Important pour le remplaçant</span>
+                    <span className="block text-xs text-danger-600">Coché, cet entretien sera affiché en tête de l'assistant de remplacement et du dossier PDF.</span>
+                  </span>
+                </label>
               </div>
             </div>
 

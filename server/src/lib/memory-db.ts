@@ -915,6 +915,7 @@ export interface ObservationRecord {
   // YP-34 Phase 2 : auteur et personnes présentes
   written_by: string;
   present_people: string;
+  important_for_replacement: boolean | null;
   created_at: Date;
   updated_at: Date;
 }
@@ -1442,6 +1443,7 @@ export interface TrackingRecord {
   operational_objectives: string;
   written_by: string;
   present_people: string;
+  important_for_replacement: boolean | null;
   created_at: Date;
   updated_at: Date;
 }
@@ -2641,6 +2643,7 @@ export interface InterviewRecord {
   present_people: string;
   purposes: string;
   report: string;
+  important_for_replacement: boolean | null;
   created_at: Date;
   updated_at: Date;
 }
@@ -2773,6 +2776,7 @@ export interface CarnetNoteRecord {
   id: number;
   user_id: number;
   content: string;
+  important_for_replacement: boolean | null;
   created_at: Date;
   updated_at: Date;
 }

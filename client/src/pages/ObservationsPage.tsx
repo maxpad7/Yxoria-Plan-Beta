@@ -52,6 +52,7 @@ interface ObservationForm {
   observation_text: string;
   written_by: string;
   present_people: string[];
+  important_for_replacement: boolean;
 }
 
 function emptyForm(): ObservationForm {
@@ -72,6 +73,7 @@ function emptyForm(): ObservationForm {
     observation_text: '',
     written_by: '',
     present_people: [],
+    important_for_replacement: false,
   };
 }
 
@@ -224,6 +226,7 @@ export default function ObservationsPage() {
       observation_text: obs.observation_text,
       written_by: obs.written_by ?? '',
       present_people: obs.present_people ? obs.present_people.split('\n').filter(Boolean) : [],
+      important_for_replacement: obs.important_for_replacement ?? false,
     });
     setModalOpen(true);
   }
@@ -251,6 +254,7 @@ export default function ObservationsPage() {
           observation_text: form.observation_text,
           written_by: form.written_by.trim(),
           present_people: form.present_people.join('\n'),
+          important_for_replacement: form.important_for_replacement,
         };
         if (editingObs && ids.length === 1) {
           await observationsApi.update(editingObs.id, body);
@@ -1095,6 +1099,21 @@ ${pdfPrintFooterHtml()}
                     </div>
                   )}
                 </div>
+              </div>
+
+              <div className="rounded-xl border border-danger-200 bg-danger-50 p-4">
+                <label className="flex items-start gap-3 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={form.important_for_replacement}
+                    onChange={(e) => updateForm('important_for_replacement', e.target.checked)}
+                    className="mt-0.5 h-4 w-4 rounded border-slate-300 text-danger-600 focus:ring-danger-400"
+                  />
+                  <span>
+                    <span className="block text-sm font-semibold text-danger-800">Important pour le remplaçant</span>
+                    <span className="block text-xs text-danger-600">Coché, cette information sera affichée en tête de l'assistant de remplacement et du dossier PDF.</span>
+                  </span>
+                </label>
               </div>
             </div>
 

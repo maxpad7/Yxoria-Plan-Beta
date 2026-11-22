@@ -8,6 +8,7 @@ router.use(authMiddleware);
 
 interface CarnetBody {
   content?: string;
+  important_for_replacement?: boolean;
 }
 
 router.get('/', async (req: AuthedRequest, res: Response) => {
@@ -34,6 +35,7 @@ router.post('/', async (req: AuthedRequest, res: Response) => {
       data: {
         user_id: req.user!.userId,
         content: body.content.trim(),
+        important_for_replacement: body.important_for_replacement ?? false,
       } as never,
     });
 
@@ -64,6 +66,7 @@ router.put('/:id', async (req: AuthedRequest, res: Response) => {
       where: { id } as never,
       data: {
         ...(body.content !== undefined && { content: body.content.trim() }),
+        ...(body.important_for_replacement !== undefined && { important_for_replacement: body.important_for_replacement }),
       } as never,
     });
 

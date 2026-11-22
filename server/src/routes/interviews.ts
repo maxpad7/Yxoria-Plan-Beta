@@ -17,6 +17,7 @@ interface InterviewBody {
   present_people?: string;
   purposes?: string;
   report?: string;
+  important_for_replacement?: boolean;
 }
 
 router.get('/', async (req: AuthedRequest, res: Response) => {
@@ -103,6 +104,7 @@ router.post('/', async (req: AuthedRequest, res: Response) => {
         present_people: body.present_people ?? '',
         purposes: body.purposes ?? '',
         report: body.report ?? '',
+        important_for_replacement: body.important_for_replacement ?? false,
       },
     });
 
@@ -139,6 +141,7 @@ router.put('/:id', async (req: AuthedRequest, res: Response) => {
         ...(body.present_people !== undefined && { present_people: body.present_people }),
         ...(body.purposes !== undefined && { purposes: body.purposes }),
         ...(body.report !== undefined && { report: body.report }),
+        ...(body.important_for_replacement !== undefined && { important_for_replacement: body.important_for_replacement }),
       },
     });
 

@@ -37,10 +37,12 @@ export default function CarnetPage() {
   const [search, setSearch] = useState('');
 
   const [newContent, setNewContent] = useState('');
+  const [newImportant, setNewImportant] = useState(false);
   const [creating, setCreating] = useState(false);
 
   const [editId, setEditId] = useState<number | null>(null);
   const [editContent, setEditContent] = useState('');
+  const [editImportant, setEditImportant] = useState(false);
   const [saving, setSaving] = useState(false);
 
   // ─── Résumés de journée ───
@@ -97,8 +99,9 @@ export default function CarnetPage() {
     if (!content || creating) return;
     try {
       setCreating(true);
-      await carnetApi.create({ content });
+      await carnetApi.create({ content, important_for_replacement: newImportant });
       setNewContent('');
+      setNewImportant(false);
       await loadNotes();
     } catch {
       setError("Impossible d'enregistrer la note.");
@@ -110,6 +113,7 @@ export default function CarnetPage() {
   function startEdit(note: CarnetNoteItem) {
     setEditId(note.id);
     setEditContent(note.content);
+    setEditImportant(note.important_for_replacement ?? false);
   }
 
   function cancelEdit() {
@@ -123,7 +127,7 @@ export default function CarnetPage() {
     if (!content) return;
     try {
       setSaving(true);
-      await carnetApi.update(editId, { content });
+      await carnetApi.update(editId, { content, important_for_replacement: editImportant });
       cancelEdit();
       await loadNotes();
     } catch {
@@ -265,6 +269,15 @@ export default function CarnetPage() {
               rows={3}
               className="input-base resize-y"
             />
+            <label className="mt-2 flex items-center gap-2 text-sm text-danger-700">
+              <input
+                type="checkbox"
+                checked={newImportant}
+                onChange={(e) => setNewImportant(e.target.checked)}
+                className="h-4 w-4 rounded border-slate-300 text-danger-600 focus:ring-danger-400"
+              />
+              Important pour le remplaçant
+            </label>
             <div className="mt-3 flex items-center justify-end gap-3">
               {newContent.trim() && (
                 <button
@@ -320,6 +333,15 @@ export default function CarnetPage() {
                           autoFocus
                           className="input-base resize-y"
                         />
+                        <label className="flex items-center gap-2 text-sm text-danger-700">
+                          <input
+                            type="checkbox"
+                            checked={editImportant}
+                            onChange={(e) => setEditImportant(e.target.checked)}
+                            className="h-4 w-4 rounded border-slate-300 text-danger-600 focus:ring-danger-400"
+                          />
+                          Important pour le remplaçant
+                        </label>
                         <div className="flex items-center justify-end gap-2">
                           <button
                             onClick={cancelEdit}
