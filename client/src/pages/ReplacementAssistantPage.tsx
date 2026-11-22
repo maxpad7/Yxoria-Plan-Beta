@@ -1,0 +1,434 @@
+import { useState, useEffect, useMemo, useCallback } from 'react';
+import {
+  Calendar, Clock, BookCheck, Handshake, BellRing, BookHeart,
+  ChevronLeft, ChevronRight, NotebookPen, Loader2, CalendarX2,
+} from 'lucide-react';
+import AppLayout from '@/components/AppLayout';
+import { useAuth } from '@/lib/auth-context';
+import { useSchoolYear } from '@/lib/school-year-context';
+import {
+  schedulesApi, homeworkApi, interviewsApi, remindersApi,
+  carnetApi, daySummariesApi, journalApi,
+  type ScheduleItem, type ClassScheduleItem, type HomeworkItem,
+  type InterviewItem, type ReminderItem, type CarnetNoteItem,
+  type DaySummaryItem, type JournalEntry, type ClassItem,
+} from '@/lib/api';
+import { classesApi, type StudentItem } from '@/lib/api';
+import { studentsApi } from '@/lib/api';
+import type { LessonContent } from '@/lib/journal-types';
+
+// YP — Assistant de remplacement, Phase 1 : vue LECTURE SEULE d'une journée.
+// Aucune écriture, aucune modification des modules existants, aucune migration.
+
+const DAY_NAMES = ['Lundi', 'Mardi', 'Mercredi', 'Jeudi', 'Vendredi'];
+
+function toISODate(d: Date): string {
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+function todayISO(): string {
+  return toISODate(new Date());
+}
+
+function shiftDate(iso: string, days: number): string {
+  const d = new Date(iso + 'T00:00:00');
+  d.setDate(d.getDate() + days);
+  return toISODate(d);
+}
+
+function mondayOf(iso: string): string {
+  const d = new Date(iso + 'T00:00:00');
+  const dow = d.getDay(); // 0 = dimanche
+  const diff = dow === 0 ? -6 : 1 - dow;
+  d.setDate(d.getDate() + diff);
+  return toISODate(d);
+}
+
+function dayNameOf(iso: string): string {
+  const d = new Date(iso + 'T00:00:00');
+  const dow = d.getDay();
+  return DAY_NAMES[dow === 0 ? -1 : dow - 1] ?? '';
+}
+
+function formatDateFr(iso: string): string {
+  const d = new Date(iso + 'T00:00:00');
+  return d.toLocaleDateString('fr-FR', { weekday: 'long', day: '2-digit', month: '2-digit', year: 'numeric' });
+}
+
+function timeOfDatetime(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+}
+
+interface AssistantData {
+  schedules: ScheduleItem[];
+  classSchedules: ClassScheduleItem[];
+  journal: JournalEntry[];
+  homeworks: HomeworkItem[];
+  interviews: InterviewItem[];
+  reminders: ReminderItem[];
+  notes: CarnetNoteItem[];
+  summaries: DaySummaryItem[];
+}
+
+interface Row {
+  time: string;
+  title: string;
+  detail: string;
+  kind: 'lesson' | 'journal' | 'homework' | 'interview' | 'reminder' | 'note';
+}
+
+const KIND_STYLES: Record<Row['kind'], { bg: string; label: string }> = {
+  lesson: { bg: 'bg-primary-50 border-primary-200', label: 'Horaire' },
+  journal: { bg: 'bg-secondary-50 border-secondary-200', label: 'Journal' },
+  homework: { bg: 'bg-amber-50 border-amber-200', label: 'Devoir' },
+  interview: { bg: 'bg-rose-50 border-rose-200', label: 'Entretien' },
+  reminder: { bg: 'bg-orange-50 border-orange-200', label: 'Rappel' },
+  note: { bg: 'bg-slate-50 border-slate-200', label: 'Carnet' },
+};
+
+export default function ReplacementAssistantPage() {
+  const { canAccessClass } = useAuth();
+  const { activeYear } = useSchoolYear();
+  const [date, setDate] = useState<string>(todayISO());
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [data, setData] = useState<AssistantData | null>(null);
+  const [classes, setClasses] = useState<ClassItem[]>([]);
+  const [students, setStudents] = useState<StudentItem[]>([]);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    setError('');
+    try {
+      const [schedules, classSchedules, homeworks, interviews, reminders, notes, summaries] = await Promise.all([
+        schedulesApi.list(),
+        schedulesApi.listClassSchedules(),
+        homeworkApi.list(),
+        interviewsApi.list(),
+        remindersApi.list(),
+        carnetApi.list(),
+        daySummariesApi.list(),
+      ]);
+      // Journal : liste complète (une seule requête) puis filtrage par date côté client.
+      const journalEntries = await journalApi.listAll().catch(() => [] as JournalEntry[]);
+      setClasses(await classesApi.list().catch(() => []));
+      setStudents(await studentsApi.list().catch(() => []));
+      setData({ schedules, classSchedules, journal: journalEntries, homeworks, interviews, reminders, notes, summaries });
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Erreur lors du chargement');
+      setData(null);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => { load(); }, [load]);
+
+  // week_start de la semaine contenant la date affichée.
+  const weekStart = useMemo(() => mondayOf(date), [date]);
+
+  const dayName = useMemo(() => dayNameOf(date), [date]);
+
+  // ─── Horaire du jour (créneaux de classe pour ce jour de semaine) ───
+  const daySchedule = useMemo(() => {
+    if (!data || !dayName) return [];
+    const rows: Row[] = [];
+    for (const cs of data.classSchedules) {
+      if (!canAccessClass(cs.class_id)) continue;
+      const cls = classes.find((c) => c.id === cs.class_id);
+      for (const slot of cs.slots) {
+        if (slot.day !== dayName) continue;
+        const disc = slot.discipline === 'Autres' && slot.custom_discipline ? slot.custom_discipline : slot.discipline;
+        rows.push({
+          time: `${slot.start_time} – ${slot.end_time}`,
+          title: cls?.name ?? 'Classe',
+          detail: [disc || 'Créneau', slot.room ? `Salle : ${slot.room}` : ''].filter(Boolean).join(' · '),
+          kind: 'lesson',
+        });
+      }
+    }
+    return rows.sort((x, y) => x.time.localeCompare(y.time));
+  }, [data, dayName, classes, canAccessClass]);
+
+  // ─── Journal du jour (entrées existantes pour cette date) ───
+  const dayJournal = useMemo(() => {
+    if (!data) return [];
+    const rows: Row[] = [];
+    for (const entry of data.journal) {
+      if (entry.lesson_date !== date) continue;
+      const cs = data.classSchedules.find((c) => c.id === entry.class_schedule_id);
+      if (cs && !canAccessClass(cs.class_id)) continue;
+      const slot = cs?.slots.find((s) => s.id === entry.slot_id);
+      const cls = classes.find((c) => c.id === cs?.class_id);
+      const content = entry.content as Partial<LessonContent> | null;
+      const disc = slot?.discipline === 'Autres' && (content?.custom_discipline || slot?.custom_discipline)
+        ? (content?.custom_discipline || slot?.custom_discipline)
+        : (slot?.discipline || '');
+      rows.push({
+        time: slot ? `${slot.start_time} – ${slot.end_time}` : '—',
+        title: `${cls?.name ?? 'Classe'} · ${disc || 'Leçon'}`,
+        detail: [
+          entry.status === 'completed' ? 'Leçon terminée' : 'Brouillon',
+          content?.specifics?.trim() || '',
+          content?.operational_objectives?.trim() || '',
+          content?.main_activity?.trim() || '',
+        ].filter(Boolean).join(' · '),
+        kind: 'journal',
+      });
+    }
+    return rows.sort((x, y) => x.time.localeCompare(y.time));
+  }, [data, date, classes, canAccessClass]);
+
+  // ─── Devoirs du jour (semaine correspondante + jour de semaine) ───
+  const dayHomeworks = useMemo(() => {
+    if (!data || !dayName) return [];
+    const rows: Row[] = [];
+    for (const hw of data.homeworks) {
+      if (hw.week_start !== weekStart || hw.day_of_week !== dayName) continue;
+      if (!canAccessClass(hw.class_id)) continue;
+      const cls = classes.find((c) => c.id === hw.class_id);
+      const disc = hw.discipline === 'Autres' && hw.custom_discipline ? hw.custom_discipline : hw.discipline;
+      rows.push({
+        time: '',
+        title: `${cls?.name ?? 'Classe'} · ${disc}`,
+        detail: [hw.homework_type, hw.content].filter(Boolean).join(' — '),
+        kind: 'homework',
+      });
+    }
+    return rows.sort((x, y) => x.title.localeCompare(y.title));
+  }, [data, date, weekStart, dayName, classes, canAccessClass]);
+
+  // ─── Entretiens du jour ───
+  const dayInterviews = useMemo(() => {
+    if (!data) return [];
+    const rows: Row[] = [];
+    for (const it of data.interviews) {
+      if (it.interview_date !== date) continue;
+      if (it.class_id !== null && !canAccessClass(it.class_id)) continue;
+      const student = students.find((s) => s.id === it.student_id);
+      const name = student ? `${student.firstname} ${student.lastname}` : `Élève #${it.student_id}`;
+      rows.push({
+        time: it.interview_time || '',
+        title: name,
+        detail: [it.main_subject, it.present_people].filter(Boolean).join(' · '),
+        kind: 'interview',
+      });
+    }
+    return rows.sort((x, y) => x.time.localeCompare(y.time) || x.title.localeCompare(y.title));
+  }, [data, date, students, canAccessClass]);
+
+  // ─── Rappels du jour ───
+  const dayReminders = useMemo(() => {
+    if (!data) return [];
+    const rows: Row[] = [];
+    for (const r of data.reminders) {
+      if (r.reminder_date !== date) continue;
+      if (r.class_id !== null && r.class_id !== undefined && !canAccessClass(r.class_id)) continue;
+      rows.push({
+        time: r.reminder_time || '',
+        title: r.title,
+        detail: [r.description, r.class_id ? (classes.find((c) => c.id === r.class_id)?.name ?? '') : ''].filter(Boolean).join(' · '),
+        kind: 'reminder',
+      });
+    }
+    return rows.sort((x, y) => x.time.localeCompare(y.time) || x.title.localeCompare(y.title));
+  }, [data, date, classes, canAccessClass]);
+
+  // ─── Carnet : notes créées ce jour-là + résumé de journée ───
+  const dayNotes = useMemo(() => {
+    if (!data) return [];
+    const rows: Row[] = [];
+    for (const n of data.notes) {
+      if (n.created_at.slice(0, 10) !== date) continue;
+      rows.push({ time: timeOfDatetime(n.created_at), title: 'Note du carnet', detail: n.content, kind: 'note' });
+    }
+    return rows.sort((x, y) => x.time.localeCompare(y.time));
+  }, [data, date]);
+
+  const daySummary = useMemo(() => {
+    if (!data) return null;
+    return data.summaries.find((s) => s.summary_date === date) ?? null;
+  }, [data, date]);
+
+  const isEmptyDay = daySchedule.length === 0 && dayJournal.length === 0 && dayHomeworks.length === 0
+    && dayInterviews.length === 0 && dayReminders.length === 0 && dayNotes.length === 0 && !daySummary;
+
+  function renderRows(rows: Row[]) {
+    return (
+      <div className="space-y-2">
+        {rows.map((row, i) => (
+          <div key={i} className={`rounded-xl border p-3 ${KIND_STYLES[row.kind].bg}`}>
+            <div className="flex items-start justify-between gap-3">
+              <div className="min-w-0">
+                <p className="text-sm font-semibold text-slate-800 truncate">{row.title}</p>
+                <p className="mt-0.5 text-xs leading-relaxed text-slate-600 whitespace-pre-wrap">{row.detail}</p>
+              </div>
+              {row.time && (
+                <span className="flex-shrink-0 inline-flex items-center gap-1 rounded-full bg-white/80 px-2 py-0.5 text-[11px] font-medium text-slate-600 border border-slate-200">
+                  <Clock className="h-3 w-3" />
+                  {row.time}
+                </span>
+              )}
+            </div>
+          </div>
+        ))}
+      </div>
+    );
+  }
+
+  return (
+    <AppLayout
+      title="Assistant de remplacement"
+      subtitle="Synthèse de lecture seule d'une journée : horaire, journal, devoirs, entretiens, rappels et carnet."
+    >
+      {/* Navigation de date */}
+      <div className="mb-6 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+        <div className="flex items-center gap-2">
+          <button
+            onClick={() => setDate((d) => shiftDate(d, -1))}
+            className="btn btn-md btn-secondary !px-3"
+            title="Jour précédent"
+          >
+            <ChevronLeft className="h-4 w-4" />
+          </button>
+          <div className="relative">
+            <Calendar className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-primary-500" />
+            <input
+              type="date"
+              value={date}
+              onChange={(e) => { if (e.target.value) setDate(e.target.value); }}
+              className="input-base !pl-9 font-medium"
+            />
+          </div>
+          <button
+            onClick={() => setDate((d) => shiftDate(d, 1))}
+            className="btn btn-md btn-secondary !px-3"
+            title="Jour suivant"
+          >
+            <ChevronRight className="h-4 w-4" />
+          </button>
+          <span className="hidden md:inline text-sm text-slate-500 capitalize">{formatDateFr(date)}</span>
+        </div>
+        {date !== todayISO() && (
+          <button onClick={() => setDate(todayISO())} className="btn btn-sm btn-secondary self-start sm:self-auto">
+            Aujourd'hui
+          </button>
+        )}
+      </div>
+
+      {loading && (
+        <div className="flex items-center justify-center gap-2 py-16 text-slate-500">
+          <Loader2 className="h-5 w-5 animate-spin" />
+          Chargement de la journée...
+        </div>
+      )}
+
+      {error && !loading && (
+        <div className="rounded-2xl border border-danger-200 bg-danger-50 p-6 text-sm text-danger-700">
+          {error}
+        </div>
+      )}
+
+      {!loading && !error && data && (
+        <>
+          {isEmptyDay && (
+            <div className="rounded-2xl border border-slate-200 bg-white p-10 text-center animate-fade-in">
+              <CalendarX2 className="mx-auto h-10 w-10 text-slate-300" />
+              <p className="mt-3 text-sm font-medium text-slate-600">Aucune donnée pour cette journée</p>
+              <p className="mt-1 text-xs text-slate-400">
+                {activeYear ? `Année active : ${activeYear.name}` : 'Aucune année scolaire active.'}
+              </p>
+            </div>
+          )}
+
+          {!isEmptyDay && (
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 animate-fade-in">
+              {/* Horaire du jour */}
+              <section className="rounded-2xl border border-slate-200 bg-white p-5">
+                <header className="flex items-center gap-2 mb-4">
+                  <Calendar className="h-5 w-5 text-primary-500" />
+                  <h2 className="text-sm font-bold uppercase tracking-wide text-slate-700">Horaire du jour</h2>
+                  <span className="ml-auto text-xs text-slate-400">{daySchedule.length}</span>
+                </header>
+                {daySchedule.length === 0 ? (
+                  <p className="text-sm text-slate-400">Pas de créneau d'horaire pour ce jour de semaine.</p>
+                ) : renderRows(daySchedule)}
+              </section>
+
+              {/* Journal du jour */}
+              <section className="rounded-2xl border border-slate-200 bg-white p-5">
+                <header className="flex items-center gap-2 mb-4">
+                  <NotebookPen className="h-5 w-5 text-secondary-500" />
+                  <h2 className="text-sm font-bold uppercase tracking-wide text-slate-700">Journal du jour</h2>
+                  <span className="ml-auto text-xs text-slate-400">{dayJournal.length}</span>
+                </header>
+                {dayJournal.length === 0 ? (
+                  <p className="text-sm text-slate-400">Aucune entrée de journal pour cette date.</p>
+                ) : renderRows(dayJournal)}
+              </section>
+
+              {/* Devoirs */}
+              <section className="rounded-2xl border border-slate-200 bg-white p-5">
+                <header className="flex items-center gap-2 mb-4">
+                  <BookCheck className="h-5 w-5 text-amber-500" />
+                  <h2 className="text-sm font-bold uppercase tracking-wide text-slate-700">Devoirs du jour</h2>
+                  <span className="ml-auto text-xs text-slate-400">{dayHomeworks.length}</span>
+                </header>
+                {dayHomeworks.length === 0 ? (
+                  <p className="text-sm text-slate-400">Aucun devoir prévu pour ce jour.</p>
+                ) : renderRows(dayHomeworks)}
+              </section>
+
+              {/* Entretiens */}
+              <section className="rounded-2xl border border-slate-200 bg-white p-5">
+                <header className="flex items-center gap-2 mb-4">
+                  <Handshake className="h-5 w-5 text-rose-500" />
+                  <h2 className="text-sm font-bold uppercase tracking-wide text-slate-700">Entretiens</h2>
+                  <span className="ml-auto text-xs text-slate-400">{dayInterviews.length}</span>
+                </header>
+                {dayInterviews.length === 0 ? (
+                  <p className="text-sm text-slate-400">Aucun entretien prévu ce jour-là.</p>
+                ) : renderRows(dayInterviews)}
+              </section>
+
+              {/* Rappels */}
+              <section className="rounded-2xl border border-slate-200 bg-white p-5">
+                <header className="flex items-center gap-2 mb-4">
+                  <BellRing className="h-5 w-5 text-orange-500" />
+                  <h2 className="text-sm font-bold uppercase tracking-wide text-slate-700">Rappels du jour</h2>
+                  <span className="ml-auto text-xs text-slate-400">{dayReminders.length}</span>
+                </header>
+                {dayReminders.length === 0 ? (
+                  <p className="text-sm text-slate-400">Aucun rappel pour cette date.</p>
+                ) : renderRows(dayReminders)}
+              </section>
+
+              {/* Carnet */}
+              <section className="rounded-2xl border border-slate-200 bg-white p-5">
+                <header className="flex items-center gap-2 mb-4">
+                  <BookHeart className="h-5 w-5 text-slate-500" />
+                  <h2 className="text-sm font-bold uppercase tracking-wide text-slate-700">Carnet</h2>
+                  <span className="ml-auto text-xs text-slate-400">{dayNotes.length + (daySummary ? 1 : 0)}</span>
+                </header>
+                {daySummary && (
+                  <div className="mb-3 rounded-xl border border-slate-200 bg-slate-50 p-3">
+                    <p className="text-sm font-semibold text-slate-800">Résumé de la journée</p>
+                    <p className="mt-1 text-xs leading-relaxed text-slate-600 whitespace-pre-wrap">{daySummary.content}</p>
+                  </div>
+                )}
+                {dayNotes.length === 0 && !daySummary ? (
+                  <p className="text-sm text-slate-400">Aucune note créée ce jour-là.</p>
+                ) : renderRows(dayNotes)}
+              </section>
+            </div>
+          )}
+        </>
+      )}
+    </AppLayout>
+  );
+}

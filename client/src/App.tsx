@@ -40,6 +40,7 @@ import NotesPage from '@/pages/NotesPage';
 import CarnetPage from '@/pages/CarnetPage';
 import InterviewPage from '@/pages/InterviewPage';
 import SharesPage from '@/pages/SharesPage';
+import ReplacementAssistantPage from '@/pages/ReplacementAssistantPage';
 import SettingsPage from '@/pages/SettingsPage';
 
 function ProtectedRoute({ children }: { children: React.ReactNode }) {
@@ -139,6 +140,9 @@ function AppRoutes() {
       } />
       <Route path="/partages" element={
         <ProtectedRoute><SharesPage /></ProtectedRoute>
+      } />
+      <Route path="/assistant" element={
+        <ProtectedRoute><ReplacementAssistantPage /></ProtectedRoute>
       } />
       <Route path="/parametres" element={
         <ProtectedRoute><SettingsPage /></ProtectedRoute>
