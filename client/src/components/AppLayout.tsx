@@ -3,7 +3,7 @@ import {
   GraduationCap, LogOut, Shield, LayoutDashboard, BookOpen, Users,
   LayoutGrid, Calendar, Notebook, ChevronDown, Plus, Pencil, Trash2, Star,
   ClipboardList, CalendarX, BookCheck, ClipboardCheck, CalendarOff, Share2, BookHeart, Handshake,
-  ClipboardPaste,
+  ClipboardPaste, CalendarClock,
   Palette, Check, SlidersHorizontal, Settings,
 } from 'lucide-react';
 import { Link, useLocation } from 'react-router-dom';
@@ -41,6 +41,7 @@ const navItems: NavEntry[] = [
   { to: '/entretien', label: 'Entretien', icon: Handshake, key: 'entretien' },
   { to: '/partages', label: 'Partages', icon: Share2, key: 'partages' },
   { to: '/assistant', label: 'Assistant', icon: ClipboardPaste, key: undefined },
+  { to: '/preparer-remplacement', label: 'Préparer un remplacement', icon: CalendarClock, key: undefined },
   { to: '/parametres', label: 'Paramètres', icon: Settings, key: undefined },
 ];
 
@@ -371,6 +372,22 @@ export default function AppLayout({ children, title, subtitle, actions }: AppLay
               </Link>
             );
           })}
+          {/* Préparer un remplacement — réservé au compte principal, non masquable, jamais visible d'un Alias */}
+          {!alias && (() => {
+            const item = navItems.find((n) => n.to === '/preparer-remplacement');
+            if (!item) return null;
+            const Icon = item.icon;
+            const active = location.pathname.startsWith('/preparer-remplacement');
+            return (
+              <Link
+                to={item.to}
+                className={`nav-pill flex-shrink-0 ${active ? 'nav-pill-active' : 'nav-pill-inactive'}`}
+              >
+                <Icon className="w-4 h-4" />
+                {item.label}
+              </Link>
+            );
+          })()}
           {/* Paramètres — always visible, not hideable */}
           {(() => {
             const settingsItem = navItems.find((n) => n.to === '/parametres');

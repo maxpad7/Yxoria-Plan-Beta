@@ -14,6 +14,8 @@ const ROUTE_MODULES: { path: string; module: string }[] = [
   { path: '/entretien', module: 'entretien' },
   { path: '/carnet', module: 'carnet' },
   { path: '/plans', module: 'plans' },
+  { path: '/assistant', module: 'preparer-remplacement' }, // jamais attribuable → URL bloquée pour les Alias
+  { path: '/preparer-remplacement', module: 'preparer-remplacement' },
 ];
 import { SchoolYearProvider } from '@/lib/school-year-context';
 import { ThemeProvider } from '@/lib/theme-context';
@@ -41,6 +43,7 @@ import CarnetPage from '@/pages/CarnetPage';
 import InterviewPage from '@/pages/InterviewPage';
 import SharesPage from '@/pages/SharesPage';
 import ReplacementAssistantPage from '@/pages/ReplacementAssistantPage';
+import PrepareReplacementPage from '@/pages/PrepareReplacementPage';
 import SettingsPage from '@/pages/SettingsPage';
 
 function ProtectedRoute({ children }: { children: React.ReactNode }) {
@@ -143,6 +146,9 @@ function AppRoutes() {
       } />
       <Route path="/assistant" element={
         <ProtectedRoute><ReplacementAssistantPage /></ProtectedRoute>
+      } />
+      <Route path="/preparer-remplacement" element={
+        <ProtectedRoute><PrepareReplacementPage /></ProtectedRoute>
       } />
       <Route path="/parametres" element={
         <ProtectedRoute><SettingsPage /></ProtectedRoute>
