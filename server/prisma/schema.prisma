@@ -60,6 +60,7 @@ model UserAlias {
   is_active     Boolean  @default(true)
   allowed_modules Json?
   allowed_classes Json?
+  sessions_valid_from DateTime?
   created_at    DateTime @default(now())
   updated_at    DateTime @updatedAt
 

@@ -23,6 +23,17 @@ export async function resolveAliasAccess(req: AuthedRequest): Promise<AliasClass
   const alias = await (prisma as any).userAlias.findUnique({ where: { id: aliasId } });
   if (!alias || !alias.is_active || alias.owner_user_id !== userId) return null;
 
+  // YP-37 Phase 6 : invalidation de session. Le client présente l'horodatage d'émission
+  // de sa session (X-Alias-Since) ; toute session antérieure à la dernière invalidation
+  // (renouvellement de mot de passe) est refusée. Si l'entête est absent (client ancien),
+  // la session est considérée comme non identifiable : on la refuse pour rester sûr.
+  if (alias.sessions_valid_from) {
+    const sinceHeader = req.headers['x-alias-since'];
+    const sinceValue = typeof sinceHeader === 'string' ? Date.parse(sinceHeader) : NaN;
+    if (!Number.isFinite(sinceValue)) return null;
+    if (sinceValue < new Date(alias.sessions_valid_from).getTime()) return null;
+  }
+
   const owner = await (prisma as any).user.findUnique({ where: { id: alias.owner_user_id } });
   if (!owner || !isUserActive(owner.email, owner.is_active)) return null;
 

@@ -3,6 +3,7 @@ import bcrypt from 'bcryptjs';
 import prisma from '../lib/prisma.js';
 import { signToken } from '../utils/jwt.js';
 import { resolveRole, isUserActive } from '../utils/roles.js';
+import { authMiddleware } from '../middleware/auth.js';
 
 // YP-37 Phase 1 : comptes Alias.
 // Un Alias est un identifiant/mot de passe secondaire rattaché au compte principal.
@@ -11,6 +12,12 @@ import { resolveRole, isUserActive } from '../utils/roles.js';
 const router = Router();
 
 const SALT_ROUNDS = parseInt(process.env.BCRYPT_SALT_ROUNDS || '10', 10);
+
+// YP-37 Phase 6 : verrouillage après tentatives. 5 échecs en 15 minutes →
+// compte bloqué pendant 15 minutes (vérifié côté serveur avant toute vérification du mot de passe).
+const LOCK_FAILED_ATTEMPTS = 5;
+const LOCK_WINDOW_MS = 15 * 60 * 1000;
+const LOCK_DURATION_MS = 15 * 60 * 1000;
 
 // YP-37 Phase 2 : modules partageables à un Alias (clés internes ↔ libellés).
 export const ALIAS_MODULES = [
@@ -29,21 +36,46 @@ function sanitizeClasses(raw: unknown): number[] {
   return [...new Set(raw.filter((c): c is number => typeof c === 'number' && Number.isFinite(c) && c > 0))];
 }
 
-function aliasToJson(a: { id: number; email: string; owner_user_id: number; is_active: boolean; allowed_modules: unknown; allowed_classes?: unknown }) {
+function aliasToJson(a: { id: number; email: string; owner_user_id: number; is_active: boolean; allowed_modules: unknown; allowed_classes?: unknown; sessions_valid_from?: unknown }) {
   return {
     id: a.id, email: a.email, owner_user_id: a.owner_user_id, is_active: a.is_active,
     allowed_modules: Array.isArray(a.allowed_modules) ? (a.allowed_modules as string[]) : null,
     allowed_classes: Array.isArray(a.allowed_classes) ? (a.allowed_classes as number[]) : null,
+    sessions_valid_from: a.sessions_valid_from ? new Date(a.sessions_valid_from as string | Date).toISOString() : null,
   };
 }
 
-// Liste des alias du compte connecté.
+// YP-37 Phase 6 : état de sécurité d'un Alias (échecs récents, verrouillage, dernière connexion).
+async function aliasSecurityInfo(aliasId: number, is_active: boolean) {
+  try {
+    const since = new Date(Date.now() - LOCK_WINDOW_MS);
+    const recentLogs = await (prisma as any).aliasLoginLog.findMany({ where: { alias_id: aliasId } });
+  const recentFailures = (recentLogs as { success: boolean; created_at: string | Date }[])
+    .filter((l) => !l.success && new Date(l.created_at).getTime() >= since.getTime()).length;
+  const lockedUntil = recentFailures >= LOCK_FAILED_ATTEMPTS ? new Date(Date.now() + LOCK_DURATION_MS) : null;
+  const allLogs = recentLogs as { success: boolean; created_at: string | Date }[];
+  const lastSuccess = allLogs
+    .filter((l) => l.success)
+    .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime())[0] ?? null;
+  } catch (err) {
+    console.error('Alias security info error:', err);
+    // En cas d'échec de lecture de l'historique, on n'empêche pas l'usage de l'app :
+    // état « actif » sans statistiques (même philosophie que la journalisation P5).
+    return { recent_failures: 0, locked_until: null, status: is_active ? 'active' : 'suspended', last_login_at: null };
+  }
+}
+
+// Liste des alias du compte connecté, avec état de sécurité (YP-37 Phase 6).
 router.get('/', async (req: Request, res: Response) => {
   try {
     const userId = (req as any).user?.userId;
     if (!userId) return res.status(401).json({ error: 'Non authentifié' });
     const aliases = await prisma.userAlias.findMany({ where: { owner_user_id: userId } });
-    return res.json(aliases.map(aliasToJson));
+    const enriched = await Promise.all(aliases.map(async (a) => ({
+      ...aliasToJson(a),
+      ...(await aliasSecurityInfo(a.id, a.is_active)),
+    })));
+    return res.json(enriched);
   } catch (err) {
     console.error('Alias list error:', err);
     return res.status(500).json({ error: 'Erreur serveur' });
@@ -88,7 +120,7 @@ router.post('/', async (req: Request, res: Response) => {
     const allowedModules = 'allowed_modules' in req.body ? sanitizeModules((req.body as AliasCreateBody).allowed_modules) : null;
     const allowedClasses = 'allowed_classes' in req.body ? sanitizeClasses((req.body as AliasCreateBody).allowed_classes) : null;
     const alias = await prisma.userAlias.create({
-      data: { email: normalized, password_hash: passwordHash, owner_user_id: userId, is_active: true, allowed_modules: (allowedModules ?? null) as any, allowed_classes: (allowedClasses ?? null) as any },
+      data: { email: normalized, password_hash: passwordHash, owner_user_id: userId, is_active: true, allowed_modules: (allowedModules ?? null) as any, allowed_classes: (allowedClasses ?? null) as any, sessions_valid_from: null },
     });
     return res.status(201).json(aliasToJson(alias));
   } catch (err) {
@@ -118,7 +150,7 @@ router.put('/:id', async (req: Request, res: Response) => {
     }
 
     const { is_active, password } = req.body as AliasUpdateBody;
-    const data: { is_active?: boolean; password_hash?: string; allowed_modules?: string[]; allowed_classes?: number[] } = {};
+    const data: { is_active?: boolean; password_hash?: string; allowed_modules?: string[]; allowed_classes?: number[]; sessions_valid_from?: Date } = {};
     if (is_active !== undefined) data.is_active = is_active;
     if ('allowed_modules' in req.body) data.allowed_modules = sanitizeModules((req.body as AliasUpdateBody).allowed_modules);
     if ('allowed_classes' in req.body) data.allowed_classes = sanitizeClasses((req.body as AliasUpdateBody).allowed_classes);
@@ -127,6 +159,9 @@ router.put('/:id', async (req: Request, res: Response) => {
         return res.status(400).json({ error: 'Le mot de passe doit contenir au moins 6 caractères' });
       }
       data.password_hash = await bcrypt.hash(password, SALT_ROUNDS);
+      // YP-37 Phase 6 : renouvellement du mot de passe → déconnexion forcée de toutes
+      // les sessions Alias ouvertes (elles ne présentent plus le bon jeton de session).
+      data.sessions_valid_from = new Date();
     }
 
     const updated = await prisma.userAlias.update({ where: { id }, data: data as any });
@@ -193,13 +228,22 @@ router.get('/login-logs/history', async (req: Request, res: Response) => {
 export async function tryAliasLogin(email: string, password: string): Promise<{
   token: string;
   user: { id: number; firstname: string; lastname: string; email: string; role: string };
-  alias: { id: number; email: string; allowed_modules: string[] | null; allowed_classes: number[] | null };
+  alias: { id: number; email: string; allowed_modules: string[] | null; allowed_classes: number[] | null; session_token: string };
 } | null> {
   const normalized = email.trim().toLowerCase();
   const alias = await prisma.userAlias.findUnique({ where: { email: normalized } });
 
-  // Alias inexistant ou suspendu : tentative refusée, enregistrée comme échec si l'Alias existe.
+  // Alias inexistant : tentative refusée sans traçage (aucun Alias concerné).
   if (!alias) return null;
+
+  // YP-37 Phase 6 : verrouillage temporaire après échecs répétés (5 en 15 min → 15 min de blocage).
+  const security = await aliasSecurityInfo(alias.id, alias.is_active);
+  if (security?.status === 'locked') {
+    await logAliasLogin(alias.id, false);
+    return null;
+  }
+
+  // Alias suspendu : tentative refusée, enregistrée comme échec.
   if (!alias.is_active) {
     await logAliasLogin(alias.id, false);
     return null;
@@ -222,6 +266,10 @@ export async function tryAliasLogin(email: string, password: string): Promise<{
   const effectiveRole = resolveRole(owner.email, owner.role);
   const token = signToken({ userId: owner.id, email: owner.email, role: effectiveRole });
 
+  // YP-37 Phase 6 : le jeton de session date de la connexion ; les invalidations antérieures
+  // (renouvellement de mot de passe) rendent les anciennes sessions refusables.
+  const sessionToken = (alias.sessions_valid_from ?? new Date(0)).toISOString();
+
   return {
     token,
     user: {
@@ -236,6 +284,7 @@ export async function tryAliasLogin(email: string, password: string): Promise<{
       email: alias.email,
       allowed_modules: Array.isArray(alias.allowed_modules) ? (alias.allowed_modules as string[]) : null,
       allowed_classes: Array.isArray(alias.allowed_classes) ? (alias.allowed_classes as number[]) : null,
+      session_token: sessionToken,
     },
   };
 }

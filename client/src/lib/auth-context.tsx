@@ -1,5 +1,5 @@
 import { createContext, useContext, useState, useEffect, ReactNode } from 'react';
-import { AuthUser, AuthResponse, authApi, isAdmin } from './api';
+import { AuthUser, AuthResponse, authApi, isAdmin, userAliasesApi, AliasSecurityInfo } from './api';
 
 // YP-37 Phase 2/3 : modules et classes autorisés pour la session courante (non-null uniquement en session Alias).
 export interface AliasSession {
@@ -7,7 +7,11 @@ export interface AliasSession {
   email: string;
   allowed_modules: string[] | null;
   allowed_classes?: number[] | null;
+  // YP-37 Phase 6 : jeton de session (horodatage d'émission) présenté à chaque requête.
+  session_token?: string;
 }
+
+export type { AliasSecurityInfo };
 
 interface AuthContextValue {
   user: AuthUser | null;
@@ -15,6 +19,8 @@ interface AuthContextValue {
   loading: boolean;
   isAdmin: boolean;
   alias: AliasSession | null;
+  aliasSecurity: Record<number, AliasSecurityInfo>;
+  refreshAliasSecurity: () => void;
   allowedModules: string[] | null;
   canAccess: (module: string) => boolean;
   allowedClasses: number[] | null;
@@ -34,6 +40,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<AuthUser | null>(null);
   const [token, setToken] = useState<string | null>(null);
   const [alias, setAlias] = useState<AliasSession | null>(null);
+  const [aliasSecurity, setAliasSecurity] = useState<Record<number, AliasSecurityInfo>>({});
+  const [securityTick, setSecurityTick] = useState(0);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -44,13 +52,40 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (savedToken && savedUser) {
       setToken(savedToken);
       setUser(JSON.parse(savedUser));
+      // YP-37 Phase 6 : compatibilité sessions Alias ouvertes avant cette mise à jour
+      // (pas de jeton de session stocké) → on les déconnecte, le serveur les refuserait.
       if (savedAlias) {
-        try { setAlias(JSON.parse(savedAlias)); } catch { setAlias(null); }
+        try {
+          const parsedAlias = JSON.parse(savedAlias) as AliasSession;
+          if (typeof parsedAlias.session_token !== 'string') {
+            localStorage.removeItem(TOKEN_KEY);
+            localStorage.removeItem(USER_KEY);
+            localStorage.removeItem(ALIAS_KEY);
+          } else {
+            setAlias(parsedAlias);
+          }
+        } catch {
+          localStorage.removeItem(ALIAS_KEY);
+        }
       }
     }
-
     setLoading(false);
   }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    userAliasesApi.list().then((list) => {
+      if (cancelled) return;
+      const next: Record<number, AliasSecurityInfo> = {};
+      for (const item of list) next[item.id] = item as typeof item & AliasSecurityInfo;
+      setAliasSecurity(next);
+    }).catch(() => {});
+    return () => { cancelled = true; };
+  }, [securityTick]);
+
+  function refreshAliasSecurity() {
+    setSecurityTick((t) => t + 1);
+  }
 
   function handleAuthSuccess(token: string, user: AuthUser, res?: AuthResponse) {
     localStorage.setItem(TOKEN_KEY, token);
@@ -90,7 +125,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const canAccessClass = (classId: number | null | undefined) => allowedClasses === null || (classId !== null && classId !== undefined && allowedClasses.includes(classId));
 
   return (
-    <AuthContext.Provider value={{ user, token, loading, isAdmin: isAdmin(user), alias, allowedModules, canAccess, allowedClasses, canAccessClass, login, register, logout }}>
+    <AuthContext.Provider value={{ user, token, loading, isAdmin: isAdmin(user), alias, aliasSecurity, refreshAliasSecurity, allowedModules, canAccess, allowedClasses, canAccessClass, login, register, logout }}>
       {children}
     </AuthContext.Provider>
   );

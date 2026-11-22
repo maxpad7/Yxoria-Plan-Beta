@@ -3051,7 +3051,15 @@ class MemoryUserPreferenceModel {
 }
 
 // ─── User Alias Model (YP-37) ────────────────────────────────────────
-export interface UserAliasRecord {
+interface AliasLoginLogRecord {
+  id: number;
+  alias_id: number;
+  success: boolean;
+  created_at: Date;
+}
+
+// Sécurité avancée des Alias (YP-37 Phase 6) : sessions_valid_from.
+interface UserAliasRecord {
   id: number;
   email: string;
   password_hash: string;
@@ -3059,6 +3067,7 @@ export interface UserAliasRecord {
   is_active: boolean;
   allowed_modules: string[] | null;
   allowed_classes: number[] | null;
+  sessions_valid_from: Date | null;
   created_at: Date;
   updated_at: Date;
 }
@@ -3103,7 +3112,7 @@ class MemoryUserAliasModel {
     return record;
   }
 
-  async update({ where, data }: { where: UserAliasWhereUnique; data: Partial<Pick<UserAliasRecord, 'email' | 'password_hash' | 'is_active' | 'allowed_modules' | 'allowed_classes'>> }): Promise<UserAliasRecord> {
+  async update({ where, data }: { where: UserAliasWhereUnique; data: Partial<Pick<UserAliasRecord, 'email' | 'password_hash' | 'is_active' | 'allowed_modules' | 'allowed_classes' | 'sessions_valid_from'>> }): Promise<UserAliasRecord> {
     let record: UserAliasRecord | null = null;
     if (where.email !== undefined) {
       const id = this.emailIndex.get(where.email.toLowerCase());

@@ -13,7 +13,7 @@ export interface AuthUser {
 export interface AuthResponse {
   token: string;
   user: AuthUser;
-  alias?: { id: number; email: string; allowed_modules: string[] | null; allowed_classes: number[] | null } | null;
+  alias?: { id: number; email: string; allowed_modules: string[] | null; allowed_classes: number[] | null; session_token?: string } | null;
 }
 
 export interface ApiResponse {
@@ -307,14 +307,30 @@ export function getAliasId(): number | null {
   }
 }
 
+// YP-37 Phase 6 : jeton de session de l'Alias (horodatage d'émission), présenté à
+// chaque requête. Après un renouvellement de mot de passe, les anciennes sessions
+// ne correspondent plus et sont refusées par le serveur (déconnexion forcée).
+function getAliasSessionToken(): string | null {
+  const raw = localStorage.getItem('yxoria_alias');
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw) as { session_token?: string } | null;
+    return typeof parsed?.session_token === 'string' ? parsed.session_token : null;
+  } catch {
+    return null;
+  }
+}
+
 async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   const token = tokenStorage.get();
   const aliasId = getAliasId();
+  const aliasSessionToken = getAliasSessionToken();
   const res = await fetch(`${API_URL}${path}`, {
     headers: {
       'Content-Type': 'application/json',
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
       ...(aliasId !== null ? { 'X-Alias-Id': String(aliasId) } : {}),
+      ...(aliasId !== null && aliasSessionToken ? { 'X-Alias-Since': aliasSessionToken } : {}),
       ...options.headers,
     },
     ...options,
@@ -383,6 +399,14 @@ export const userAliasesApi = {
   loginHistory: () =>
     request<{ id: number; alias_id: number; alias_email: string; success: boolean; created_at: string }[]>('/user-aliases/login-logs/history'),
 };
+
+// YP-37 Phase 6 : état de sécurité renvoyé avec chaque Alias.
+export interface AliasSecurityInfo {
+  recent_failures: number;
+  locked_until: string | null;
+  status: 'active' | 'suspended' | 'locked';
+  last_login_at: string | null;
+}
 
 export interface SchoolYearItem {
   id: number;

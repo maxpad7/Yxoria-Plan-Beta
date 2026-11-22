@@ -765,6 +765,7 @@ function ClassChecklist({ classes, selected, onToggle }: { classes: { id: number
 }
 
 function AliasTab() {
+  const { aliasSecurity, refreshAliasSecurity } = useAuth();
   const [aliases, setAliases] = useState<(UserAliasItem & { allowed_modules?: string[] | null; allowed_classes?: number[] | null })[]>([]);
   const [loading, setLoading] = useState(true);
   const [email, setEmail] = useState('');
@@ -784,6 +785,10 @@ function AliasTab() {
   const [history, setHistory] = useState<{ id: number; alias_id: number; alias_email: string; success: boolean; created_at: string }[]>([]);
   const [historyLoading, setHistoryLoading] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
+  // YP-37 Phase 6 : renouvellement du mot de passe d'un Alias.
+  const [pwEditing, setPwEditing] = useState<number | null>(null);
+  const [pwValue, setPwValue] = useState('');
+  const [pwBusy, setPwBusy] = useState(false);
 
   const reload = useCallback(async () => {
     setLoading(true);
@@ -811,6 +816,7 @@ function AliasTab() {
       setNewClasses([]);
       setSuccess('Alias créé. Il peut maintenant se connecter.');
       await reload();
+      refreshAliasSecurity();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Erreur lors de la création de l’Alias');
     } finally {
@@ -853,6 +859,34 @@ function AliasTab() {
       await reload();
     } catch {
       setError('Erreur lors de la modification de l’Alias');
+    }
+  }
+
+  // YP-37 Phase 6 : génération d'un mot de passe lisible mais aléatoire (sans caractères ambigus).
+  function randomPassword(): string {
+    const chars = 'ABCDEFGHJKMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789';
+    const arr = new Uint32Array(10);
+    crypto.getRandomValues(arr);
+    let out = '';
+    for (let i = 0; i < arr.length; i++) out += chars[arr[i] % chars.length];
+    return out;
+  }
+
+  async function handlePassword(a: UserAliasItem) {
+    setPwBusy(true);
+    setError(null);
+    setSuccess(null);
+    try {
+      await userAliasesApi.update(a.id, { password: pwValue });
+      setPwEditing(null);
+      setPwValue('');
+      setSuccess(`Mot de passe de l’Alias ${a.email} renouvelé. Ses sessions ouvertes ont été déconnectées ; l’ancien accès ne fonctionne plus.`);
+      await reload();
+      refreshAliasSecurity();
+    } catch {
+      setError('Erreur lors du renouvellement du mot de passe');
+    } finally {
+      setPwBusy(false);
     }
   }
 
@@ -964,6 +998,7 @@ function AliasTab() {
               const isEditing = editingModules === a.id;
               const modules = a.allowed_modules ?? null;
               const aliasClasses = a.allowed_classes ?? null;
+              const sec = aliasSecurity[a.id];
               return (
                 <div key={a.id} className="px-6 py-4 hover:bg-slate-50 transition">
                   <div className="flex items-center justify-between gap-3">
@@ -974,17 +1009,29 @@ function AliasTab() {
                       <div className="min-w-0">
                         <p className="text-sm font-medium text-slate-900 truncate">{a.email}</p>
                         <p className="text-xs text-slate-400">
-                          <span className={a.is_active ? 'text-success-600 font-medium' : 'text-danger-600 font-medium'}>
-                            {a.is_active ? '● Actif' : '● Suspendu'}
+                          <span className={sec?.status === 'locked' ? 'text-warning-600 font-medium' : a.is_active ? 'text-success-600 font-medium' : 'text-danger-600 font-medium'}>
+                            {sec?.status === 'locked' ? '● Bloqué' : a.is_active ? '● Actif' : '● Suspendu'}
                           </span>
                           {' · '}
                           {modules === null ? 'Tous les modules (Phase 1)' : modules.length === 0 ? 'Aucun module' : `${modules.length} module(s)`}
                           {' · '}
                           {aliasClasses === null ? 'Toutes les classes' : aliasClasses.length === 0 ? 'Aucune classe' : `${aliasClasses.length} classe(s)`}
                         </p>
+                        <p className="text-xs text-slate-400 mt-0.5">
+                          {sec?.last_login_at
+                            ? `Dernière connexion : ${new Date(sec.last_login_at).toLocaleDateString('fr-CH', { day: '2-digit', month: '2-digit' })} à ${new Date(sec.last_login_at).toLocaleTimeString('fr-CH', { hour: '2-digit', minute: '2-digit' })}`
+                            : 'Aucune connexion enregistrée'}
+                          {sec && sec.recent_failures > 0 ? ` · ${sec.recent_failures} échec(s) récent(s)` : ''}
+                        </p>
                       </div>
                     </div>
                     <div className="flex items-center gap-1 flex-shrink-0">
+                      <button
+                        onClick={() => { setPwEditing(pwEditing === a.id ? null : a.id); setPwValue(''); }}
+                        className="px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-100 text-slate-600 hover:bg-slate-200 transition"
+                      >
+                        {pwEditing === a.id ? 'Annuler' : 'Mot de passe'}
+                      </button>
                       <button
                         onClick={() => { setEditingModules(isEditing ? null : a.id); setEditModules(modules ?? []); setEditClasses(aliasClasses ?? []); }}
                         className="px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-100 text-slate-600 hover:bg-slate-200 transition"
@@ -1006,6 +1053,37 @@ function AliasTab() {
                       </button>
                     </div>
                   </div>
+                  {pwEditing === a.id && (
+                    <div className="mt-4 rounded-xl bg-slate-50 p-4">
+                      <p className="text-xs text-slate-500 mb-2">
+                        Nouveau mot de passe (6 caractères minimum). Toutes les sessions ouvertes de cet Alias seront déconnectées immédiatement.
+                      </p>
+                      <div className="flex flex-col sm:flex-row gap-2">
+                        <input
+                          type="text"
+                          value={pwValue}
+                          onChange={(e) => setPwValue(e.target.value)}
+                          placeholder="Nouveau mot de passe"
+                          className="input-base flex-1"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setPwValue(randomPassword())}
+                          className="px-3 py-2 rounded-lg text-sm font-medium bg-white border border-slate-200 text-slate-600 hover:bg-slate-100 transition"
+                        >
+                          Générer
+                        </button>
+                        <button
+                          onClick={() => handlePassword(a)}
+                          disabled={pwBusy || pwValue.length < 6}
+                          className="btn btn-sm btn-primary"
+                        >
+                          {pwBusy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <KeyRound className="h-3.5 w-3.5" />}
+                          Renouveler
+                        </button>
+                      </div>
+                    </div>
+                  )}
                   {isEditing && (
                     <div className="mt-4 rounded-xl bg-slate-50 p-4">
                       <p className="text-xs text-slate-400 mb-2">Cochez les modules accessibles à cet Alias :</p>
