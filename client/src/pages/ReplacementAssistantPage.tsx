@@ -1,7 +1,7 @@
 import { useState, useEffect, useMemo, useCallback } from 'react';
 import {
   Calendar, Clock, BookCheck, Handshake, BellRing, BookHeart,
-  ChevronLeft, ChevronRight, NotebookPen, Loader2, CalendarX2, ClipboardCheck, Users,
+  ChevronLeft, ChevronRight, NotebookPen, Loader2, CalendarX2, ClipboardCheck, Users, FileDown,
 } from 'lucide-react';
 import AppLayout from '@/components/AppLayout';
 import { useAuth } from '@/lib/auth-context';
@@ -17,6 +17,7 @@ import {
 } from '@/lib/api';
 import { classesApi, type StudentItem } from '@/lib/api';
 import { studentsApi } from '@/lib/api';
+import { PDF_PRINT_FOOTER_CSS, pdfPrintFooterHtml, PDF_PAGE_MARGIN_BOTTOM } from '@/lib/pdf-footer';
 import type { LessonContent } from '@/lib/journal-types';
 
 // YP — Assistant de remplacement, Phase 1 : vue LECTURE SEULE d'une journée.
@@ -64,6 +65,10 @@ function timeOfDatetime(iso: string): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return '';
   return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+}
+
+function esc(s: string): string {
+  return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 }
 
 interface AssistantData {
@@ -392,6 +397,104 @@ export default function ReplacementAssistantPage() {
     return rows.sort((x, y) => x.name.localeCompare(y.name));
   }, [data, date, students, canAccessClass]);
 
+  // ─── Dossier remplaçant (Phase 4) : impression PDF de la vue, mêmes données que l'écran. ───
+  function generateDossierPdf() {
+    if (!data) return;
+    const dateLabel = formatDateFr(date);
+    const section = (title: string, rows: Row[]) => {
+      if (rows.length === 0) return '';
+      const items = rows.map((r) => `
+        <div class="item">
+          <div class="item-head">
+            <span class="item-title">${esc(r.title)}</span>
+            ${r.time ? `<span class="item-time">${esc(r.time)}</span>` : ''}
+          </div>
+          ${r.detail ? `<div class="item-detail">${esc(r.detail)}</div>` : ''}
+        </div>`).join('');
+      return `<h2>${esc(title)} (${rows.length})</h2>${items}`;
+    };
+
+    const highlightsHtml = highlights.length > 0
+      ? `<h2>À retenir aujourd'hui (${highlights.length})</h2><ul>${highlights.map((h) => `<li>${esc(h.text)}</li>`).join('')}</ul>`
+      : '';
+    const watchHtml = watchStudents.length > 0
+      ? `<h2>Élèves à surveiller (${watchStudents.length})</h2>${watchStudents.map((w) => `
+          <div class="watch">
+            <div class="watch-name">${esc(w.name)}</div>
+            <ul>${w.lines.map((l) => `<li>→ ${esc(l.label)}</li>`).join('')}</ul>
+          </div>`).join('')}`
+      : '';
+    const summaryHtml = daySummary
+      ? `<div class="item"><div class="item-head"><span class="item-title">Résumé de la journée</span></div><div class="item-detail">${esc(daySummary.content)}</div></div>`
+      : '';
+    const carnetRows = dayNotes.length === 0 && !daySummary ? [] : dayNotes;
+    const emptyHtml = highlightsHtml === '' && watchHtml === '' && daySchedule.length === 0 && dayJournal.length === 0
+      && dayHomeworks.length === 0 && dayInterviews.length === 0 && dayReminders.length === 0
+      && carnetRows.length === 0
+      ? '<p class="empty">Aucune donnée pour cette journée.</p>'
+      : '';
+
+    const html = `<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<title>Dossier remplaçant - ${dateLabel}</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; color: #1e293b; padding: 24px; max-width: 800px; margin: 0 auto; }
+  .pdf-header { display: flex; align-items: center; gap: 10px; border-bottom: 2px solid #2563eb; padding-bottom: 8px; margin-bottom: 12px; }
+  .pdf-header img { width: 36px; height: 36px; object-fit: contain; }
+  .pdf-header h1 { font-size: 18px; color: #2563eb; margin: 0; }
+  .pdf-header .date { margin-left: auto; font-size: 13px; color: #475569; }
+  h2 { font-size: 13px; text-transform: uppercase; letter-spacing: 0.5px; color: #334155; margin: 14px 0 6px; border-bottom: 1px solid #e2e8f0; padding-bottom: 3px; }
+  .item { border: 1px solid #e2e8f0; border-radius: 6px; padding: 6px 8px; margin-bottom: 4px; break-inside: avoid; }
+  .item-head { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; }
+  .item-title { font-size: 12px; font-weight: 600; color: #1e293b; }
+  .item-time { font-size: 11px; color: #64748b; white-space: nowrap; }
+  .item-detail { font-size: 11px; color: #475569; margin-top: 2px; white-space: pre-wrap; }
+  ul { margin: 0 0 4px 18px; }
+  li { font-size: 12px; line-height: 1.5; color: #1e293b; }
+  .watch { border: 1px solid #fecdd3; border-radius: 6px; padding: 6px 8px; margin-bottom: 4px; break-inside: avoid; }
+  .watch-name { font-size: 12px; font-weight: 600; color: #1e293b; }
+  .watch ul { margin: 2px 0 0 18px; }
+  .watch li { font-size: 11px; color: #475569; }
+  .empty { font-size: 13px; color: #64748b; margin-top: 16px; }
+  @media print {
+    body { padding: 0; }
+    @page { size: A4 portrait; }
+    ${PDF_PAGE_MARGIN_BOTTOM}
+  }
+</style>
+</head>
+<body>
+  <div class="pdf-header">
+    <img src="${window.location.origin}/Yxoria_Plan.png" alt="Yxoria Plan">
+    <h1>Dossier remplaçant</h1>
+    <div class="date">${esc(dateLabel)}</div>
+  </div>
+  ${emptyHtml}
+  ${section('Horaire du jour', daySchedule)}
+  ${section('Journal du jour', dayJournal)}
+  ${section('Devoirs du jour', dayHomeworks)}
+  ${section('Entretiens', dayInterviews)}
+  ${watchHtml}
+  ${highlightsHtml}
+  ${section('Rappels du jour', dayReminders)}
+  ${section('Carnet (notes du jour)', carnetRows)}
+  ${summaryHtml}
+  ${pdfPrintFooterHtml()}
+  <style>${PDF_PRINT_FOOTER_CSS}</style>
+</body>
+</html>`;
+
+    const w = window.open('', '_blank');
+    if (!w) return;
+    w.document.write(html);
+    w.document.close();
+    w.focus();
+    setTimeout(() => { w.print(); }, 300);
+  }
+
   function renderRows(rows: Row[]) {
     return (
       <div className="space-y-2">
@@ -453,6 +556,14 @@ export default function ReplacementAssistantPage() {
             Aujourd'hui
           </button>
         )}
+        <button
+          onClick={generateDossierPdf}
+          className="btn btn-sm btn-primary self-start sm:self-auto"
+          title="Imprimer / enregistrer en PDF"
+        >
+          <FileDown className="h-4 w-4" />
+          Générer le dossier remplaçant
+        </button>
       </div>
 
       {loading && (
