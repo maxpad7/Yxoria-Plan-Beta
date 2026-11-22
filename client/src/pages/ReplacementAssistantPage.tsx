@@ -1,7 +1,7 @@
 import { useState, useEffect, useMemo, useCallback } from 'react';
 import {
   Calendar, Clock, BookCheck, Handshake, BellRing, BookHeart,
-  ChevronLeft, ChevronRight, NotebookPen, Loader2, CalendarX2, ClipboardCheck,
+  ChevronLeft, ChevronRight, NotebookPen, Loader2, CalendarX2, ClipboardCheck, Users,
 } from 'lucide-react';
 import AppLayout from '@/components/AppLayout';
 import { useAuth } from '@/lib/auth-context';
@@ -9,11 +9,11 @@ import { useSchoolYear } from '@/lib/school-year-context';
 import {
   schedulesApi, homeworkApi, interviewsApi, remindersApi,
   carnetApi, daySummariesApi, journalApi,
-  observationsApi, trackingApi,
+  observationsApi, trackingApi, absencesApi,
   type ScheduleItem, type ClassScheduleItem, type HomeworkItem,
   type InterviewItem, type ReminderItem, type CarnetNoteItem,
   type DaySummaryItem, type JournalEntry, type ClassItem,
-  type ObservationItem, type TrackingItem,
+  type ObservationItem, type TrackingItem, type AbsenceItem,
 } from '@/lib/api';
 import { classesApi, type StudentItem } from '@/lib/api';
 import { studentsApi } from '@/lib/api';
@@ -77,6 +77,7 @@ interface AssistantData {
   summaries: DaySummaryItem[];
   observations: ObservationItem[];
   trackings: TrackingItem[];
+  absences: AbsenceItem[];
 }
 
 interface Row {
@@ -109,7 +110,7 @@ export default function ReplacementAssistantPage() {
     setLoading(true);
     setError('');
     try {
-      const [schedules, classSchedules, homeworks, interviews, reminders, notes, summaries, observations, trackings] = await Promise.all([
+      const [schedules, classSchedules, homeworks, interviews, reminders, notes, summaries, observations, trackings, absences] = await Promise.all([
         schedulesApi.list(),
         schedulesApi.listClassSchedules(),
         homeworkApi.list(),
@@ -119,12 +120,13 @@ export default function ReplacementAssistantPage() {
         daySummariesApi.list(),
         observationsApi.list().catch(() => [] as ObservationItem[]),
         trackingApi.list().catch(() => [] as TrackingItem[]),
+        absencesApi.list().catch(() => [] as AbsenceItem[]),
       ]);
       // Journal : liste complète (une seule requête) puis filtrage par date côté client.
       const journalEntries = await journalApi.listAll().catch(() => [] as JournalEntry[]);
       setClasses(await classesApi.list().catch(() => []));
       setStudents(await studentsApi.list().catch(() => []));
-      setData({ schedules, classSchedules, journal: journalEntries, homeworks, interviews, reminders, notes, summaries, observations, trackings });
+      setData({ schedules, classSchedules, journal: journalEntries, homeworks, interviews, reminders, notes, summaries, observations, trackings, absences });
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Erreur lors du chargement');
       setData(null);
@@ -337,6 +339,59 @@ export default function ReplacementAssistantPage() {
     tracking: ClipboardCheck,
   };
 
+  // ─── Élèves à surveiller (Phase 3) : regroupement par élève, aucune interprétation. ───
+  // Fenêtre de 7 jours avant la date affichée. Un élève apparaît s'il a au moins
+  // un suivi, une observation, un entretien antérieur au jour affiché,
+  // ou des absences répétées (2 ou plus en 7 jours).
+  const watchStudents = useMemo(() => {
+    if (!data) return [];
+    const minDate = shiftDate(date, -7);
+    interface WatchRow { label: string; date: string }
+    const byStudent = new Map<number, WatchRow[]>();
+    const push = (studentId: number, row: WatchRow) => {
+      const list = byStudent.get(studentId) ?? [];
+      list.push(row);
+      byStudent.set(studentId, list);
+    };
+    for (const t of data.trackings) {
+      if (t.tracking_date > date || t.tracking_date <= minDate) continue;
+      if (t.class_id !== null && !canAccessClass(t.class_id)) continue;
+      push(t.student_id, { label: `Suivi (${t.tracking_date}) : ${(t.description || t.title).trim() || '—'}`, date: t.tracking_date });
+    }
+    for (const o of data.observations) {
+      if (o.observation_date > date || o.observation_date <= minDate) continue;
+      if (o.class_id !== null && !canAccessClass(o.class_id)) continue;
+      push(o.student_id, { label: `Observation (${o.observation_date}) : ${o.observation_text.trim() || '—'}`, date: o.observation_date });
+    }
+    for (const it of data.interviews) {
+      if (it.interview_date >= date || it.interview_date <= minDate) continue;
+      if (it.class_id !== null && !canAccessClass(it.class_id)) continue;
+      push(it.student_id, { label: `Entretien le ${it.interview_date}${it.main_subject ? ` (${it.main_subject})` : ''}`, date: it.interview_date });
+    }
+    const absByStudent = new Map<number, AbsenceItem[]>();
+    for (const a of data.absences) {
+      if (a.absence_date > date || a.absence_date <= minDate) continue;
+      if (a.class_id !== null && !canAccessClass(a.class_id)) continue;
+      const list = absByStudent.get(a.student_id) ?? [];
+      list.push(a);
+      absByStudent.set(a.student_id, list);
+    }
+    for (const [studentId, abs] of absByStudent) {
+      if (abs.length < 2) continue; // absences "importantes" = répétées dans la fenêtre
+      push(studentId, { label: `${abs.length} absences en 7 jours (dernière : ${abs.sort((x, y) => y.absence_date.localeCompare(x.absence_date))[0].absence_date})`, date: date });
+    }
+    const rows: { name: string; lines: WatchRow[] }[] = [];
+    for (const [studentId, lines] of byStudent) {
+      const student = students.find((s) => s.id === studentId);
+      if (!student) continue; // jamais d'interprétation : élève supprimé = ignoré
+      rows.push({
+        name: `${student.firstname} ${student.lastname}`,
+        lines: lines.sort((x, y) => y.date.localeCompare(x.date)),
+      });
+    }
+    return rows.sort((x, y) => x.name.localeCompare(y.name));
+  }, [data, date, students, canAccessClass]);
+
   function renderRows(rows: Row[]) {
     return (
       <div className="space-y-2">
@@ -431,6 +486,28 @@ export default function ReplacementAssistantPage() {
               );
             })}
           </ul>
+        </section>
+      )}
+
+      {!loading && !error && data && watchStudents.length > 0 && (
+        <section className="mb-6 rounded-2xl border border-rose-200 bg-gradient-to-r from-rose-50 via-white to-white p-5 animate-fade-in">
+          <header className="flex items-center gap-2 mb-3">
+            <Users className="h-5 w-5 text-rose-500" />
+            <h2 className="text-sm font-bold uppercase tracking-wide text-rose-800">Élèves à surveiller</h2>
+            <span className="ml-auto text-xs text-rose-500">{watchStudents.length}</span>
+          </header>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            {watchStudents.map((w, i) => (
+              <div key={i} className="rounded-xl border border-rose-100 bg-white/80 p-3">
+                <p className="text-sm font-semibold text-slate-800">{w.name}</p>
+                <ul className="mt-1 space-y-1">
+                  {w.lines.map((line, j) => (
+                    <li key={j} className="text-xs leading-relaxed text-slate-600">→ {line.label}</li>
+                  ))}
+                </ul>
+              </div>
+            ))}
+          </div>
         </section>
       )}
 
