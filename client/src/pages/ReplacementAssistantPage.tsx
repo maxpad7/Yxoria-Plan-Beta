@@ -1,7 +1,7 @@
 import { useState, useEffect, useMemo, useCallback } from 'react';
 import {
   Calendar, Clock, BookCheck, Handshake, BellRing, BookHeart,
-  ChevronLeft, ChevronRight, NotebookPen, Loader2, CalendarX2,
+  ChevronLeft, ChevronRight, NotebookPen, Loader2, CalendarX2, ClipboardCheck,
 } from 'lucide-react';
 import AppLayout from '@/components/AppLayout';
 import { useAuth } from '@/lib/auth-context';
@@ -9,9 +9,11 @@ import { useSchoolYear } from '@/lib/school-year-context';
 import {
   schedulesApi, homeworkApi, interviewsApi, remindersApi,
   carnetApi, daySummariesApi, journalApi,
+  observationsApi, trackingApi,
   type ScheduleItem, type ClassScheduleItem, type HomeworkItem,
   type InterviewItem, type ReminderItem, type CarnetNoteItem,
   type DaySummaryItem, type JournalEntry, type ClassItem,
+  type ObservationItem, type TrackingItem,
 } from '@/lib/api';
 import { classesApi, type StudentItem } from '@/lib/api';
 import { studentsApi } from '@/lib/api';
@@ -73,6 +75,8 @@ interface AssistantData {
   reminders: ReminderItem[];
   notes: CarnetNoteItem[];
   summaries: DaySummaryItem[];
+  observations: ObservationItem[];
+  trackings: TrackingItem[];
 }
 
 interface Row {
@@ -105,7 +109,7 @@ export default function ReplacementAssistantPage() {
     setLoading(true);
     setError('');
     try {
-      const [schedules, classSchedules, homeworks, interviews, reminders, notes, summaries] = await Promise.all([
+      const [schedules, classSchedules, homeworks, interviews, reminders, notes, summaries, observations, trackings] = await Promise.all([
         schedulesApi.list(),
         schedulesApi.listClassSchedules(),
         homeworkApi.list(),
@@ -113,12 +117,14 @@ export default function ReplacementAssistantPage() {
         remindersApi.list(),
         carnetApi.list(),
         daySummariesApi.list(),
+        observationsApi.list().catch(() => [] as ObservationItem[]),
+        trackingApi.list().catch(() => [] as TrackingItem[]),
       ]);
       // Journal : liste complète (une seule requête) puis filtrage par date côté client.
       const journalEntries = await journalApi.listAll().catch(() => [] as JournalEntry[]);
       setClasses(await classesApi.list().catch(() => []));
       setStudents(await studentsApi.list().catch(() => []));
-      setData({ schedules, classSchedules, journal: journalEntries, homeworks, interviews, reminders, notes, summaries });
+      setData({ schedules, classSchedules, journal: journalEntries, homeworks, interviews, reminders, notes, summaries, observations, trackings });
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Erreur lors du chargement');
       setData(null);
@@ -258,6 +264,79 @@ export default function ReplacementAssistantPage() {
   const isEmptyDay = daySchedule.length === 0 && dayJournal.length === 0 && dayHomeworks.length === 0
     && dayInterviews.length === 0 && dayReminders.length === 0 && dayNotes.length === 0 && !daySummary;
 
+  // ─── À retenir aujourd'hui (Phase 2) : données existantes uniquement, aucune interprétation. ───
+  // Priorité : 1. entretiens du jour · 2. rappels du jour · 3. notes du carnet du jour ·
+  // 4. observations des 7 derniers jours · 5. suivis récents.
+  const highlights = useMemo(() => {
+    if (!data) return [];
+    const items: { icon: string; text: string }[] = [];
+    for (const it of data.interviews) {
+      if (it.interview_date !== date) continue;
+      if (it.class_id !== null && !canAccessClass(it.class_id)) continue;
+      const student = students.find((s) => s.id === it.student_id);
+      const name = student ? student.firstname : `élève #${it.student_id}`;
+      items.push({
+        icon: 'interview',
+        text: `Entretien${it.main_subject ? ` (${it.main_subject})` : ''} avec ${name}${it.interview_time ? ` à ${it.interview_time}` : ''}`,
+      });
+    }
+    for (const r of data.reminders) {
+      if (r.reminder_date !== date) continue;
+      if (r.class_id !== null && r.class_id !== undefined && !canAccessClass(r.class_id)) continue;
+      items.push({ icon: 'reminder', text: r.title });
+    }
+    for (const n of data.notes) {
+      if (n.created_at.slice(0, 10) !== date) continue;
+      items.push({ icon: 'note', text: n.content.length > 140 ? `${n.content.slice(0, 140)}…` : n.content });
+    }
+    const minDate = shiftDate(date, -7);
+    const obsByStudent = new Map<number, ObservationItem[]>();
+    for (const o of data.observations) {
+      if (o.observation_date > date || o.observation_date <= minDate) continue;
+      if (o.class_id !== null && !canAccessClass(o.class_id)) continue;
+      const list = obsByStudent.get(o.student_id) ?? [];
+      list.push(o);
+      obsByStudent.set(o.student_id, list);
+    }
+    for (const [studentId, obs] of obsByStudent) {
+      const student = students.find((s) => s.id === studentId);
+      const name = student ? student.firstname : `élève #${studentId}`;
+      const latest = obs.sort((x, y) => y.observation_date.localeCompare(x.observation_date))[0];
+      const text = latest.observation_text.trim();
+      items.push({
+        icon: 'observation',
+        text: `Observation (${latest.observation_date}) — ${name} : ${text.length > 120 ? `${text.slice(0, 120)}…` : text}`,
+      });
+    }
+    const trackingByStudent = new Map<number, TrackingItem[]>();
+    for (const t of data.trackings) {
+      if (t.tracking_date > date || t.tracking_date <= minDate) continue;
+      if (t.class_id !== null && !canAccessClass(t.class_id)) continue;
+      const list = trackingByStudent.get(t.student_id) ?? [];
+      list.push(t);
+      trackingByStudent.set(t.student_id, list);
+    }
+    for (const [studentId, trs] of trackingByStudent) {
+      const student = students.find((s) => s.id === studentId);
+      const name = student ? student.firstname : `élève #${studentId}`;
+      const latest = trs.sort((x, y) => y.tracking_date.localeCompare(x.tracking_date))[0];
+      const text = (latest.description || latest.title).trim();
+      items.push({
+        icon: 'tracking',
+        text: `Suivi (${latest.tracking_date}) — ${name} : ${text.length > 120 ? `${text.slice(0, 120)}…` : text}`,
+      });
+    }
+    return items;
+  }, [data, date, students, canAccessClass]);
+
+  const HIGHLIGHT_ICONS: Record<string, typeof Handshake> = {
+    interview: Handshake,
+    reminder: BellRing,
+    note: BookHeart,
+    observation: NotebookPen,
+    tracking: ClipboardCheck,
+  };
+
   function renderRows(rows: Row[]) {
     return (
       <div className="space-y-2">
@@ -332,6 +411,27 @@ export default function ReplacementAssistantPage() {
         <div className="rounded-2xl border border-danger-200 bg-danger-50 p-6 text-sm text-danger-700">
           {error}
         </div>
+      )}
+
+      {!loading && !error && data && highlights.length > 0 && (
+        <section className="mb-6 rounded-2xl border border-amber-300 bg-gradient-to-r from-amber-50 via-orange-50 to-white p-5 animate-fade-in">
+          <header className="flex items-center gap-2 mb-3">
+            <ClipboardCheck className="h-5 w-5 text-amber-600" />
+            <h2 className="text-sm font-bold uppercase tracking-wide text-amber-800">À retenir aujourd'hui</h2>
+            <span className="ml-auto text-xs text-amber-600">{highlights.length}</span>
+          </header>
+          <ul className="space-y-2">
+            {highlights.map((h, i) => {
+              const Icon = HIGHLIGHT_ICONS[h.icon] ?? ClipboardCheck;
+              return (
+                <li key={i} className="flex items-start gap-2.5 text-sm leading-relaxed text-slate-800">
+                  <Icon className="mt-0.5 h-4 w-4 flex-shrink-0 text-amber-600" />
+                  <span>{h.text}</span>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
       )}
 
       {!loading && !error && data && (
