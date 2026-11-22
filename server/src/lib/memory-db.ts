@@ -3130,6 +3130,36 @@ class MemoryUserAliasModel {
   }
 }
 
+// Historique des connexions des Alias (YP-37 Phase 5) : simple liste ordonnée.
+class MemoryAliasLoginLogModel {
+  private records: Map<number, AliasLoginLogRecord> = new Map();
+  private nextId = 1;
+
+  async create({ data }: { data: Omit<AliasLoginLogRecord, 'id'> }): Promise<AliasLoginLogRecord> {
+    const id = this.nextId++;
+    const record: AliasLoginLogRecord = { id, ...data };
+    this.records.set(id, record);
+    return record;
+  }
+
+  async findMany(args?: { where?: { alias_id?: number }; orderBy?: unknown; take?: number }): Promise<AliasLoginLogRecord[]> {
+    let results = Array.from(this.records.values());
+    if (args?.where?.alias_id !== undefined) {
+      results = results.filter((r) => r.alias_id === args.where!.alias_id);
+    }
+    results.sort((a, b) => b.created_at.getTime() - a.created_at.getTime() || b.id - a.id);
+    if (args?.take !== undefined) results = results.slice(0, args.take);
+    return results;
+  }
+}
+
+interface AliasLoginLogRecord {
+  id: number;
+  alias_id: number;
+  success: boolean;
+  created_at: Date;
+}
+
 // Proxy wrapper: adds generic findMany() and deleteMany() if the model doesn't have them,
 // or wraps existing findMany to handle being called with no args (backup uses findMany() with no filter).
 function withGenericCrud<T extends object>(model: T): T {
@@ -3263,6 +3293,7 @@ export interface MemoryPrismaClient {
   interview: MemoryInterviewModel;
   interviewComment: MemoryInterviewCommentModel;
   userAlias: MemoryUserAliasModel;
+  aliasLoginLog: MemoryAliasLoginLogModel;
 }
 
 export function createMemoryClient(): MemoryPrismaClient {
@@ -3304,6 +3335,7 @@ export function createMemoryClient(): MemoryPrismaClient {
     interview: withGenericCrud(new MemoryInterviewModel()),
     interviewComment: withGenericCrud(new MemoryInterviewCommentModel()),
     userAlias: withGenericCrud(new MemoryUserAliasModel()),
+    aliasLoginLog: withGenericCrud(new MemoryAliasLoginLogModel()),
     $connect: async () => {},
     $disconnect: async () => {},
   };

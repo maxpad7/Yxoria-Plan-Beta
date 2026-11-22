@@ -158,9 +158,38 @@ router.delete('/:id', async (req: Request, res: Response) => {
   }
 });
 
+// Historique des connexions des Alias du compte connecté (YP-37 Phase 5).
+// Plus récent → plus ancien, limité aux 200 dernières entrées.
+router.get('/login-logs/history', async (req: Request, res: Response) => {
+  try {
+    const userId = (req as any).user?.userId;
+    if (!userId) return res.status(401).json({ error: 'Non authentifié' });
+
+    const aliases = await prisma.userAlias.findMany({ where: { owner_user_id: userId } });
+    const aliasById = new Map(aliases.map((a) => [a.id, a]));
+
+    const logs = await (prisma as any).aliasLoginLog.findMany({ take: 200 });
+    const visible = (logs as { id: number; alias_id: number; success: boolean; created_at: string }[])
+      .filter((l) => aliasById.has(l.alias_id))
+      .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
+
+    return res.json(visible.map((l) => ({
+      id: l.id,
+      alias_id: l.alias_id,
+      alias_email: aliasById.get(l.alias_id)?.email ?? '',
+      success: l.success,
+      created_at: l.created_at,
+    })));
+  } catch (err) {
+    console.error('Alias login logs error:', err);
+    return res.status(500).json({ error: 'Erreur serveur' });
+  }
+});
+
 // Connexion avec un identifiant Alias : émet un jeton au nom du propriétaire.
 // Montée après les routes protégées ; appelée par auth.ts quand l'email ne correspond
 // à aucun compte principal.
+// YP-37 Phase 5 : chaque tentative (succès ou échec) est enregistrée dans l'historique.
 export async function tryAliasLogin(email: string, password: string): Promise<{
   token: string;
   user: { id: number; firstname: string; lastname: string; email: string; role: string };
@@ -168,13 +197,27 @@ export async function tryAliasLogin(email: string, password: string): Promise<{
 } | null> {
   const normalized = email.trim().toLowerCase();
   const alias = await prisma.userAlias.findUnique({ where: { email: normalized } });
-  if (!alias || !alias.is_active) return null;
+
+  // Alias inexistant ou suspendu : tentative refusée, enregistrée comme échec si l'Alias existe.
+  if (!alias) return null;
+  if (!alias.is_active) {
+    await logAliasLogin(alias.id, false);
+    return null;
+  }
 
   const valid = await bcrypt.compare(password, alias.password_hash);
-  if (!valid) return null;
+  if (!valid) {
+    await logAliasLogin(alias.id, false);
+    return null;
+  }
 
   const owner = await prisma.user.findUnique({ where: { id: alias.owner_user_id } });
-  if (!owner || !isUserActive(owner.email, owner.is_active)) return null;
+  if (!owner || !isUserActive(owner.email, owner.is_active)) {
+    await logAliasLogin(alias.id, false);
+    return null;
+  }
+
+  await logAliasLogin(alias.id, true);
 
   const effectiveRole = resolveRole(owner.email, owner.role);
   const token = signToken({ userId: owner.id, email: owner.email, role: effectiveRole });
@@ -195,6 +238,15 @@ export async function tryAliasLogin(email: string, password: string): Promise<{
       allowed_classes: Array.isArray(alias.allowed_classes) ? (alias.allowed_classes as number[]) : null,
     },
   };
+}
+
+// Historique des connexions (YP-37 Phase 5) : journalisation minimale, jamais bloquante.
+async function logAliasLogin(aliasId: number, success: boolean): Promise<void> {
+  try {
+    await (prisma as any).aliasLoginLog.create({ data: { alias_id: aliasId, success } });
+  } catch (err) {
+    console.error('Alias login log error:', err);
+  }
 }
 
 export default router;

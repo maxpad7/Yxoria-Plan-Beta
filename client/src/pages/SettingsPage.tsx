@@ -781,6 +781,9 @@ function AliasTab() {
   const [success, setSuccess] = useState<string | null>(null);
   const [aliasToDelete, setAliasToDelete] = useState<UserAliasItem | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const [history, setHistory] = useState<{ id: number; alias_id: number; alias_email: string; success: boolean; created_at: string }[]>([]);
+  const [historyLoading, setHistoryLoading] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
 
   const reload = useCallback(async () => {
     setLoading(true);
@@ -826,6 +829,17 @@ function AliasTab() {
     } catch {
       setError('Erreur lors de la mise à jour des accès');
     }
+  }
+
+  function toggleHistory() {
+    if (!historyOpen) {
+      setHistoryLoading(true);
+      userAliasesApi.loginHistory()
+        .then(setHistory)
+        .catch(() => setError('Impossible de charger l’historique des connexions'))
+        .finally(() => setHistoryLoading(false));
+    }
+    setHistoryOpen(!historyOpen);
   }
 
   async function handleToggle(alias: UserAliasItem) {
@@ -1020,6 +1034,46 @@ function AliasTab() {
           <KeyRound className="h-4 w-4 mt-0.5 flex-shrink-0" />
           L’Alias utilise le même compte que vous : il voit vos classes, votre journal et vos documents, et agit en votre nom.
         </p>
+      </div>
+
+      {/* Historique des connexions (YP-37 Phase 5) */}
+      <div className="rounded-2xl border border-slate-200 bg-white shadow-sm overflow-hidden">
+        <button
+          onClick={toggleHistory}
+          className="w-full flex items-center justify-between px-6 py-4 hover:bg-slate-50 transition text-left"
+        >
+          <div>
+            <h3 className="font-semibold text-slate-900">Historique</h3>
+            <p className="text-sm text-slate-500 mt-0.5">Connexions de vos Alias, de la plus récente à la plus ancienne.</p>
+          </div>
+          {historyLoading
+            ? <Loader2 className="h-5 w-5 animate-spin text-slate-400" />
+            : <span className="text-xs font-medium text-primary-600">{historyOpen ? 'Masquer' : 'Afficher'}</span>}
+        </button>
+        {historyOpen && (
+          <div className="border-t border-slate-100">
+            {history.length === 0 ? (
+              <div className="px-6 py-8 text-center text-sm text-slate-400">Aucune connexion enregistrée pour le moment</div>
+            ) : (
+              <ul className="divide-y divide-slate-100">
+                {history.map((h) => (
+                  <li key={h.id} className="px-6 py-3 flex flex-col sm:flex-row sm:items-center gap-1 sm:gap-4">
+                    <span className={`inline-flex items-center gap-1.5 text-xs font-medium sm:w-28 flex-shrink-0 ${h.success ? 'text-success-600' : 'text-danger-600'}`}>
+                      <span className={`h-1.5 w-1.5 rounded-full ${h.success ? 'bg-success-500' : 'bg-danger-500'}`} />
+                      {h.success ? 'Succès' : 'Échec'}
+                    </span>
+                    <span className="text-sm text-slate-900 font-medium truncate sm:w-64">{h.alias_email}</span>
+                    <span className="text-sm text-slate-500 sm:ml-auto whitespace-nowrap">
+                      {new Date(h.created_at).toLocaleDateString('fr-CH', { day: '2-digit', month: '2-digit', year: 'numeric' })}
+                      {' à '}
+                      {new Date(h.created_at).toLocaleTimeString('fr-CH', { hour: '2-digit', minute: '2-digit' })}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        )}
       </div>
 
       <ConfirmDialog

@@ -379,6 +379,9 @@ export const userAliasesApi = {
 
   delete: (id: number) =>
     request<ApiResponse>(`/user-aliases/${id}`, { method: 'DELETE' }),
+
+  loginHistory: () =>
+    request<{ id: number; alias_id: number; alias_email: string; success: boolean; created_at: string }[]>('/user-aliases/login-logs/history'),
 };
 
 export interface SchoolYearItem {

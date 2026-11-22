@@ -65,7 +65,21 @@ model UserAlias {
 
   owner         User     @relation(fields: [owner_user_id], references: [id], onDelete: Cascade)
 
+  login_logs    AliasLoginLog[]
+
   @@map("user_aliases")
+}
+
+model AliasLoginLog {
+  id         Int      @id @default(autoincrement())
+  alias_id   Int
+  success    Boolean  @default(false)
+  created_at DateTime @default(now())
+
+  alias      UserAlias @relation(fields: [alias_id], references: [id], onDelete: Cascade)
+
+  @@index([alias_id, created_at(sort: Desc)])
+  @@map("alias_login_logs")
 }
 
 model DashboardPreference {
