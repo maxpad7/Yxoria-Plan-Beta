@@ -2,6 +2,7 @@ import { useState, useEffect, useMemo, useCallback } from 'react';
 import {
   Calendar, Clock, BookCheck, Handshake, BellRing, BookHeart,
   ChevronLeft, ChevronRight, NotebookPen, Loader2, CalendarX2, ClipboardCheck, Users, FileDown, AlertTriangle,
+  ClipboardPaste, X, Trash2,
 } from 'lucide-react';
 import AppLayout from '@/components/AppLayout';
 import { useAuth } from '@/lib/auth-context';
@@ -15,8 +16,7 @@ import {
   type DaySummaryItem, type JournalEntry, type ClassItem,
   type ObservationItem, type TrackingItem, type AbsenceItem,
 } from '@/lib/api';
-import { classesApi, type StudentItem } from '@/lib/api';
-import { studentsApi } from '@/lib/api';
+import { classesApi, studentsApi, replacementReportsApi, type StudentItem, type ReplacementReportItem } from '@/lib/api';
 import { PDF_PRINT_FOOTER_CSS, pdfPrintFooterHtml, PDF_PAGE_MARGIN_BOTTOM } from '@/lib/pdf-footer';
 import type { LessonContent } from '@/lib/journal-types';
 
@@ -102,7 +102,7 @@ const KIND_STYLES: Record<Row['kind'], { bg: string; label: string }> = {
 };
 
 export default function ReplacementAssistantPage() {
-  const { canAccessClass } = useAuth();
+  const { canAccessClass, alias } = useAuth();
   const { activeYear } = useSchoolYear();
   const [date, setDate] = useState<string>(todayISO());
   const [loading, setLoading] = useState(true);
@@ -110,6 +110,14 @@ export default function ReplacementAssistantPage() {
   const [data, setData] = useState<AssistantData | null>(null);
   const [classes, setClasses] = useState<ClassItem[]>([]);
   const [students, setStudents] = useState<StudentItem[]>([]);
+  // Phase 8 : comptes-rendus de remplacement (Alias = rédaction, titulaire = lecture).
+  const [reports, setReports] = useState<ReplacementReportItem[]>([]);
+  const [showReportModal, setShowReportModal] = useState(false);
+  const [reportSummary, setReportSummary] = useState('');
+  const [reportImportant, setReportImportant] = useState('');
+  const [editingReport, setEditingReport] = useState<ReplacementReportItem | null>(null);
+  const [savingReport, setSavingReport] = useState(false);
+  const [reportError, setReportError] = useState('');
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -141,6 +149,55 @@ export default function ReplacementAssistantPage() {
   }, []);
 
   useEffect(() => { load(); }, [load]);
+
+  // Phase 8 : chargement des comptes-rendus (les siens pour l'Alias, tous pour le titulaire).
+  const loadReports = useCallback(async () => {
+    setReports(await replacementReportsApi.list().catch(() => []));
+  }, []);
+  useEffect(() => { loadReports(); }, [loadReports]);
+
+  const dayReport = useMemo(
+    () => reports.find((r) => r.report_date === date) ?? null,
+    [reports, date],
+  );
+
+  async function saveReport() {
+    if (!reportSummary.trim() && !reportImportant.trim()) {
+      setReportError('Renseignez au moins l\'un des deux champs.');
+      return;
+    }
+    setSavingReport(true);
+    setReportError('');
+    try {
+      if (editingReport) {
+        await replacementReportsApi.update(editingReport.id, { summary: reportSummary, important_info: reportImportant });
+      } else {
+        await replacementReportsApi.create({ report_date: date, summary: reportSummary, important_info: reportImportant });
+      }
+      setShowReportModal(false);
+      setEditingReport(null);
+      await loadReports();
+    } catch (err) {
+      setReportError(err instanceof Error ? err.message : 'Erreur lors de l\'enregistrement');
+    } finally {
+      setSavingReport(false);
+    }
+  }
+
+  async function deleteReport(id: number) {
+    try {
+      await replacementReportsApi.delete(id);
+      await loadReports();
+    } catch { /* ignore */ }
+  }
+
+  function openReportModal(existing: ReplacementReportItem | null) {
+    setEditingReport(existing);
+    setReportSummary(existing?.summary ?? '');
+    setReportImportant(existing?.important_info ?? '');
+    setReportError('');
+    setShowReportModal(true);
+  }
 
   // week_start de la semaine contenant la date affichée.
   const weekStart = useMemo(() => mondayOf(date), [date]);
@@ -629,6 +686,22 @@ export default function ReplacementAssistantPage() {
         </button>
       </div>
 
+      {/* Phase 8 : compte-rendu — bouton d'entrée (remplaçant uniquement). */}
+      {alias && (
+        <div className="mb-6">
+          <button
+            onClick={() => openReportModal(dayReport)}
+            className="btn btn-md btn-secondary"
+          >
+            <ClipboardPaste className="h-4 w-4" />
+            {dayReport ? '📝 Modifier le compte-rendu' : '📝 Rédiger le compte-rendu'}
+          </button>
+          {dayReport && (
+            <span className="ml-3 text-xs text-success-600">Compte-rendu transmis pour le {formatDateFr(dayReport.report_date)}.</span>
+          )}
+        </div>
+      )}
+
       {loading && (
         <div className="flex items-center justify-center gap-2 py-16 text-slate-500">
           <Loader2 className="h-5 w-5 animate-spin" />
@@ -708,6 +781,73 @@ export default function ReplacementAssistantPage() {
 
       {!loading && !error && data && (
         <>
+          {/* Phase 8 : section compte-rendu du jour. */}
+          {alias && dayReport && (
+            <section className="mb-6 rounded-2xl border border-success-200 bg-gradient-to-r from-success-50 via-white to-white p-5 animate-fade-in">
+              <header className="flex items-center gap-2 mb-3">
+                <ClipboardPaste className="h-5 w-5 text-success-600" />
+                <h2 className="text-sm font-bold uppercase tracking-wide text-success-800">Votre compte-rendu pour cette journée</h2>
+                <span className="ml-auto flex gap-2">
+                  <button onClick={() => openReportModal(dayReport)} className="btn btn-sm btn-secondary">Modifier</button>
+                </span>
+              </header>
+              {dayReport.summary.trim() && (
+                <div className="mb-2">
+                  <p className="text-xs font-semibold text-slate-500 uppercase tracking-wide">Résumé général de la journée</p>
+                  <p className="text-sm leading-relaxed text-slate-800 whitespace-pre-wrap">{dayReport.summary}</p>
+                </div>
+              )}
+              {dayReport.important_info.trim() && (
+                <div>
+                  <p className="text-xs font-semibold text-slate-500 uppercase tracking-wide">Informations importantes</p>
+                  <p className="text-sm leading-relaxed text-slate-800 whitespace-pre-wrap">{dayReport.important_info}</p>
+                </div>
+              )}
+            </section>
+          )}
+
+          {/* Phase 8 : comptes-rendus reçus (vue titulaire). */}
+          {!alias && reports.length > 0 && (
+            <section className="mb-6 rounded-2xl border border-slate-200 bg-white p-5 animate-fade-in">
+              <header className="flex items-center gap-2 mb-3">
+                <ClipboardPaste className="h-5 w-5 text-primary-600" />
+                <h2 className="text-sm font-bold uppercase tracking-wide text-slate-700">Comptes-rendus reçus</h2>
+                <span className="ml-auto text-xs text-slate-400">{reports.length}</span>
+              </header>
+              <div className="space-y-3">
+                {reports.map((r) => (
+                  <div key={r.id} className="rounded-xl border border-slate-100 bg-slate-50/60 p-4">
+                    <div className="flex items-center justify-between gap-3 flex-wrap">
+                      <p className="text-sm font-semibold text-slate-800">{formatDateFr(r.report_date)}</p>
+                      <div className="flex items-center gap-2">
+                        <span className="text-xs text-slate-400">{r.alias_email}</span>
+                        <button
+                          onClick={() => deleteReport(r.id)}
+                          className="p-1.5 rounded-lg text-slate-400 hover:text-danger-600 hover:bg-danger-50 transition"
+                          title="Supprimer le compte-rendu"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                    {r.summary.trim() && (
+                      <div className="mt-2">
+                        <p className="text-xs font-semibold text-slate-500 uppercase tracking-wide">Résumé général de la journée</p>
+                        <p className="text-sm leading-relaxed text-slate-800 whitespace-pre-wrap">{r.summary}</p>
+                      </div>
+                    )}
+                    {r.important_info.trim() && (
+                      <div className="mt-2">
+                        <p className="text-xs font-semibold text-danger-600 uppercase tracking-wide">Informations importantes</p>
+                        <p className="text-sm leading-relaxed text-slate-800 whitespace-pre-wrap">{r.important_info}</p>
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </section>
+          )}
+
           {isEmptyDay && (
             <div className="rounded-2xl border border-slate-200 bg-white p-10 text-center animate-fade-in">
               <CalendarX2 className="mx-auto h-10 w-10 text-slate-300" />
@@ -800,6 +940,55 @@ export default function ReplacementAssistantPage() {
             </div>
           )}
         </>
+      )}
+
+      {/* Phase 8 : modale de rédaction du compte-rendu (remplaçant uniquement). */}
+      {showReportModal && (
+        <div className="fixed inset-0 z-[200] flex items-center justify-center p-4">
+          <div className="absolute inset-0 bg-slate-900/50 backdrop-blur-sm" onClick={() => setShowReportModal(false)} />
+          <div className="relative w-full max-w-lg rounded-2xl bg-white shadow-2xl ring-1 ring-black/5 animate-slide-up">
+            <div className="flex items-center justify-between px-6 py-4 border-b border-slate-100">
+              <h2 className="text-lg font-semibold text-slate-900">
+                {editingReport ? 'Modifier le compte-rendu' : 'Rédiger le compte-rendu'}
+              </h2>
+              <button onClick={() => setShowReportModal(false)} className="p-2 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100 transition">
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="px-6 py-5 space-y-4">
+              <p className="text-xs text-slate-500">Journée du {formatDateFr(date)} — transmis au titulaire après enregistrement.</p>
+              <div>
+                <label className="label-base">1. Résumé général de la journée</label>
+                <textarea
+                  value={reportSummary}
+                  onChange={(e) => setReportSummary(e.target.value)}
+                  rows={4}
+                  placeholder="Ex : Journée bien déroulée, les élèves ont suivi le planning prévu."
+                  className="input-base w-full resize-y"
+                />
+              </div>
+              <div>
+                <label className="label-base">2. Informations importantes</label>
+                <textarea
+                  value={reportImportant}
+                  onChange={(e) => setReportImportant(e.target.value)}
+                  rows={4}
+                  placeholder="Ex : Un conflit entre deux élèves à réglé en fin de matinée, à surveiller."
+                  className="input-base w-full resize-y"
+                />
+              </div>
+              {reportError && (
+                <div className="rounded-xl bg-danger-50 border border-danger-200 px-4 py-3 text-sm text-danger-700">{reportError}</div>
+              )}
+            </div>
+            <div className="flex justify-end gap-2 px-6 py-4 border-t border-slate-100 bg-slate-50/50">
+              <button onClick={() => setShowReportModal(false)} className="btn btn-md btn-secondary">Annuler</button>
+              <button onClick={saveReport} disabled={savingReport} className="btn btn-md btn-primary disabled:opacity-50">
+                {savingReport ? 'Enregistrement...' : editingReport ? 'Enregistrer' : 'Transmettre au titulaire'}
+              </button>
+            </div>
+          </div>
+        </div>
       )}
     </AppLayout>
   );

@@ -815,3 +815,20 @@ model InterviewComment {
   @@index([user_id])
   @@map("interview_comments")
 }
+
+// YP — Assistant de remplacement, Phase 8 : compte-rendu rédigé par l'Alias,
+// adressé au titulaire (owner_user_id). Un enregistrement par Alias et par date.
+model ReplacementReport {
+  id             Int      @id @default(autoincrement())
+  owner_user_id  Int
+  alias_id       Int
+  alias_email    String   @db.VarChar(255)
+  report_date    String   @db.VarChar(20)
+  summary        String   @db.Text
+  important_info String   @db.Text
+  created_at     DateTime @default(now())
+  updated_at     DateTime @updatedAt
+
+  @@unique([owner_user_id, alias_id, report_date])
+  @@map("replacement_reports")
+}

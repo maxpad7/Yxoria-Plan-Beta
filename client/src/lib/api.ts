@@ -405,6 +405,34 @@ export const userAliasesApi = {
     request<{ id: number; alias_id: number; alias_email: string; success: boolean; created_at: string }[]>('/user-aliases/login-logs/history'),
 };
 
+// YP — Assistant de remplacement, Phase 8 : compte-rendu rédigé par l'Alias
+// remplaçant, adressé au titulaire.
+export interface ReplacementReportItem {
+  id: number;
+  owner_user_id: number;
+  alias_id: number;
+  alias_email: string;
+  report_date: string;
+  summary: string;
+  important_info: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export const replacementReportsApi = {
+  list: () =>
+    request<ReplacementReportItem[]>('/replacement-reports'),
+
+  create: (body: { report_date: string; summary?: string; important_info?: string }) =>
+    request<ReplacementReportItem>('/replacement-reports', { method: 'POST', body: JSON.stringify(body) }),
+
+  update: (id: number, body: { summary?: string; important_info?: string }) =>
+    request<ReplacementReportItem>(`/replacement-reports/${id}`, { method: 'PUT', body: JSON.stringify(body) }),
+
+  delete: (id: number) =>
+    request<ApiResponse>(`/replacement-reports/${id}`, { method: 'DELETE' }),
+};
+
 // YP-37 Phase 6 : état de sécurité renvoyé avec chaque Alias.
 export interface AliasSecurityInfo {
   recent_failures: number;

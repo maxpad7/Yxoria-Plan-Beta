@@ -3054,6 +3054,87 @@ class MemoryUserPreferenceModel {
   }
 }
 
+// ─── Replacement Report Model (Phase 8, compte-rendu de remplacement) ──
+export interface ReplacementReportRecord {
+  id: number;
+  owner_user_id: number;
+  alias_id: number;
+  alias_email: string;
+  report_date: string;
+  summary: string;
+  important_info: string;
+  created_at: Date;
+  updated_at: Date;
+}
+
+class MemoryReplacementReportModel {
+  private records: Map<number, ReplacementReportRecord> = new Map();
+  private nextId = 1;
+
+  async findMany(args?: {
+    where?: {
+      owner_user_id?: number;
+      alias_id?: number;
+      report_date?: string;
+    };
+    orderBy?: { [key: string]: 'asc' | 'desc' };
+  }): Promise<ReplacementReportRecord[]> {
+    let results = Array.from(this.records.values());
+    if (args?.where?.owner_user_id !== undefined) results = results.filter((r) => r.owner_user_id === args.where!.owner_user_id);
+    if (args?.where?.alias_id !== undefined) results = results.filter((r) => r.alias_id === args.where!.alias_id);
+    if (args?.where?.report_date !== undefined) results = results.filter((r) => r.report_date === args.where!.report_date);
+    if (args?.orderBy) {
+      const key = Object.keys(args.orderBy)[0];
+      const dir = args.orderBy[key];
+      results.sort((a, b) => {
+        const av = a[key as keyof ReplacementReportRecord] as string | number;
+        const bv = b[key as keyof ReplacementReportRecord] as string | number;
+        if (av < bv) return dir === 'asc' ? -1 : 1;
+        if (av > bv) return dir === 'asc' ? 1 : -1;
+        return 0;
+      });
+    }
+    return results;
+  }
+
+  async findUnique({ where }: { where: { id?: number; owner_alias_date?: { owner_user_id: number; alias_id: number; report_date: string } } }): Promise<ReplacementReportRecord | null> {
+    if (where.id !== undefined) return this.records.get(where.id) ?? null;
+    if (where.owner_alias_date) {
+      return (
+        Array.from(this.records.values()).find(
+          (r) => r.owner_user_id === where.owner_alias_date!.owner_user_id
+            && r.alias_id === where.owner_alias_date!.alias_id
+            && r.report_date === where.owner_alias_date!.report_date,
+        ) ?? null
+      );
+    }
+    return null;
+  }
+
+  async create({ data }: { data: Omit<ReplacementReportRecord, 'id' | 'created_at' | 'updated_at'> }): Promise<ReplacementReportRecord> {
+    const id = this.nextId++;
+    const now = new Date();
+    const record: ReplacementReportRecord = { id, ...data, created_at: now, updated_at: now };
+    this.records.set(id, record);
+    return record;
+  }
+
+  async update({ where, data }: { where: { id: number }; data: Partial<Omit<ReplacementReportRecord, 'id' | 'created_at' | 'updated_at'>> }): Promise<ReplacementReportRecord> {
+    const record = this.records.get(where.id);
+    if (!record) throw new Error('Record not found');
+    const updated: ReplacementReportRecord = { ...record, ...data, updated_at: new Date() };
+    this.records.set(where.id, updated);
+    return updated;
+  }
+
+  async delete({ where }: { where: { id: number } }): Promise<ReplacementReportRecord> {
+    const record = this.records.get(where.id);
+    if (!record) throw new Error('Record not found');
+    this.records.delete(where.id);
+    return record;
+  }
+}
+
 // ─── User Alias Model (YP-37) ────────────────────────────────────────
 interface AliasLoginLogRecord {
   id: number;
@@ -3310,6 +3391,7 @@ export interface MemoryPrismaClient {
   interviewComment: MemoryInterviewCommentModel;
   userAlias: MemoryUserAliasModel;
   aliasLoginLog: MemoryAliasLoginLogModel;
+  replacementReport: MemoryReplacementReportModel;
 }
 
 export function createMemoryClient(): MemoryPrismaClient {
@@ -3352,6 +3434,7 @@ export function createMemoryClient(): MemoryPrismaClient {
     interviewComment: withGenericCrud(new MemoryInterviewCommentModel()),
     userAlias: withGenericCrud(new MemoryUserAliasModel()),
     aliasLoginLog: withGenericCrud(new MemoryAliasLoginLogModel()),
+    replacementReport: withGenericCrud(new MemoryReplacementReportModel()),
     $connect: async () => {},
     $disconnect: async () => {},
   };
