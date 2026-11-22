@@ -766,6 +766,10 @@ function ClassChecklist({ classes, selected, onToggle }: { classes: { id: number
 
 function AliasTab() {
   const { aliasSecurity, refreshAliasSecurity } = useAuth();
+  // Règles finales : le propriétaire connecté n'est jamais un Alias (l'onglet n'est visible que du compte principal).
+  function effectiveKind(a: { alias_kind?: 'permanent' | 'temporary' | null }): 'permanent' | 'temporary' {
+    return a.alias_kind === 'temporary' ? 'temporary' : 'permanent';
+  }
   const [aliases, setAliases] = useState<(UserAliasItem & { allowed_modules?: string[] | null; allowed_classes?: number[] | null })[]>([]);
   const [loading, setLoading] = useState(true);
   const [email, setEmail] = useState('');
@@ -789,6 +793,10 @@ function AliasTab() {
   const [pwEditing, setPwEditing] = useState<number | null>(null);
   const [pwValue, setPwValue] = useState('');
   const [pwBusy, setPwBusy] = useState(false);
+  // Règles finales : type d'Alias, lecture seule (temporaire), date de fin (temporaire).
+  const [newKind, setNewKind] = useState<'permanent' | 'temporary'>('permanent');
+  const [newReadOnly, setNewReadOnly] = useState(true);
+  const [newExpiresAt, setNewExpiresAt] = useState('');
 
   const reload = useCallback(async () => {
     setLoading(true);
@@ -804,16 +812,29 @@ function AliasTab() {
 
   useEffect(() => { reload(); }, [reload]);
 
+  // Date de fin max (30 jours) pour le sélecteur du formulaire.
+  function maxExpiry(): string {
+    const d = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
+    return d.toISOString().slice(0, 10);
+  }
+
   async function handleCreate() {
     setCreating(true);
     setError(null);
     setSuccess(null);
     try {
-      await userAliasesApi.create({ email: email.trim(), password, allowed_modules: newModules, allowed_classes: newClasses });
+      await userAliasesApi.create({
+        email: email.trim(), password, allowed_modules: newModules, allowed_classes: newClasses,
+        alias_kind: newKind, read_only: newKind === 'permanent' ? true : newReadOnly,
+        ...(newKind === 'temporary' ? { expires_at: newExpiresAt } : {}),
+      });
       setEmail('');
       setPassword('');
       setNewModules([]);
       setNewClasses([]);
+      setNewKind('permanent');
+      setNewReadOnly(true);
+      setNewExpiresAt('');
       setSuccess('Alias créé. Il peut maintenant se connecter.');
       await reload();
       refreshAliasSecurity();
@@ -851,6 +872,19 @@ function AliasTab() {
   async function handleToggle(alias: UserAliasItem) {
     setError(null);
     setSuccess(null);
+    // Règles finales : réactiver un temporaire expiré exige une nouvelle période.
+    if (!alias.is_active && effectiveKind(alias) === 'temporary') {
+      const input = window.prompt('Nouvelle date de fin pour cet Alias temporaire (30 jours maximum) :', maxExpiry());
+      if (!input) return;
+      try {
+        await userAliasesApi.update(alias.id, { is_active: true, expires_at: input });
+        setSuccess(`Alias ${alias.email} réactivé jusqu’au ${input}.`);
+        await reload();
+      } catch (err) {
+        setError(err instanceof Error ? err.message : 'Erreur lors de la réactivation');
+      }
+      return;
+    }
     try {
       await userAliasesApi.update(alias.id, { is_active: !alias.is_active });
       setSuccess(alias.is_active
@@ -930,7 +964,7 @@ function AliasTab() {
           <div>
             <h3 className="text-lg font-semibold text-slate-900">Créer un compte Alias</h3>
             <p className="text-sm text-slate-500">
-              Un Alias se connecte avec son propre identifiant et son propre mot de passe, et retrouve exactement votre compte : mêmes données, mêmes droits.
+              Maximum 2 Alias : 1 permanent (lecture seule, pour la direction ou un collègue de duo) et 1 temporaire (jusqu’à 30 jours, pour un remplaçant ou un stagiaire).
             </p>
           </div>
         </div>
@@ -957,6 +991,48 @@ function AliasTab() {
           </div>
         </div>
         <div className="mt-4">
+          <label className="block text-sm font-medium text-slate-700 mb-2">Type d’Alias</label>
+          <div className="flex flex-col sm:flex-row gap-2">
+            <button
+              type="button"
+              onClick={() => setNewKind('permanent')}
+              className={`flex-1 rounded-xl border px-4 py-3 text-left transition ${newKind === 'permanent' ? 'border-primary-600 bg-primary-50 ring-1 ring-primary-200' : 'border-slate-200 hover:border-slate-300'}`}
+            >
+              <span className="block text-sm font-medium text-slate-900">Permanent</span>
+              <span className="block text-xs text-slate-500">Lecture seule, sans date de fin. Pour la direction, un collègue de duo, un responsable.</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setNewKind('temporary')}
+              className={`flex-1 rounded-xl border px-4 py-3 text-left transition ${newKind === 'temporary' ? 'border-primary-600 bg-primary-50 ring-1 ring-primary-200' : 'border-slate-200 hover:border-slate-300'}`}
+            >
+              <span className="block text-sm font-medium text-slate-900">Temporaire</span>
+              <span className="block text-xs text-slate-500">30 jours maximum, désactivé automatiquement à l’échéance. Pour un remplaçant ou un stagiaire.</span>
+            </button>
+          </div>
+        </div>
+        {newKind === 'temporary' && (
+          <div className="mt-4 grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label className="block text-sm font-medium text-slate-700 mb-1">Date de fin (30 jours maximum)</label>
+              <input
+                type="date"
+                value={newExpiresAt}
+                min={new Date().toISOString().slice(0, 10)}
+                max={maxExpiry()}
+                onChange={(e) => setNewExpiresAt(e.target.value)}
+                className="input-base w-full"
+              />
+            </div>
+            <div className="flex items-end pb-1">
+              <label className="flex items-center gap-2 text-sm text-slate-700">
+                <input type="checkbox" checked={newReadOnly} onChange={(e) => setNewReadOnly(e.target.checked)} className="h-4 w-4" />
+                Lecture seule (aucune modification possible)
+              </label>
+            </div>
+          </div>
+        )}
+        <div className="mt-4">
           <label className="block text-sm font-medium text-slate-700 mb-2">Modules accessibles</label>
           <p className="text-xs text-slate-400 mb-2">Sans aucune case cochée, l’Alias ne voit que le tableau de bord.</p>
           <ModuleChecklist selected={newModules} onToggle={(k) => setNewModules((prev) => prev.includes(k) ? prev.filter((x) => x !== k) : [...prev, k])} />
@@ -970,7 +1046,7 @@ function AliasTab() {
         )}
         <button
           onClick={handleCreate}
-          disabled={creating || !email.trim() || password.length < 6}
+          disabled={creating || !email.trim() || password.length < 6 || (newKind === 'temporary' && !newExpiresAt)}
           className="btn btn-primary mt-4"
         >
           {creating ? <Loader2 className="h-4 w-4 animate-spin" /> : <UserCog className="h-4 w-4" />}
@@ -999,6 +1075,8 @@ function AliasTab() {
               const modules = a.allowed_modules ?? null;
               const aliasClasses = a.allowed_classes ?? null;
               const sec = aliasSecurity[a.id];
+              const kind = effectiveKind(a);
+              const expired = kind === 'temporary' && a.expires_at ? new Date(a.expires_at).getTime() <= Date.now() : false;
               return (
                 <div key={a.id} className="px-6 py-4 hover:bg-slate-50 transition">
                   <div className="flex items-center justify-between gap-3">
@@ -1016,6 +1094,10 @@ function AliasTab() {
                           {modules === null ? 'Tous les modules (Phase 1)' : modules.length === 0 ? 'Aucun module' : `${modules.length} module(s)`}
                           {' · '}
                           {aliasClasses === null ? 'Toutes les classes' : aliasClasses.length === 0 ? 'Aucune classe' : `${aliasClasses.length} classe(s)`}
+                        </p>
+                        <p className="text-xs text-slate-400 mt-0.5">
+                          {kind === 'permanent' ? 'Permanent · lecture seule' : `Temporaire · ${a.read_only ? 'lecture seule' : 'modifiable'}${a.expires_at ? ` · jusqu’au ${new Date(a.expires_at).toLocaleDateString('fr-CH', { day: '2-digit', month: '2-digit', year: 'numeric' })}` : ''}`}
+                          {expired ? ' · expiré' : ''}
                         </p>
                         <p className="text-xs text-slate-400 mt-0.5">
                           {sec?.last_login_at
@@ -1042,7 +1124,7 @@ function AliasTab() {
                         onClick={() => handleToggle(a)}
                         className={`px-3 py-1.5 rounded-lg text-xs font-medium transition ${a.is_active ? 'bg-danger-50 text-danger-700 hover:bg-danger-100' : 'bg-success-50 text-success-700 hover:bg-success-100'}`}
                       >
-                        {a.is_active ? 'Suspendre' : 'Réactiver'}
+                        {a.is_active ? 'Suspendre' : expired ? 'Réactiver…' : 'Réactiver'}
                       </button>
                       <button
                         onClick={() => setAliasToDelete(a)}

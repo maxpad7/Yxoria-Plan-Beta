@@ -376,21 +376,26 @@ export const authApi = {
 };
 
 // YP-37 Phase 1 : comptes Alias (identifiants secondaires du compte principal).
+// Règles finales : alias_kind ('permanent' | 'temporary', null = Alias antérieur),
+// read_only (lecture seule), expires_at (date de fin d'un temporaire).
 export interface UserAliasItem {
   id: number;
   email: string;
   owner_user_id: number;
   is_active: boolean;
+  alias_kind?: 'permanent' | 'temporary' | null;
+  read_only?: boolean | null;
+  expires_at?: string | null;
 }
 
 export const userAliasesApi = {
   list: () =>
     request<(UserAliasItem & { allowed_modules?: string[] | null; allowed_classes?: number[] | null })[]>('/user-aliases'),
 
-  create: (body: { email: string; password: string; allowed_modules?: string[] | null; allowed_classes?: number[] | null }) =>
+  create: (body: { email: string; password: string; allowed_modules?: string[] | null; allowed_classes?: number[] | null; alias_kind?: 'permanent' | 'temporary'; read_only?: boolean; expires_at?: string }) =>
     request<UserAliasItem & { allowed_modules?: string[] | null; allowed_classes?: number[] | null }>('/user-aliases', { method: 'POST', body: JSON.stringify(body) }),
 
-  update: (id: number, body: { is_active?: boolean; password?: string; allowed_modules?: string[] | null; allowed_classes?: number[] | null }) =>
+  update: (id: number, body: { is_active?: boolean; password?: string; allowed_modules?: string[] | null; allowed_classes?: number[] | null; read_only?: boolean; expires_at?: string }) =>
     request<UserAliasItem & { allowed_modules?: string[] | null; allowed_classes?: number[] | null }>(`/user-aliases/${id}`, { method: 'PUT', body: JSON.stringify(body) }),
 
   delete: (id: number) =>

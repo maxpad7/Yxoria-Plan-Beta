@@ -4,6 +4,7 @@ import prisma from '../lib/prisma.js';
 import { signToken } from '../utils/jwt.js';
 import { resolveRole, isUserActive } from '../utils/roles.js';
 import { authMiddleware } from '../middleware/auth.js';
+import { isAliasExpired } from '../lib/alias-access.js';
 
 // YP-37 Phase 1 : comptes Alias.
 // Un Alias est un identifiant/mot de passe secondaire rattaché au compte principal.
@@ -40,12 +41,15 @@ function sanitizeClasses(raw: unknown): number[] {
   return [...new Set(raw.filter((c): c is number => typeof c === 'number' && Number.isFinite(c) && c > 0))];
 }
 
-function aliasToJson(a: { id: number; email: string; owner_user_id: number; is_active: boolean; allowed_modules: unknown; allowed_classes?: unknown; sessions_valid_from?: unknown }) {
+function aliasToJson(a: { id: number; email: string; owner_user_id: number; is_active: boolean; allowed_modules: unknown; allowed_classes?: unknown; sessions_valid_from?: unknown; alias_kind?: unknown; read_only?: unknown; expires_at?: unknown }) {
   return {
     id: a.id, email: a.email, owner_user_id: a.owner_user_id, is_active: a.is_active,
     allowed_modules: Array.isArray(a.allowed_modules) ? (a.allowed_modules as string[]) : null,
     allowed_classes: Array.isArray(a.allowed_classes) ? (a.allowed_classes as number[]) : null,
     sessions_valid_from: a.sessions_valid_from ? new Date(a.sessions_valid_from as string | Date).toISOString() : null,
+    alias_kind: a.alias_kind ?? null,
+    read_only: a.read_only === true,
+    expires_at: a.expires_at ? new Date(a.expires_at as string | Date).toISOString() : null,
   };
 }
 
@@ -75,13 +79,36 @@ async function aliasSecurityInfo(aliasId: number, is_active: boolean) {
   }
 }
 
+// Règles finales : 1 Alias permanent + 1 Alias temporaire (max 2). Les Alias antérieurs
+// (sans type) sont comptés comme permanents et gardent leurs droits inchangés.
+const MAX_TEMPORARY_DAYS = 30;
+
+function effectiveKind(a: { alias_kind?: unknown }): 'permanent' | 'temporary' {
+  return a.alias_kind === 'temporary' ? 'temporary' : 'permanent';
+}
+
+function isValidExpiry(raw: unknown, createdFrom: Date): Date | null {
+  if (typeof raw !== 'string' || !raw) return null;
+  const d = new Date(raw);
+  if (!Number.isFinite(d.getTime())) return null;
+  const max = new Date(createdFrom.getTime() + MAX_TEMPORARY_DAYS * 24 * 60 * 60 * 1000);
+  return d <= max ? d : null;
+}
+
 // Liste des alias du compte connecté, avec état de sécurité (YP-37 Phase 6).
 router.get('/', async (req: Request, res: Response) => {
   try {
     const userId = (req as any).user?.userId;
     if (!userId) return res.status(401).json({ error: 'Non authentifié' });
     const aliases = await prisma.userAlias.findMany({ where: { owner_user_id: userId } });
-    const enriched = await Promise.all(aliases.map(async (a: any) => ({
+    // Désactivation automatique des temporaires expirés (reste enregistrés, réactivables).
+    for (const a of aliases as any[]) {
+      if (a.is_active && isAliasExpired(a)) {
+        await prisma.userAlias.update({ where: { id: a.id }, data: { is_active: false } as any });
+        a.is_active = false;
+      }
+    }
+    const enriched = await Promise.all((aliases as any[]).map(async (a: any) => ({
       ...aliasToJson(a),
       ...(await aliasSecurityInfo(a.id, a.is_active)),
     })));
@@ -97,6 +124,9 @@ interface AliasCreateBody {
   password: string;
   allowed_modules?: unknown;
   allowed_classes?: unknown;
+  alias_kind?: unknown;
+  read_only?: unknown;
+  expires_at?: unknown;
 }
 
 router.post('/', async (req: Request, res: Response) => {
@@ -126,11 +156,30 @@ router.post('/', async (req: Request, res: Response) => {
       return res.status(409).json({ error: 'Un compte existe déjà avec cet identifiant' });
     }
 
+    // Règles finales : maximum 2 Alias — 1 permanent + 1 temporaire.
+    const kind = (req.body as AliasCreateBody).alias_kind === 'temporary' ? 'temporary' as const : 'permanent' as const;
+    const existing = await prisma.userAlias.findMany({ where: { owner_user_id: userId } });
+    if (existing.length >= 2) {
+      return res.status(409).json({ error: 'Vous avez déjà 2 Alias (1 permanent + 1 temporaire). Supprimez-en un pour en créer un nouveau.' });
+    }
+    if (existing.some((a) => effectiveKind(a as any) === kind)) {
+      return res.status(409).json({ error: kind === 'permanent'
+        ? 'Vous avez déjà un Alias permanent. Un seul est autorisé.'
+        : 'Vous avez déjà un Alias temporaire. Un seul est autorisé.' });
+    }
+
     const passwordHash = await bcrypt.hash(password, SALT_ROUNDS);
     const allowedModules = 'allowed_modules' in req.body ? sanitizeModules((req.body as AliasCreateBody).allowed_modules) : null;
     const allowedClasses = 'allowed_classes' in req.body ? sanitizeClasses((req.body as AliasCreateBody).allowed_classes) : null;
+    // Permanent : lecture seule obligatoire, jamais de date de fin.
+    // Temporaire : lecture seule au choix, date de fin obligatoire (max 30 jours).
+    const readOnly = kind === 'permanent' ? true : (req.body as AliasCreateBody).read_only === true;
+    const expiresAt = kind === 'temporary' ? isValidExpiry((req.body as AliasCreateBody).expires_at, new Date()) : null;
+    if (kind === 'temporary' && !expiresAt) {
+      return res.status(400).json({ error: 'Un Alias temporaire exige une date de fin de moins de 30 jours' });
+    }
     const alias = await prisma.userAlias.create({
-      data: { email: normalized, password_hash: passwordHash, owner_user_id: userId, is_active: true, allowed_modules: (allowedModules ?? null) as any, allowed_classes: (allowedClasses ?? null) as any, sessions_valid_from: null },
+      data: { email: normalized, password_hash: passwordHash, owner_user_id: userId, is_active: true, allowed_modules: (allowedModules ?? null) as any, allowed_classes: (allowedClasses ?? null) as any, sessions_valid_from: null, alias_kind: kind, read_only: readOnly, expires_at: expiresAt as any },
     });
     return res.status(201).json(aliasToJson(alias));
   } catch (err) {
@@ -144,6 +193,8 @@ interface AliasUpdateBody {
   password?: string;
   allowed_modules?: unknown;
   allowed_classes?: unknown;
+  read_only?: unknown;
+  expires_at?: unknown;
 }
 
 router.put('/:id', async (req: Request, res: Response) => {
@@ -159,11 +210,28 @@ router.put('/:id', async (req: Request, res: Response) => {
       return res.status(404).json({ error: 'Alias introuvable' });
     }
 
-    const { is_active, password } = req.body as AliasUpdateBody;
-    const data: { is_active?: boolean; password_hash?: string; allowed_modules?: string[]; allowed_classes?: number[]; sessions_valid_from?: Date } = {};
+    const { is_active, password, read_only, expires_at } = req.body as AliasUpdateBody;
+    const data: { is_active?: boolean; password_hash?: string; allowed_modules?: string[]; allowed_classes?: number[]; sessions_valid_from?: Date; read_only?: boolean; expires_at?: Date | null } = {};
     if (is_active !== undefined) data.is_active = is_active;
     if ('allowed_modules' in req.body) data.allowed_modules = sanitizeModules((req.body as AliasUpdateBody).allowed_modules);
     if ('allowed_classes' in req.body) data.allowed_classes = sanitizeClasses((req.body as AliasUpdateBody).allowed_classes);
+    const kind = effectiveKind(alias as any);
+    // Règles finales : réactiver un temporaire expiré exige une nouvelle période (max 30 jours).
+    if (is_active === true && kind === 'temporary') {
+      const newExpiry = isValidExpiry(expires_at, new Date());
+      if (!newExpiry) {
+        return res.status(400).json({ error: 'Réactiver un Alias temporaire exige une nouvelle date de fin de moins de 30 jours' });
+      }
+      data.expires_at = newExpiry;
+    } else if ('expires_at' in req.body && kind === 'temporary') {
+      const newExpiry = isValidExpiry(expires_at, new Date());
+      if (!newExpiry) {
+        return res.status(400).json({ error: 'La date de fin d\u2019un Alias temporaire doit être de moins de 30 jours' });
+      }
+      data.expires_at = newExpiry;
+    }
+    // Lecture seule : modifiable uniquement pour un temporaire (permanent : toujours lecture seule).
+    if ('read_only' in req.body && kind === 'temporary') data.read_only = read_only === true;
     if (password !== undefined) {
       if (password.length < 6) {
         return res.status(400).json({ error: 'Le mot de passe doit contenir au moins 6 caractères' });

@@ -3058,7 +3058,7 @@ interface AliasLoginLogRecord {
   created_at: Date;
 }
 
-// Sécurité avancée des Alias (YP-37 Phase 6) : sessions_valid_from.
+// Règles finales des Alias : type (permanent/temporaire), lecture seule, échéance.
 interface UserAliasRecord {
   id: number;
   email: string;
@@ -3068,6 +3068,9 @@ interface UserAliasRecord {
   allowed_modules: string[] | null;
   allowed_classes: number[] | null;
   sessions_valid_from: Date | null;
+  alias_kind: 'permanent' | 'temporary' | null;
+  read_only: boolean | null;
+  expires_at: Date | null;
   created_at: Date;
   updated_at: Date;
 }
@@ -3106,13 +3109,13 @@ class MemoryUserAliasModel {
   async create({ data }: { data: Omit<UserAliasRecord, 'id' | 'created_at' | 'updated_at'> }): Promise<UserAliasRecord> {
     const id = this.nextId++;
     const now = new Date();
-    const record: UserAliasRecord = { id, ...data, created_at: now, updated_at: now };
+    const record: UserAliasRecord = { ...data, id, created_at: now, updated_at: now };
     this.records.set(id, record);
     this.emailIndex.set(data.email.toLowerCase(), id);
     return record;
   }
 
-  async update({ where, data }: { where: UserAliasWhereUnique; data: Partial<Pick<UserAliasRecord, 'email' | 'password_hash' | 'is_active' | 'allowed_modules' | 'allowed_classes' | 'sessions_valid_from'>> }): Promise<UserAliasRecord> {
+  async update({ where, data }: { where: UserAliasWhereUnique; data: Partial<Pick<UserAliasRecord, 'email' | 'password_hash' | 'is_active' | 'allowed_modules' | 'allowed_classes' | 'sessions_valid_from' | 'alias_kind' | 'read_only' | 'expires_at'>> }): Promise<UserAliasRecord> {
     let record: UserAliasRecord | null = null;
     if (where.email !== undefined) {
       const id = this.emailIndex.get(where.email.toLowerCase());

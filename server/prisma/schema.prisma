@@ -61,6 +61,9 @@ model UserAlias {
   allowed_modules Json?
   allowed_classes Json?
   sessions_valid_from DateTime?
+  alias_kind      String?   @db.VarChar(16)
+  read_only       Boolean?
+  expires_at      DateTime?
   created_at    DateTime @default(now())
   updated_at    DateTime @updatedAt
 

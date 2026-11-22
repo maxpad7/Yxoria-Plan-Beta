@@ -33,6 +33,11 @@ export async function authMiddleware(req: AuthedRequest, res: Response, next: Ne
     req.aliasAccess = null;
   }
 
+  // Règles finales : un Alias lecture seule ne peut rien modifier.
+  if (req.aliasAccess?.readOnly && ['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method)) {
+    return res.status(403).json({ error: 'Alias en lecture seule : modification refusée' });
+  }
+
   next();
 }
 

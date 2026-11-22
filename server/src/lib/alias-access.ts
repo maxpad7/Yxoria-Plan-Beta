@@ -10,6 +10,13 @@ import { isUserActive } from '../utils/roles.js';
 export interface AliasClassAccess {
   aliasId: number;
   allowedClasses: number[] | null;
+  readOnly: boolean;
+}
+
+export function isAliasExpired(alias: { expires_at?: unknown } | null | undefined): boolean {
+  if (!alias?.expires_at) return false;
+  const exp = new Date(alias.expires_at as string | Date).getTime();
+  return Number.isFinite(exp) && exp <= Date.now();
 }
 
 export async function resolveAliasAccess(req: AuthedRequest): Promise<AliasClassAccess | null> {
@@ -22,6 +29,12 @@ export async function resolveAliasAccess(req: AuthedRequest): Promise<AliasClass
 
   const alias = await (prisma as any).userAlias.findUnique({ where: { id: aliasId } });
   if (!alias || !alias.is_active || alias.owner_user_id !== userId) return null;
+
+  // Règles finales : un Alias temporaire expiré est désactivé automatiquement.
+  if (isAliasExpired(alias)) {
+    try { await (prisma as any).userAlias.update({ where: { id: alias.id }, data: { is_active: false } }); } catch { /* non bloquant */ }
+    return null;
+  }
 
   // YP-37 Phase 6 : invalidation de session. Le client présente l'horodatage d'émission
   // de sa session (X-Alias-Since) ; toute session antérieure à la dernière invalidation
@@ -40,7 +53,13 @@ export async function resolveAliasAccess(req: AuthedRequest): Promise<AliasClass
   return {
     aliasId: alias.id,
     allowedClasses: Array.isArray(alias.allowed_classes) ? (alias.allowed_classes as unknown[]).filter((c): c is number => typeof c === 'number') : null,
+    readOnly: alias.read_only === true,
   };
+}
+
+// Règles finales : un Alias lecture seule ne peut effectuer aucune écriture.
+export function aliasWriteGuard(access: AliasClassAccess | null): 'ok' | 'readonly' {
+  return access?.readOnly ? 'readonly' : 'ok';
 }
 
 // Les classes non listées sont interdites en lecture comme en écriture.
