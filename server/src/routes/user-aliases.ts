@@ -95,9 +95,20 @@ function isValidExpiry(raw: unknown, createdFrom: Date): Date | null {
   return d <= max ? d : null;
 }
 
+// Complément YP-37 : toute session Alias est refusée sur les routes de gestion
+// (création/modification d'Alias = réservées au compte principal).
+function refuseAlias(req: Request, res: Response): boolean {
+  if ((req as any).aliasAccess) {
+    res.status(403).json({ error: 'Action réservée au compte principal' });
+    return true;
+  }
+  return false;
+}
+
 // Liste des alias du compte connecté, avec état de sécurité (YP-37 Phase 6).
 router.get('/', async (req: Request, res: Response) => {
   try {
+    if (refuseAlias(req, res)) return;
     const userId = (req as any).user?.userId;
     if (!userId) return res.status(401).json({ error: 'Non authentifié' });
     const aliases = await prisma.userAlias.findMany({ where: { owner_user_id: userId } });
@@ -131,6 +142,7 @@ interface AliasCreateBody {
 
 router.post('/', async (req: Request, res: Response) => {
   try {
+    if (refuseAlias(req, res)) return;
     const userId = (req as any).user?.userId;
     if (!userId) return res.status(401).json({ error: 'Non authentifié' });
 
@@ -162,7 +174,7 @@ router.post('/', async (req: Request, res: Response) => {
     if (existing.length >= 2) {
       return res.status(409).json({ error: 'Vous avez déjà 2 Alias (1 permanent + 1 temporaire). Supprimez-en un pour en créer un nouveau.' });
     }
-    if (existing.some((a) => effectiveKind(a as any) === kind)) {
+    if (existing.some((a: any) => effectiveKind(a as any) === kind)) {
       return res.status(409).json({ error: kind === 'permanent'
         ? 'Vous avez déjà un Alias permanent. Un seul est autorisé.'
         : 'Vous avez déjà un Alias temporaire. Un seul est autorisé.' });
@@ -199,6 +211,7 @@ interface AliasUpdateBody {
 
 router.put('/:id', async (req: Request, res: Response) => {
   try {
+    if (refuseAlias(req, res)) return;
     const userId = (req as any).user?.userId;
     if (!userId) return res.status(401).json({ error: 'Non authentifié' });
 
@@ -252,6 +265,7 @@ router.put('/:id', async (req: Request, res: Response) => {
 
 router.delete('/:id', async (req: Request, res: Response) => {
   try {
+    if (refuseAlias(req, res)) return;
     const userId = (req as any).user?.userId;
     if (!userId) return res.status(401).json({ error: 'Non authentifié' });
 
@@ -275,6 +289,7 @@ router.delete('/:id', async (req: Request, res: Response) => {
 // Plus récent → plus ancien, limité aux 200 dernières entrées.
 router.get('/login-logs/history', async (req: Request, res: Response) => {
   try {
+    if (refuseAlias(req, res)) return;
     const userId = (req as any).user?.userId;
     if (!userId) return res.status(401).json({ error: 'Non authentifié' });
 

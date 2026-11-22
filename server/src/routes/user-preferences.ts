@@ -50,6 +50,13 @@ router.put('/', async (req: AuthedRequest, res: Response) => {
     if (active_school_year_id !== undefined) data.active_school_year_id = active_school_year_id;
     if (is_specialist !== undefined) data.is_specialist = is_specialist;
 
+    // Complément YP-37 : un Alias ne peut pas modifier les paramètres du propriétaire
+    // (année scolaire active, mode spécialisé). L'affichage personnel reste possible.
+    if (req.aliasAccess) {
+      delete data.active_school_year_id;
+      delete data.is_specialist;
+    }
+
     const pref = await (prisma as any).userPreference.upsert({
       where: { user_id: req.user!.userId },
       create: {

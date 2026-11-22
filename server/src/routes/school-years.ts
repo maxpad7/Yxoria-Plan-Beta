@@ -6,6 +6,16 @@ const router = Router();
 
 router.use(authMiddleware);
 
+// Complément YP-37 : un compte Alias ne peut jamais créer, modifier ni supprimer
+// une année scolaire — même en mode « modifiable ». Toute écriture est refusée ici.
+function refuseAliasWrites(req: AuthedRequest, res: Response): boolean {
+  if (req.aliasAccess) {
+    res.status(403).json({ error: 'Action réservée au compte principal' });
+    return true;
+  }
+  return false;
+}
+
 interface SchoolYearBody {
   name?: string;
   start_date?: string;
@@ -29,6 +39,7 @@ router.get('/', async (req: AuthedRequest, res: Response) => {
 
 router.post('/', async (req: AuthedRequest, res: Response) => {
   try {
+    if (refuseAliasWrites(req, res)) return;
     const { name, start_date, end_date, is_active, is_primary } = req.body as SchoolYearBody;
 
     if (!name || !start_date || !end_date) {
@@ -69,6 +80,7 @@ router.post('/', async (req: AuthedRequest, res: Response) => {
 
 router.put('/:id', async (req: AuthedRequest, res: Response) => {
   try {
+    if (refuseAliasWrites(req, res)) return;
     const id = parseInt(req.params.id, 10);
     if (isNaN(id)) return res.status(400).json({ error: 'ID invalide' });
 
@@ -112,6 +124,7 @@ router.put('/:id', async (req: AuthedRequest, res: Response) => {
 
 router.delete('/:id', async (req: AuthedRequest, res: Response) => {
   try {
+    if (refuseAliasWrites(req, res)) return;
     const id = parseInt(req.params.id, 10);
     if (isNaN(id)) return res.status(400).json({ error: 'ID invalide' });
 
