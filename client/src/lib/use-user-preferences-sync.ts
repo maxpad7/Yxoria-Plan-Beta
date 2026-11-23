@@ -8,6 +8,7 @@ const EMPTY_PREF: UserPreferenceData = {
   menu_hidden: [],
   notes_pref: { showDetailedAverages: false, showOverallAverage: false },
   reminders_pref: { soundEnabled: true, repeatCount: 3 },
+  backup_pref: null,
 };
 
 export function useUserPreferencesSync() {

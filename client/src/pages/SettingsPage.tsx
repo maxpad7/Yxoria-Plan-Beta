@@ -2,13 +2,14 @@ import { useState, useEffect, useRef, useCallback } from 'react';
 import {
   Shield, Download, Upload, HardDriveDownload, Clock, Trash2,
   AlertTriangle, CheckCircle, Loader2, Settings2, Calendar, FileArchive,
-  Palette, SlidersHorizontal, Bell, GraduationCap, UserCog, Plus, KeyRound,
+  Palette, SlidersHorizontal, Bell, GraduationCap, UserCog, Plus, KeyRound, Archive,
 } from 'lucide-react';
 import AppLayout from '@/components/AppLayout';
 import { useAuth } from '@/lib/auth-context';
 import { useTheme } from '@/lib/theme-context';
 import { useMenuPref } from '@/lib/menu-preferences';
 import { useNotesPref } from '@/lib/notes-preferences';
+import { useUserPreferencesSync } from '@/lib/use-user-preferences-sync';
 import { useReminders } from '@/lib/reminders-context';
 import ConfirmDialog from '@/components/ConfirmDialog';
 import {
@@ -21,7 +22,7 @@ import {
   type UserAliasItem,
 } from '@/lib/api';
 
-type Tab = 'sauvegardes' | 'auto' | 'preferences' | 'alias';
+type Tab = 'sauvegardes' | 'auto' | 'preferences' | 'alias' | 'backup';
 
 export default function SettingsPage() {
   const { isAdmin, alias } = useAuth();
@@ -31,6 +32,7 @@ export default function SettingsPage() {
     { key: 'sauvegardes', label: 'Sauvegardes', icon: <HardDriveDownload className="h-4 w-4" />, adminOnly: true },
     { key: 'auto', label: 'Sauvegarde automatique', icon: <Clock className="h-4 w-4" />, adminOnly: true },
     { key: 'preferences', label: 'Préférences', icon: <Settings2 className="h-4 w-4" /> },
+    { key: 'backup', label: 'Sauvegarde', icon: <Archive className="h-4 w-4" />, aliasHidden: true },
     { key: 'alias', label: 'Comptes Alias', icon: <UserCog className="h-4 w-4" />, aliasHidden: true },
   ];
 
@@ -62,6 +64,7 @@ export default function SettingsPage() {
       {tab === 'sauvegardes' && isAdmin && <SauvegardesTab />}
       {tab === 'auto' && isAdmin && <AutoBackupTab />}
       {tab === 'preferences' && <PreferencesInfoTab />}
+      {tab === 'backup' && <BackupTab />}
       {tab === 'alias' && <AliasTab />}
     </AppLayout>
   );
@@ -80,6 +83,133 @@ function TabButton({ active, onClick, icon, label }: { active: boolean; onClick:
       {icon}
       {label}
     </button>
+  );
+}
+
+// ─── Backup Tab (YX-BACKUP-01, phase 1 : interface seule) ────────────
+function BackupTab() {
+  const { user } = useAuth();
+  const { serverPref, loaded, saveToServer } = useUserPreferencesSync();
+
+  const [autoEnabled, setAutoEnabled] = useState(false);
+  const [autoTime, setAutoTime] = useState('22:00');
+  const [saving, setSaving] = useState(false);
+  const [saved, setSaved] = useState(false);
+  const [notice, setNotice] = useState('');
+
+  // Hydratation depuis le serveur une fois les préférences chargées.
+  useEffect(() => {
+    if (loaded && serverPref) {
+      setAutoEnabled(serverPref.backup_pref?.autoEnabled ?? false);
+      setAutoTime(serverPref.backup_pref?.autoTime || '22:00');
+    }
+  }, [loaded, serverPref]);
+
+  async function handleSaveAuto() {
+    setSaving(true);
+    setSaved(false);
+    try {
+      await saveToServer({ backup_pref: { autoEnabled, autoTime, lastBackupAt: serverPref?.backup_pref?.lastBackupAt ?? null } });
+      setSaved(true);
+      setTimeout(() => setSaved(false), 3000);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  function handleManualBackup() {
+    setNotice('Fonction disponible prochainement');
+    setTimeout(() => setNotice(''), 3000);
+  }
+
+  const lastBackupAt = serverPref?.backup_pref?.lastBackupAt ?? null;
+
+  return (
+    <div className="space-y-6">
+      {/* Section 1 : sauvegarde manuelle */}
+      <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
+        <div className="flex items-start gap-4">
+          <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-primary-50">
+            <Download className="h-6 w-6 text-primary-600" />
+          </div>
+          <div className="flex-1">
+            <h3 className="text-lg font-semibold text-slate-900">Sauvegarde manuelle</h3>
+            <p className="text-sm text-slate-500 mt-1">Créez une sauvegarde complète de vos données.</p>
+            <button onClick={handleManualBackup} className="btn btn-primary mt-4">
+              <Archive className="h-4 w-4" />
+              💾 Créer une sauvegarde
+            </button>
+            {notice && (
+              <div className="mt-3 rounded-xl bg-primary-50 border border-primary-200 px-4 py-2.5 text-sm text-primary-700">
+                {notice}
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* Section 2 : sauvegarde automatique */}
+      <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
+        <div className="flex items-start gap-4">
+          <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-secondary-50">
+            <Clock className="h-6 w-6 text-secondary-600" />
+          </div>
+          <div className="flex-1">
+            <h3 className="text-lg font-semibold text-slate-900">Sauvegarde automatique</h3>
+            <p className="text-sm text-slate-500 mt-1">
+              Planifiez une sauvegarde quotidienne à heure fixe. {user?.email ? `Compte : ${user.email}` : ''}
+            </p>
+            <div className="mt-4 flex items-center gap-3 flex-wrap">
+              <label className="flex items-center gap-2 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={autoEnabled}
+                  onChange={(e) => setAutoEnabled(e.target.checked)}
+                  className="h-4 w-4 rounded border-slate-300 text-primary-600 focus:ring-primary-400"
+                />
+                <span className="text-sm font-medium text-slate-700">Activer la sauvegarde automatique</span>
+              </label>
+              <label className="flex items-center gap-2">
+                <span className="text-sm text-slate-500">Heure :</span>
+                <input
+                  type="time"
+                  value={autoTime}
+                  onChange={(e) => setAutoTime(e.target.value)}
+                  disabled={!autoEnabled}
+                  className="input-base w-28 disabled:opacity-50"
+                />
+              </label>
+            </div>
+            <div className="mt-4 flex items-center gap-3">
+              <button onClick={handleSaveAuto} disabled={saving} className="btn btn-md btn-primary disabled:opacity-50">
+                {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle className="h-4 w-4" />}
+                {saving ? 'Enregistrement...' : 'Enregistrer'}
+              </button>
+              {saved && <span className="text-sm text-success-600 font-medium">Préférences enregistrées</span>}
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Section 3 : dernière sauvegarde */}
+      <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
+        <div className="flex items-start gap-4">
+          <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-slate-100">
+            <FileArchive className="h-6 w-6 text-slate-500" />
+          </div>
+          <div className="flex-1">
+            <h3 className="text-lg font-semibold text-slate-900">Dernière sauvegarde</h3>
+            {lastBackupAt ? (
+              <p className="text-sm text-slate-500 mt-1">
+                Le {new Date(lastBackupAt).toLocaleString('fr-CH')} · {lastBackupAt && <span className="badge badge-accent text-[10px] py-0.5">Automatique</span>}
+              </p>
+            ) : (
+              <p className="text-sm text-slate-500 mt-1">Aucune sauvegarde pour le moment.</p>
+            )}
+          </div>
+        </div>
+      </div>
+    </div>
   );
 }
 

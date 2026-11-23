@@ -18,6 +18,7 @@ router.get('/', async (req: AuthedRequest, res: Response) => {
         menu_hidden: [],
         notes_pref: { showDetailedAverages: false, showOverallAverage: false },
         reminders_pref: { soundEnabled: true, repeatCount: 3 },
+        backup_pref: null,
         active_school_year_id: null,
         is_specialist: false,
       });
@@ -31,12 +32,13 @@ router.get('/', async (req: AuthedRequest, res: Response) => {
 
 router.put('/', async (req: AuthedRequest, res: Response) => {
   try {
-    const { theme, menu_order, menu_hidden, notes_pref, reminders_pref, active_school_year_id, is_specialist } = req.body as {
+    const { theme, menu_order, menu_hidden, notes_pref, reminders_pref, backup_pref, active_school_year_id, is_specialist } = req.body as {
       theme?: string;
       menu_order?: unknown;
       menu_hidden?: unknown;
       notes_pref?: unknown;
       reminders_pref?: unknown;
+      backup_pref?: unknown;
       active_school_year_id?: number | null;
       is_specialist?: boolean;
     };
@@ -47,6 +49,7 @@ router.put('/', async (req: AuthedRequest, res: Response) => {
     if (menu_hidden !== undefined) data.menu_hidden = menu_hidden as never;
     if (notes_pref !== undefined) data.notes_pref = notes_pref as never;
     if (reminders_pref !== undefined) data.reminders_pref = reminders_pref as never;
+    if (backup_pref !== undefined) data.backup_pref = backup_pref as never;
     if (active_school_year_id !== undefined) data.active_school_year_id = active_school_year_id;
     if (is_specialist !== undefined) data.is_specialist = is_specialist;
 
@@ -66,6 +69,7 @@ router.put('/', async (req: AuthedRequest, res: Response) => {
         menu_hidden: (menu_hidden as never) ?? [],
         notes_pref: (notes_pref as never) ?? {},
         reminders_pref: (reminders_pref as never) ?? {},
+        ...(backup_pref !== undefined && { backup_pref }),
         ...(active_school_year_id !== undefined && { active_school_year_id }),
         ...(is_specialist !== undefined && { is_specialist }),
       },

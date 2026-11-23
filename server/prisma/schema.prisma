@@ -699,6 +699,7 @@ model UserPreference {
   reminders_pref Json
   active_school_year_id Int?
   is_specialist Boolean?
+  backup_pref   Json?
   created_at    DateTime @default(now())
   updated_at    DateTime @updatedAt
 

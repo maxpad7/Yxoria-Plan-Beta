@@ -2996,6 +2996,7 @@ export interface UserPreferenceRecord {
   menu_hidden: unknown;
   notes_pref: unknown;
   reminders_pref: unknown;
+  backup_pref: unknown;
   is_specialist: boolean | null;
   created_at: Date;
   updated_at: Date;
@@ -3038,7 +3039,6 @@ class MemoryUserPreferenceModel {
     this.records.set(id, record);
     return record;
   }
-
   async create({ data }: { data: Omit<UserPreferenceRecord, 'id' | 'created_at' | 'updated_at'> }): Promise<UserPreferenceRecord> {
     const id = this.nextId++;
     const now = new Date();

@@ -1830,6 +1830,8 @@ export interface UserPreferenceData {
   reminders_pref: { soundEnabled: boolean; repeatCount: number };
   active_school_year_id?: number | null;
   is_specialist?: boolean;
+  // YX-BACKUP-01 : préférences de sauvegarde utilisateur (phase 1 : interface seule).
+  backup_pref?: { autoEnabled: boolean; autoTime: string; lastBackupAt: string | null } | null;
 }
 
 export const userPreferencesApi = {
