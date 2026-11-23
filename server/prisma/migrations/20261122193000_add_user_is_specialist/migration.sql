@@ -2,4 +2,4 @@
 -- Booléen optionnel sur les préférences utilisateur : support technique du mode.
 -- NULL = préférence pas encore définie (comportement par défaut : désactivé).
 -- Additive, aucune perte de données.
-ALTER TABLE "user_preferences" ADD COLUMN IF NOT EXISTS "is_specialist" BOOLEAN;
+ALTER TABLE `user_preferences` ADD COLUMN `is_specialist` BOOLEAN NULL;
