@@ -14,6 +14,7 @@ import { useReminders } from '@/lib/reminders-context';
 import ConfirmDialog from '@/components/ConfirmDialog';
 import {
   backupApi,
+  userBackupApi,
   userPreferencesApi,
   userAliasesApi,
   type BackupFileItem,
@@ -96,6 +97,8 @@ function BackupTab() {
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
   const [notice, setNotice] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   // Hydratation depuis le serveur une fois les préférences chargées.
   useEffect(() => {
@@ -117,9 +120,18 @@ function BackupTab() {
     }
   }
 
-  function handleManualBackup() {
-    setNotice('Fonction disponible prochainement');
-    setTimeout(() => setNotice(''), 3000);
+  async function handleManualBackup() {
+    setBusy(true);
+    setError(null);
+    try {
+      const filename = await userBackupApi.export();
+      setNotice(`Sauvegarde téléchargée : ${filename}`);
+      setTimeout(() => setNotice(''), 5000);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Erreur lors de la création de la sauvegarde');
+    } finally {
+      setBusy(false);
+    }
   }
 
   const lastBackupAt = serverPref?.backup_pref?.lastBackupAt ?? null;
@@ -135,13 +147,18 @@ function BackupTab() {
           <div className="flex-1">
             <h3 className="text-lg font-semibold text-slate-900">Sauvegarde manuelle</h3>
             <p className="text-sm text-slate-500 mt-1">Créez une sauvegarde complète de vos données.</p>
-            <button onClick={handleManualBackup} className="btn btn-primary mt-4">
-              <Archive className="h-4 w-4" />
+            <button onClick={handleManualBackup} disabled={busy} className="btn btn-primary mt-4 disabled:opacity-50">
+              {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Archive className="h-4 w-4" />}
               💾 Créer une sauvegarde
             </button>
             {notice && (
-              <div className="mt-3 rounded-xl bg-primary-50 border border-primary-200 px-4 py-2.5 text-sm text-primary-700">
+              <div className="mt-3 rounded-xl bg-success-50 border border-success-200 px-4 py-2.5 text-sm text-success-700">
                 {notice}
+              </div>
+            )}
+            {error && (
+              <div className="mt-3 rounded-xl bg-error-50 border border-error-200 px-4 py-2.5 text-sm text-error-700">
+                {error}
               </div>
             )}
           </div>

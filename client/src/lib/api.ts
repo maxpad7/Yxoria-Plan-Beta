@@ -1899,3 +1899,30 @@ export const backupApi = {
   setAutoConfig: (body: Partial<AutoBackupConfig>) =>
     request<AutoBackupConfig>('/backup/auto/config', { method: 'PUT', body: JSON.stringify(body) }),
 };
+
+// YX-BACKUP-02 : export des données de l'utilisateur connecté (fichier .yxoria, lecture seule)
+export const userBackupApi = {
+  export: async () => {
+    const token = tokenStorage.get();
+    const res = await fetch(`${API_URL}/user-backup/export`, {
+      headers: { ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+    });
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({}));
+      throw new Error(data.error || 'Erreur lors de la création de la sauvegarde');
+    }
+    const disposition = res.headers.get('Content-Disposition') || '';
+    const match = disposition.match(/filename="?([^";]+)"?/);
+    const filename = match?.[1] || 'yxoria-backup.yxoria';
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+    return filename;
+  },
+};
