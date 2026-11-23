@@ -1925,4 +1925,46 @@ export const userBackupApi = {
     URL.revokeObjectURL(url);
     return filename;
   },
+
+  // YX-BACKUP-03 : analyse d'un fichier .yxoria (aucune écriture côté serveur)
+  analyze: async (file: File) => {
+    const base64 = await fileToBase64String(file);
+    return request<{ summary: BackupSummary }>('/user-backup/analyze', {
+      method: 'POST',
+      body: JSON.stringify({ base64 }),
+    });
+  },
+
+  // YX-BACKUP-03 : restauration (sauvegarde de sécurité créée automatiquement côté serveur)
+  restore: async (file: File) => {
+    const base64 = await fileToBase64String(file);
+    return request<{ message: string; safety_backup: string; restored: BackupSummary }>('/user-backup/restore', {
+      method: 'POST',
+      body: JSON.stringify({ base64 }),
+    });
+  },
 };
+
+export interface BackupSummary {
+  version: number;
+  created_at: string;
+  counts: {
+    classes: number;
+    students: number;
+    observations: number;
+    evaluations: number;
+    trackings: number;
+    interviews: number;
+  };
+}
+
+async function fileToBase64String(file: File): Promise<string> {
+  const buffer = await file.arrayBuffer();
+  let binary = '';
+  const bytes = new Uint8Array(buffer);
+  const chunkSize = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
+  }
+  return btoa(binary);
+}

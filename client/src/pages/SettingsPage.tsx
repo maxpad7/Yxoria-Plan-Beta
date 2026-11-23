@@ -21,6 +21,7 @@ import {
   type AutoBackupConfig,
   type BackupCreateResult,
   type UserAliasItem,
+  type BackupSummary,
 } from '@/lib/api';
 
 type Tab = 'sauvegardes' | 'auto' | 'preferences' | 'alias' | 'backup';
@@ -226,6 +227,145 @@ function BackupTab() {
           </div>
         </div>
       </div>
+
+      <RestoreSection />
+    </div>
+  );
+}
+
+// ─── Restauration (YX-BACKUP-03) ─────────────────────────────────────
+type RestoreStep = 'idle' | 'analyzed' | 'done';
+
+function RestoreSection() {
+  const [file, setFile] = useState<File | null>(null);
+  const [step, setStep] = useState<RestoreStep>('idle');
+  const [summary, setSummary] = useState<BackupSummary | null>(null);
+  const [analyzing, setAnalyzing] = useState(false);
+  const [restoring, setRestoring] = useState(false);
+  const [resultMsg, setResultMsg] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const [confirmOpen, setConfirmOpen] = useState(false);
+
+  function handleFileSelect(e: React.ChangeEvent<HTMLInputElement>) {
+    const selected = e.target.files?.[0] || null;
+    setFile(selected);
+    setSummary(null);
+    setResultMsg('');
+    setError(null);
+    setStep('idle');
+    if (selected && !selected.name.endsWith('.yxoria')) {
+      setError('Veuillez sélectionner un fichier .yxoria');
+    }
+  }
+
+  async function handleAnalyze() {
+    if (!file) return;
+    setAnalyzing(true);
+    setError(null);
+    try {
+      const res = await userBackupApi.analyze(file);
+      setSummary(res.summary);
+      setStep('analyzed');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Erreur lors de l\'analyse du fichier');
+      setSummary(null);
+      setStep('idle');
+    } finally {
+      setAnalyzing(false);
+    }
+  }
+
+  async function handleRestore() {
+    if (!file) return;
+    setRestoring(true);
+    setError(null);
+    try {
+      const res = await userBackupApi.restore(file);
+      setResultMsg(res.message);
+      setStep('done');
+      setFile(null);
+      setSummary(null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Erreur lors de la restauration');
+    } finally {
+      setRestoring(false);
+      setConfirmOpen(false);
+    }
+  }
+
+  function formatDate(iso: string) {
+    return new Date(iso).toLocaleString('fr-CH');
+  }
+
+  return (
+    <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
+      <div className="flex items-start gap-4">
+        <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-amber-50">
+          <Upload className="h-6 w-6 text-amber-600" />
+        </div>
+        <div className="flex-1">
+          <h3 className="text-lg font-semibold text-slate-900">Restaurer une sauvegarde</h3>
+          <p className="text-sm text-slate-500 mt-1">
+            Importez un fichier .yxoria pour restaurer vos données. Une sauvegarde de sécurité est créée automatiquement avant chaque restauration.
+          </p>
+
+          <input
+            type="file"
+            accept=".yxoria"
+            onChange={handleFileSelect}
+            className="input-base mt-4 text-sm"
+          />
+
+          {file && !error && step === 'idle' && (
+            <button onClick={handleAnalyze} disabled={analyzing} className="btn btn-md btn-primary mt-4 disabled:opacity-50">
+              {analyzing ? <Loader2 className="h-4 w-4 animate-spin" /> : <FileArchive className="h-4 w-4" />}
+              {analyzing ? 'Analyse...' : 'Analyser le fichier'}
+            </button>
+          )}
+
+          {summary && step === 'analyzed' && (
+            <div className="mt-4 rounded-xl border border-slate-200 bg-slate-50 p-4">
+              <p className="text-sm font-medium text-slate-700">
+                Version {summary.version} · Créée le {formatDate(summary.created_at)}
+              </p>
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 mt-3 text-sm text-slate-600">
+                <span>{summary.counts.classes} classes</span>
+                <span>{summary.counts.students} élèves</span>
+                <span>{summary.counts.observations} observations</span>
+                <span>{summary.counts.evaluations} évaluations</span>
+                <span>{summary.counts.trackings} suivis</span>
+                <span>{summary.counts.interviews} entretiens</span>
+              </div>
+              <button onClick={() => setConfirmOpen(true)} disabled={restoring} className="btn btn-md btn-primary mt-4 disabled:opacity-50">
+                {restoring ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle className="h-4 w-4" />}
+                {restoring ? 'Restauration...' : 'Restaurer ces données'}
+              </button>
+            </div>
+          )}
+
+          {resultMsg && (
+            <div className="mt-3 rounded-xl bg-success-50 border border-success-200 px-4 py-2.5 text-sm text-success-700">
+              {resultMsg}
+            </div>
+          )}
+          {error && (
+            <div className="mt-3 rounded-xl bg-error-50 border border-error-200 px-4 py-2.5 text-sm text-error-700">
+              {error}
+            </div>
+          )}
+        </div>
+      </div>
+
+      <ConfirmDialog
+        open={confirmOpen}
+        title="Restaurer la sauvegarde ?"
+        message="Cette restauration remplacera les données actuelles. Voulez-vous continuer ?"
+        confirmLabel="Restaurer"
+        cancelLabel="Annuler"
+        busy={restoring}
+        onConfirm={handleRestore}
+        onCancel={() => setConfirmOpen(false)}
+      />
     </div>
   );
 }
