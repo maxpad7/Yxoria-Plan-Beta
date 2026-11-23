@@ -1831,7 +1831,13 @@ export interface UserPreferenceData {
   active_school_year_id?: number | null;
   is_specialist?: boolean;
   // YX-BACKUP-01 : préférences de sauvegarde utilisateur (phase 1 : interface seule).
-  backup_pref?: { autoEnabled: boolean; autoTime: string; lastBackupAt: string | null } | null;
+  backup_pref?: {
+    autoEnabled: boolean;
+    autoTime: string;
+    lastBackupAt: string | null;
+    // YX-BACKUP-04 : historique minimal de la dernière sauvegarde automatique
+    lastAutoBackup?: { at: string; status: 'success' | 'failed'; filename: string | null } | null;
+  } | null;
 }
 
 export const userPreferencesApi = {

@@ -113,7 +113,16 @@ function BackupTab() {
     setSaving(true);
     setSaved(false);
     try {
-      await saveToServer({ backup_pref: { autoEnabled, autoTime, lastBackupAt: serverPref?.backup_pref?.lastBackupAt ?? null } });
+      // YX-BACKUP-04 : on préserve l'historique de la dernière sauvegarde automatique
+      const prev = serverPref?.backup_pref;
+      await saveToServer({
+        backup_pref: {
+          autoEnabled,
+          autoTime,
+          lastBackupAt: prev?.lastBackupAt ?? null,
+          lastAutoBackup: prev?.lastAutoBackup ?? null,
+        },
+      });
       setSaved(true);
       setTimeout(() => setSaved(false), 3000);
     } finally {
@@ -136,6 +145,7 @@ function BackupTab() {
   }
 
   const lastBackupAt = serverPref?.backup_pref?.lastBackupAt ?? null;
+  const lastAuto = serverPref?.backup_pref?.lastAutoBackup ?? null;
 
   return (
     <div className="space-y-6">
@@ -205,6 +215,17 @@ function BackupTab() {
               </button>
               {saved && <span className="text-sm text-success-600 font-medium">Préférences enregistrées</span>}
             </div>
+            {autoEnabled && lastAuto && (
+              <div className="mt-4 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm">
+                <span className="font-medium text-slate-700">Dernière sauvegarde automatique : </span>
+                <span className="text-slate-500">Le {new Date(lastAuto.at).toLocaleString('fr-CH')}</span>
+                {lastAuto.status === 'success' ? (
+                  <span className="ml-2 text-success-600 font-medium">✅ Réussie</span>
+                ) : (
+                  <span className="ml-2 text-error-600 font-medium">❌ Échec</span>
+                )}
+              </div>
+            )}
           </div>
         </div>
       </div>

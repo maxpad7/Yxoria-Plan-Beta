@@ -8,6 +8,9 @@ const router = Router();
 
 router.use(authMiddleware);
 
+// Préfixe des sauvegardes automatiques par utilisateur (YX-BACKUP-04).
+export const USER_AUTO_PREFIX = 'yxoria-auto-backup-u';
+
 // Sections exportées par YX-BACKUP-02, dans l'ordre des clés de data.
 const USER_SCOPED_TABLES = [
   ['school_years', 'schoolYear'],
@@ -48,7 +51,7 @@ const CHILD_TABLES = [
   { key: 'replacement_reports', model: 'replacementReport', parent: 'owner_user_id', parentsKey: null },
 ] as const;
 
-async function buildUserBackupPayload(p: any, userId: number) {
+export async function buildUserBackupPayload(p: any, userId: number) {
   const user = await p.user.findUnique({
     where: { id: userId },
     select: { id: true, firstname: true, lastname: true, email: true },
@@ -91,7 +94,7 @@ async function buildUserBackupPayload(p: any, userId: number) {
   };
 }
 
-function buildFilenameAndJson(payload: ReturnType<typeof JSON.stringify> | object, prefix = 'yxoria-backup') {
+export function buildFilenameAndJson(payload: object, prefix = 'yxoria-backup') {
   const now = new Date();
   const pad = (n: number) => String(n).padStart(2, '0');
   const stamp = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}-${pad(now.getHours())}-${pad(now.getMinutes())}`;

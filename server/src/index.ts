@@ -39,6 +39,7 @@ import replacementReportRoutes from './routes/replacement-reports.js';
 import userBackupRoutes from './routes/user-backup.js';
 import prisma from './lib/prisma.js';
 import { startAutoBackupScheduler } from './lib/backup-scheduler.js';
+import { startUserAutoBackupScheduler } from './lib/user-backup-scheduler.js';
 
 // .env is loaded by ./lib/env.js (imported above) before any module reads process.env.
 const isProduction = process.env.NODE_ENV === 'production';
@@ -144,5 +145,6 @@ app.listen(PORT, async () => {
 
   // Start auto-backup scheduler
   startAutoBackupScheduler();
+  startUserAutoBackupScheduler();
   console.log('[BACKUP] Planificateur de sauvegarde automatique démarré');
 });
