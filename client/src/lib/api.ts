@@ -609,8 +609,8 @@ export const schedulesApi = {
   delete: (id: number) =>
     request<ApiResponse>(`/schedules/${id}`, { method: 'DELETE' }),
 
-  listClassSchedules: () =>
-    request<ClassScheduleItem[]>('/schedules/class'),
+  listClassSchedules: (schoolYearId?: number) =>
+    request<ClassScheduleItem[]>(`/schedules/class${schoolYearId ? `?school_year_id=${schoolYearId}` : ''}`),
 
   getClassSchedule: (classId: number) =>
     request<ClassScheduleItem | null>(`/schedules/class/${classId}`),
@@ -697,8 +697,8 @@ export const journalApi = {
   listByClassSchedule: (classScheduleId: number) =>
     request<JournalEntry[]>(`/journal?class_schedule_id=${classScheduleId}`),
 
-  listAll: () =>
-    request<JournalEntry[]>('/journal'),
+  listAll: (schoolYearId?: number) =>
+    request<JournalEntry[]>(`/journal${schoolYearId ? `?school_year_id=${schoolYearId}` : ''}`),
 
   upsert: (body: { class_schedule_id: number; slot_id: string; lesson_date: string; status: string; content: unknown }) =>
     request<JournalEntry>('/journal', { method: 'POST', body: JSON.stringify(body) }),

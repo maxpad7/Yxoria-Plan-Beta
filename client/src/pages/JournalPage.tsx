@@ -7,18 +7,14 @@ import {
 
 import AppLayout from '@/components/AppLayout';
 import { schedulesApi, journalApi, classesApi, scheduleExceptionsApi, perObjectivesApi, interviewsApi, studentsApi, userPreferencesApi, type ClassScheduleItem, type ClassScheduleSlot, type ClassItem, type ScheduleExceptionItem, type JournalEntry as ApiJournalEntry, type PerObjectiveItem, type InterviewItem, type StudentItem } from '@/lib/api';
-import { GRID_DAYS, OTHER_DISCIPLINE, START_HOUR, END_HOUR, HOUR_HEIGHT, timeToGridMinutes, readableTextColor } from '@/lib/schedule-types';
+import { GRID_DAYS, START_HOUR, END_HOUR, HOUR_HEIGHT, timeToGridMinutes } from '@/lib/schedule-types';
+import SlotCard, { displayDiscipline } from '@/components/SlotCard';
 import { LessonContent, LessonStatus } from '@/lib/journal-types';
 import { PDF_PRINT_FOOTER_CSS, pdfPrintFooterHtml, PDF_PAGE_MARGIN_BOTTOM } from '@/lib/pdf-footer';
 import { useSchoolYear } from '@/lib/school-year-context';
 import LessonDetailModal from '@/components/LessonDetailModal';
 import { buildInterviewBlocks, groupInterviewBlocksByDay, type InterviewBlock } from '@/lib/schedule-interviews';
 import InterviewBlockCard from '@/components/InterviewBlockCard';
-
-function displayDiscipline(d: string, custom: string): string {
-  if (d === OTHER_DISCIPLINE && custom.trim()) return custom.trim();
-  return d;
-}
 
 function getWeekDates(weekOffset: number): { monday: Date; friday: Date; dates: Date[] } {
   const today = new Date();
@@ -119,10 +115,10 @@ export default function JournalPage() {
     setLoadingSchedules(true);
     setError(null);
     try {
-      const allSchedules = await schedulesApi.listClassSchedules();
+      const allSchedules = await schedulesApi.listClassSchedules(activeYearId ?? undefined);
       setSchedules(allSchedules);
 
-      const allJournals = await journalApi.listAll();
+      const allJournals = await journalApi.listAll(activeYearId ?? undefined);
       setJournals(allJournals);
 
       const excData = await scheduleExceptionsApi.list(activeYearId ? { school_year_id: activeYearId } : undefined);
@@ -533,37 +529,26 @@ export default function JournalPage() {
                       const status = lesson.journalEntry?.status as LessonStatus | undefined;
                       const isCompleted = status === 'completed';
                       const isDraft = status === 'draft';
-                      const dispName = displayDiscipline(lesson.discipline, lesson.custom_discipline);
                       const lessonContent = lesson.journalEntry?.content as LessonContent | undefined;
                       const cardBg = lessonContent?.bg_color || lesson.bg_color;
                       const cardBorder = lessonContent?.border_color || lesson.border_color;
-                      const cardText = readableTextColor(cardBg);
 
                       const startMin = timeToGridMinutes(lesson.start_time);
                       const endMin = timeToGridMinutes(lesson.end_time);
                       const top = (startMin / 60) * HOUR_HEIGHT;
-                      const height = Math.max(((endMin - startMin) / 60) * HOUR_HEIGHT, 28);
-                      const isShort = height < 44;
-                      const isVeryShort = height < 30;
+                      const height = Math.max(((endMin - startMin) / 60) * HOUR_HEIGHT, 32);
 
                       return (
-                        <button
+                        <SlotCard
                           key={lesson.id}
+                          slot={{ ...lesson, bg_color: cardBg, border_color: cardBorder }}
+                          className={lesson.className}
+                          isShared={!!lesson.isSharedClass}
+                          top={top}
+                          height={height}
                           onClick={() => setSelectedLesson(lesson)}
-                          className="absolute left-1 right-1 rounded-lg border-2 overflow-hidden z-10 transition hover:shadow-md hover:z-20 group text-left"
-                          style={{
-                            top,
-                            height,
-                            backgroundColor: cardBg,
-                            borderColor: cardBorder,
-                          }}
-                        >
-                          <div className="flex items-start justify-between gap-1 px-1.5 pt-1">
-                            <div className="flex items-center gap-0.5 text-[9px] font-semibold text-slate-500">
-                              <Clock className="h-2.5 w-2.5" />
-                              {lesson.start_time}
-                            </div>
-                            <div className="flex items-center gap-0.5">
+                          badges={
+                            <>
                               {lesson.replacedByException && (
                                 <span className="inline-flex items-center gap-0.5 rounded-full px-1 py-0.5 text-[8px] font-medium border" style={{ backgroundColor: (lesson.replacedByException.color || '#f59e0b') + '20', borderColor: (lesson.replacedByException.color || '#f59e0b') + '60', color: lesson.replacedByException.color || '#f59e0b' }}>
                                   <CalendarX className="h-2 w-2" />
@@ -584,19 +569,9 @@ export default function JournalPage() {
                                   <CircleDot className="h-2 w-2" />
                                 </span>
                               )}
-                            </div>
-                          </div>
-                          <div className="px-1.5 mt-0.5 text-[10px] font-bold leading-tight truncate" style={{ color: cardText }}>{dispName}</div>
-                          {!isVeryShort && lesson.className && (
-                            <div className="px-1.5 mt-0.5 text-[9px] truncate flex items-center gap-0.5" style={{ color: cardText, opacity: 0.7 }}>
-                              {lesson.isSharedClass && <span title="Classe partagée">👥</span>}
-                              {lesson.className}
-                            </div>
-                          )}
-                          {!isShort && lesson.room && (
-                            <div className="px-1.5 mt-0.5 text-[8px] truncate" style={{ color: cardText, opacity: 0.7 }}>Salle: {lesson.room}</div>
-                          )}
-                        </button>
+                            </>
+                          }
+                        />
                       );
                     })}
 

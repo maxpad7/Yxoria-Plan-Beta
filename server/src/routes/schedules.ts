@@ -125,9 +125,17 @@ const classSchedule = schedules[0] ?? null;
 
 router.get('/class', async (req: AuthedRequest, res: Response) => {
   try {
+    // YX-JOURNAL : isolation par année scolaire via school_year_id des classes
+    const schoolYearId = req.query.school_year_id ? parseInt(req.query.school_year_id as string, 10) : undefined;
+
     // Return class schedules for all classes the user owns or has access to
-    const ownClasses = await (prisma as any).class.findMany({ where: { user_id: req.user!.userId } });
-    const shares = await getAccessibleShares(req.user!.userId);
+    const ownClasses = await (prisma as any).class.findMany({
+      where: {
+        user_id: req.user!.userId,
+        ...(schoolYearId !== undefined && !isNaN(schoolYearId) ? { school_year_id: schoolYearId } : {}),
+      },
+    });
+    const shares = await getAccessibleShares(req.user!.userId, isNaN(schoolYearId!) ? undefined : schoolYearId);
     const sharedClassIds = new Set<number>();
     for (const s of shares) for (const cid of s.class_ids) sharedClassIds.add(cid);
 

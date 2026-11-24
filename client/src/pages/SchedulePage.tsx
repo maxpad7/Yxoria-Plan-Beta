@@ -12,6 +12,7 @@ import {
 } from '@/lib/api';
 import { buildInterviewBlocks, getCurrentWeekDates, groupInterviewBlocksByDay } from '@/lib/schedule-interviews';
 import InterviewBlockCard from '@/components/InterviewBlockCard';
+import SlotCard, { displayDiscipline } from '@/components/SlotCard';
 import { useSchoolYear } from '@/lib/school-year-context';
 import { useAuth } from '@/lib/auth-context';
 import {
@@ -23,7 +24,6 @@ import type { InterviewBlock } from '@/lib/schedule-interviews';
 import { openSchedulePdf, type PdfSlotRow } from '@/lib/schedule-pdf';
 
 type ViewMode = 'week' | 'day';
-
 interface MergedSlot {
   key: string;
   classId: number;
@@ -31,11 +31,6 @@ interface MergedSlot {
   isShared: boolean;
   canEdit: boolean;
   slot: ClassScheduleSlot;
-}
-
-function displayDiscipline(d: string, custom: string): string {
-  if (d === OTHER_DISCIPLINE && custom.trim()) return custom.trim();
-  return d;
 }
 
 export default function SchedulePage() {
@@ -754,77 +749,3 @@ function DayView({
   );
 }
 
-function SlotCard({
-  slot,
-  className,
-  isShared,
-  top,
-  height,
-  detailed,
-  canEdit,
-  onDelete,
-}: {
-  slot: ClassScheduleSlot;
-  className: string;
-  isShared: boolean;
-  top: number;
-  height: number;
-  detailed?: boolean;
-  canEdit?: boolean;
-  onDelete?: () => void;
-}) {
-  const isShort = height < 44;
-  const isVeryShort = height < 30;
-  const textColor = readableTextColor(slot.bg_color);
-
-  return (
-    <div
-      className="absolute left-1 right-1 rounded-lg overflow-hidden z-10"
-      style={{
-        top,
-        height,
-        backgroundColor: slot.bg_color,
-        border: `2px solid ${slot.border_color}`,
-      }}
-      onClick={(e) => e.stopPropagation()}
-    >
-      {canEdit && onDelete && (
-        <button
-          onClick={(e) => {
-            e.stopPropagation();
-            onDelete();
-          }}
-          className="absolute right-0.5 top-0.5 z-10 flex h-4 w-4 items-center justify-center rounded-full bg-white/80 text-slate-500 shadow-sm transition hover:bg-white hover:text-danger-600 print:hidden"
-          title="Supprimer cette plage horaire"
-        >
-          <X className="h-2.5 w-2.5" />
-        </button>
-      )}
-      <div className="flex items-center gap-0.5 px-1.5 pt-1 text-[9px] font-semibold" style={{ color: textColor, opacity: 0.8 }}>
-        <Clock className="h-2.5 w-2.5" />
-        {slot.start_time}–{slot.end_time}
-      </div>
-
-      {!isVeryShort && (
-        <div className="px-1.5 mt-0.5 text-[9px] font-medium truncate flex items-center gap-0.5" style={{ color: textColor, opacity: 0.7 }}>
-          {isShared && <Users className="h-2.5 w-2.5" />}
-          {className}
-        </div>
-      )}
-
-      <div className="px-1.5 text-[11px] font-bold leading-tight" style={{ color: textColor }}>
-        {displayDiscipline(slot.discipline, slot.custom_discipline)}
-      </div>
-
-      {!isVeryShort && slot.room && (
-        <div className="px-1.5 mt-0.5 text-[9px] truncate" style={{ color: textColor, opacity: 0.7 }}>Salle: {slot.room}</div>
-      )}
-
-      {detailed && !isShort && (
-        <div className="px-1.5 mt-1 text-[9px]" style={{ color: textColor, opacity: 0.5 }}>
-          {slot.start_time} → {slot.end_time}
-        </div>
-      )}
-    </div>
-  );
-}

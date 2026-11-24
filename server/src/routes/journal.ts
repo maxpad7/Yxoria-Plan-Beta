@@ -43,6 +43,7 @@ router.get('/', async (req: AuthedRequest, res: Response) => {
     const classScheduleId = req.query.class_schedule_id ? parseInt(req.query.class_schedule_id as string, 10) : undefined;
     const slotId = req.query.slot_id as string | undefined;
     const lessonDate = req.query.lesson_date as string | undefined;
+    const schoolYearId = req.query.school_year_id ? parseInt(req.query.school_year_id as string, 10) : undefined;
 
     if (classScheduleId !== undefined) {
       const classSchedule = await verifyClassScheduleAccessForAlias(classScheduleId, req.user!.userId, false, req.aliasAccess ?? null);
@@ -60,10 +61,24 @@ router.get('/', async (req: AuthedRequest, res: Response) => {
     }
 
     // No specific class schedule — gather all class schedule IDs the user can access
-    const ownClasses = await (prisma as any).class.findMany({ where: { user_id: req.user!.userId }, select: { id: true } });
+    // YX-JOURNAL : isolation par année scolaire via school_year_id des classes
+    const ownClasses = await (prisma as any).class.findMany({
+      where: {
+        user_id: req.user!.userId,
+        ...(schoolYearId !== undefined && !isNaN(schoolYearId) ? { school_year_id: schoolYearId } : {}),
+      },
+      select: { id: true },
+    });
     const ownClassIds = aliasFilterClassIds(req.aliasAccess ?? null, ownClasses.map((c: { id: number }) => c.id));
 
-    const shares = await (prisma as any).share.findMany({ where: { recipient_user_id: req.user!.userId, target_school_year_id: { not: null } } });
+    const shares = await (prisma as any).share.findMany({
+      where: {
+        recipient_user_id: req.user!.userId,
+        ...(schoolYearId !== undefined && !isNaN(schoolYearId)
+          ? { target_school_year_id: schoolYearId }
+          : { target_school_year_id: { not: null } }),
+      },
+    });
     const shareClassIds = new Set<number>();
     if (shares.length > 0) {
       const shareIds = shares.map((s: { id: number }) => s.id);
