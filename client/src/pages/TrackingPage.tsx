@@ -15,12 +15,14 @@ import {
   trackingApi, classesApi, studentsApi, homeworkApi, evaluationsApi,
   teamFilterOptions, matchesTeamFilter,
   gradeHasScore, gradeStatusLabel, gradeStatusBadgeClass, gradeAdaptedBadgeClass,
+  compensationsApi, hasActiveMeasures, compensationSummary,
   type TrackingItem, type ClassItem, type StudentItem,
-  type TrackingCreateBody, type MissingHomework, type EvaluationItem,
+  type TrackingCreateBody, type MissingHomework, type EvaluationItem, type CompensationItem,
 } from '@/lib/api';
 import { OTHER_DISCIPLINE, DEFAULT_DISCIPLINES } from '@/lib/schedule-types';
 import { useRefreshOnFocus } from '@/lib/use-refresh-on-focus';
 import StudentAvatar from '@/components/StudentAvatar';
+import { CompensationBadge } from '@/components/CompensationBadge';
 
 const STATUS_OPTIONS = [
   { value: 'done', label: 'Terminé / Rendu', icon: CheckCircle2, color: 'text-green-700', bgColor: 'bg-green-50', borderColor: 'border-green-300' },
@@ -110,6 +112,7 @@ export default function TrackingPage() {
   const [trackings, setTrackings] = useState<TrackingItem[]>([]);
   const [missingHomeworks, setMissingHomeworks] = useState<Record<number, MissingHomework[]>>({});
   const [evaluations, setEvaluations] = useState<EvaluationItem[]>([]);
+  const [studentCompensations, setStudentCompensations] = useState<Record<number, CompensationItem[]>>({});
 
   const [view, setView] = useState<View>('classes');
   const [displayMode, setDisplayMode] = useState<DisplayMode>('list');
@@ -417,9 +420,26 @@ export default function TrackingPage() {
     return evaluations.filter((e) => e.class_id === selectedClassId && (e.grades ?? []).some((g) => g.student_id === selectedStudentId));
   }, [evaluations, selectedStudentId, selectedClassId]);
 
+  // YP-45 : compensations actives de l'élève, indexées par évaluation (lecture seule)
+  useEffect(() => {
+    if (!selectedStudentId) { setStudentCompensations({}); return; }
+    let cancelled = false;
+    compensationsApi.list({ student_id: selectedStudentId }).then((data) => {
+      if (cancelled) return;
+      const map: Record<number, CompensationItem[]> = {};
+      for (const c of data) {
+        if (!hasActiveMeasures(c)) continue;
+        if (!map[c.evaluation_id]) map[c.evaluation_id] = [];
+        map[c.evaluation_id].push(c);
+      }
+      setStudentCompensations(map);
+    }).catch(() => { if (!cancelled) setStudentCompensations({}); });
+    return () => { cancelled = true; };
+  }, [selectedStudentId]);
+
   const studentGradeSummary = useMemo(() => {
-    if (!selectedStudentId) return { byDiscipline: {} as Record<string, { title: string; date: string; score: number; coef: number; status?: string; adapted?: boolean }[]>, overall: null as number | null };
-    const byDiscipline: Record<string, { title: string; date: string; score: number; coef: number; status?: string; adapted?: boolean }[]> = {};
+    if (!selectedStudentId) return { byDiscipline: {} as Record<string, { title: string; date: string; score: number; coef: number; status?: string; adapted?: boolean; evaluationId: number }[]>, overall: null as number | null };
+    const byDiscipline: Record<string, { title: string; date: string; score: number; coef: number; status?: string; adapted?: boolean; evaluationId: number }[]> = {};
     let totalSum = 0;
     let totalWeight = 0;
     for (const ev of studentEvaluations) {
@@ -427,7 +447,7 @@ export default function TrackingPage() {
       const grade = ev.grades.find((g) => g.student_id === selectedStudentId);
       if (!grade) continue;
       if (!byDiscipline[disc]) byDiscipline[disc] = [];
-      byDiscipline[disc].push({ title: ev.title, date: ev.evaluation_date, score: grade.score, coef: ev.coefficient, status: grade.status, adapted: grade.adapted });
+      byDiscipline[disc].push({ title: ev.title, date: ev.evaluation_date, score: grade.score, coef: ev.coefficient, status: grade.status, adapted: grade.adapted, evaluationId: ev.id });
       if (!gradeHasScore(grade.status)) continue; // YP-52 : hors moyennes
       totalSum += grade.score * ev.coefficient;
       totalWeight += ev.coefficient;
@@ -1545,17 +1565,24 @@ ${pdfPrintFooterHtml()}
                                 )}
                               </div>
                               <div className="flex flex-wrap gap-1.5">
-                                {evals.map((e, i) => (
-                                  <span key={i} className="inline-flex items-center gap-1 rounded bg-white border border-slate-200 px-2 py-0.5 text-xs text-slate-600">
-                                    {e.status && e.status !== 'graded' ? (
-                                      <span className={gradeStatusBadgeClass(e.status)}>{gradeStatusLabel(e.status)}</span>
-                                    ) : (
-                                      <span className="font-medium">{e.score}{e.adapted ? ' · Adapté' : ''}</span>
-                                    )}
-                                    <span className="text-slate-400">·</span>
-                                    <span className="text-slate-400">{e.title}</span>
-                                  </span>
-                                ))}
+                                {evals.map((e, i) => {
+                                  const comps = studentCompensations[e.evaluationId] ?? [];
+                                  const compMeasures = comps.reduce((acc, c) => acc + compensationSummary(c).length, 0);
+                                  const compTitle = comps.map((c) => compensationSummary(c).join(', ')).filter(Boolean).join(' · ');
+                                  return (
+                                    <span key={i} className="inline-flex items-center gap-1 rounded bg-white border border-slate-200 px-2 py-0.5 text-xs text-slate-600">
+                                      {e.status && e.status !== 'graded' ? (
+                                        <span className={gradeStatusBadgeClass(e.status)}>{gradeStatusLabel(e.status)}</span>
+                                      ) : (
+                                        <span className="font-medium">{e.score}</span>
+                                      )}
+                                      {e.adapted && <span className={gradeAdaptedBadgeClass()}>Adapté</span>}
+                                      <CompensationBadge measures={compMeasures} title={compTitle} />
+                                      <span className="text-slate-400">·</span>
+                                      <span className="text-slate-400">{e.title}</span>
+                                    </span>
+                                  );
+                                })}
                               </div>
                             </div>
                           );

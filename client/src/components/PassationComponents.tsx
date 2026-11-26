@@ -7,7 +7,7 @@ import {
   Circle, XCircle, TrendingUp, GraduationCap,
 } from 'lucide-react';
 import {
-  passationApi,
+  passationApi, gradeAdaptedBadgeClass,
   type StudentArchiveSummary, type StudentArchiveDetail,
   type PassationDocument, type PassationFile,
   type ArchivedSemesterAverage,
@@ -677,7 +677,7 @@ function EvaluationsDetail({ items }: { items: any[] }) {
                 <TagBadge text={e.evaluation_type === 'summative' ? 'Sommatif' : e.evaluation_type === 'formative' ? 'Formatif' : e.evaluation_type} color="bg-slate-100 text-slate-600" />
                 {studentGrade && ((studentGrade.status && studentGrade.status !== 'graded')
                   ? <span className="text-sm font-medium text-slate-500">{studentGrade.status === 'not_evaluated' ? 'Non évalué' : "Pas d'exigences scolaires"}</span>
-                  : <span className="text-xl font-bold text-primary-700">{studentGrade.score}{studentGrade.adapted ? ' · Adapté' : ''}</span>)}
+                  : <span className="inline-flex items-center gap-1.5"><span className="text-xl font-bold text-primary-700">{studentGrade.score}</span>{studentGrade.adapted && <span className={gradeAdaptedBadgeClass()}>Adapté</span>}</span>)}
               </div>
             </div>
             <div className="space-y-2 border-t border-slate-100 pt-4">
@@ -690,7 +690,7 @@ function EvaluationsDetail({ items }: { items: any[] }) {
                 <DetailField label="Résultats" value={
                   <div className="flex flex-wrap gap-2">
                     {grades.map((g: any, j: number) => (
-                      <span key={j} className="inline-flex items-center gap-1 rounded-lg bg-slate-100 px-2 py-1 text-sm font-medium text-slate-700">{(g.status && g.status !== 'graded') ? (g.status === 'not_evaluated' ? 'Non évalué' : "Pas d'exigences scolaires") : `${g.score}${g.adapted ? ' · Adapté' : ''}`}</span>
+                      <span key={j} className="inline-flex items-center gap-1 rounded-lg bg-slate-100 px-2 py-1 text-sm font-medium text-slate-700">{(g.status && g.status !== 'graded') ? (g.status === 'not_evaluated' ? 'Non évalué' : "Pas d'exigences scolaires") : <>{g.score}{g.adapted && <span className={gradeAdaptedBadgeClass()}>Adapté</span>}</>}</span>
                     ))}
                   </div>
                 } />
@@ -790,6 +790,9 @@ function DocumentsDetail({ items, studentId, onError }: { items: PassationDocume
 // PRINT FUNCTIONS
 // ============================================================
 
+// YP-45 : pastille violette « Adapté » pour les PDFs imprimés (pas de Tailwind dans document.write)
+const ADAPTED_PILL_HTML = ' <span style="display:inline-block;padding:1px 8px;border-radius:999px;background:#f5f3ff;border:1px solid #ddd6fe;color:#6d28d9;font-size:11px;font-weight:600;vertical-align:middle">Adapté</span>';
+
 function printFullArchive(archive: StudentArchiveDetail) {
   const w = window.open('', '_blank');
   if (!w) return;
@@ -820,7 +823,7 @@ function printFullArchive(archive: StudentArchiveDetail) {
     <h2>Suivis (${data.trackings.length})</h2>
     ${data.trackings.map((t: any) => `<div class="card"><div class="t">${esc(t.title || '—')} — ${fmtDate(t.tracking_date)}</div><div class="d">Statut: ${esc(t.status)}</div><div class="f">${t.operational_objectives ? `<b>Objectifs op.:</b> ${esc(t.operational_objectives)}<br>` : ''}${t.description ? `<div class="block">${esc(t.description)}</div>` : ''}</div></div>`).join('') || '<p class="d">Aucun</p>'}
     <h2>Évaluations (${data.evaluations.length})</h2>
-    ${data.evaluations.map((e: any) => `<div class="card"><div class="t">${esc(e.title || '—')} — ${fmtDate(e.evaluation_date)}</div><div class="d">${esc(displayDiscipline(e.discipline, e.custom_discipline))} · Coeff. ${e.coefficient ?? 1}</div><div class="f">Résultats: ${(e.grades || []).map((g: any) => (g.status && g.status !== 'graded') ? (g.status === 'not_evaluated' ? 'Non évalué' : "Pas d'exigences scolaires") : `${g.score}${g.adapted ? ' · Adapté' : ''}`).join(', ') || '—'}${e.remarks ? `<div class="block">${esc(e.remarks)}</div>` : ''}</div></div>`).join('') || '<p class="d">Aucune</p>'}
+    ${data.evaluations.map((e: any) => `<div class="card"><div class="t">${esc(e.title || '—')} — ${fmtDate(e.evaluation_date)}</div><div class="d">${esc(displayDiscipline(e.discipline, e.custom_discipline))} · Coeff. ${e.coefficient ?? 1}</div><div class="f">Résultats: ${(e.grades || []).map((g: any) => (g.status && g.status !== 'graded') ? (g.status === 'not_evaluated' ? 'Non évalué' : "Pas d'exigences scolaires") : `${g.score}${g.adapted ? ADAPTED_PILL_HTML : ''}`).join(', ') || '—'}${e.remarks ? `<div class="block">${esc(e.remarks)}</div>` : ''}</div></div>`).join('') || '<p class="d">Aucune</p>'}
     <h2>Absences (${data.absences.length})</h2>
     ${data.absences.map((a: any) => `<div class="card"><div class="t">${fmtDate(a.absence_date)} · ${esc(absenceDayPeriodLabel(a.day_period))}</div><div class="d">Motif: ${esc(displayReason(a.reason, a.custom_reason))}</div>${a.remarks ? `<div class="block">${esc(a.remarks)}</div>` : ''}</div>`).join('') || '<p class="d">Aucune</p>'}
     <h2>Moyennes</h2>
@@ -848,7 +851,7 @@ function printRubric(archive: StudentArchiveDetail, rubric: ArchiveRubric) {
     html = data.trackings.map((t: any) => `<div class="card"><div class="t">${esc(t.title || '—')} — ${fmtDate(t.tracking_date)}</div><div class="d">Statut: ${esc(t.status)}</div><div class="f">${t.description ? `<div class="block">${esc(t.description)}</div>` : ''}</div></div>`).join('');
   } else if (rubric === 'evaluations') {
     title = 'Évaluations';
-    html = data.evaluations.map((e: any) => `<div class="card"><div class="t">${esc(e.title || '—')} — ${fmtDate(e.evaluation_date)}</div><div class="d">Coeff. ${e.coefficient ?? 1}</div><div class="f">Résultats: ${(e.grades || []).map((g: any) => (g.status && g.status !== 'graded') ? (g.status === 'not_evaluated' ? 'Non évalué' : "Pas d'exigences scolaires") : `${g.score}${g.adapted ? ' · Adapté' : ''}`).join(', ') || '—'}${e.remarks ? `<div class="block">${esc(e.remarks)}</div>` : ''}</div></div>`).join('');
+    html = data.evaluations.map((e: any) => `<div class="card"><div class="t">${esc(e.title || '—')} — ${fmtDate(e.evaluation_date)}</div><div class="d">Coeff. ${e.coefficient ?? 1}</div><div class="f">Résultats: ${(e.grades || []).map((g: any) => (g.status && g.status !== 'graded') ? (g.status === 'not_evaluated' ? 'Non évalué' : "Pas d'exigences scolaires") : `${g.score}${g.adapted ? ADAPTED_PILL_HTML : ''}`).join(', ') || '—'}${e.remarks ? `<div class="block">${esc(e.remarks)}</div>` : ''}</div></div>`).join('');
   } else if (rubric === 'absences') {
     title = 'Absences';
     html = data.absences.map((a: any) => `<div class="card"><div class="t">${fmtDate(a.absence_date)} · ${esc(absenceDayPeriodLabel(a.day_period))}</div><div class="d">Motif: ${esc(displayReason(a.reason, a.custom_reason))}</div>${a.remarks ? `<div class="block">${esc(a.remarks)}</div>` : ''}</div>`).join('');

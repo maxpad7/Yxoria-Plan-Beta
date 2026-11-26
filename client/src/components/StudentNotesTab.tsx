@@ -3,9 +3,10 @@ import {
   BookOpen, Loader2, FileDown, TrendingUp, GraduationCap,
 } from 'lucide-react';
 import {
-  evaluationsApi, studentsApi,
-  type EvaluationItem, type StudentItem,
+  evaluationsApi, studentsApi, compensationsApi, hasActiveMeasures, compensationSummary,
+  type EvaluationItem, type StudentItem, type CompensationItem,
 } from '@/lib/api';
+import { CompensationBadge } from '@/components/CompensationBadge';
 import { useSchoolYear } from '@/lib/school-year-context';
 import { useNotesPref } from '@/lib/notes-preferences';
 import { PDF_PRINT_FOOTER_CSS, pdfPrintFooterHtml, PDF_PAGE_MARGIN_BOTTOM } from '@/lib/pdf-footer';
@@ -26,6 +27,7 @@ export default function StudentNotesTab({ studentId, classId, yearName, onError 
   const { activeYearId } = useSchoolYear();
   const { pref } = useNotesPref();
   const [evaluations, setEvaluations] = useState<EvaluationItem[]>([]);
+  const [compensations, setCompensations] = useState<CompensationItem[]>([]);
   const [student, setStudent] = useState<StudentItem | null>(null);
   const [loading, setLoading] = useState(true);
 
@@ -34,11 +36,13 @@ export default function StudentNotesTab({ studentId, classId, yearName, onError 
     async function load() {
       setLoading(true);
       try {
-        const [evs, stu] = await Promise.all([
+        const [evs, stu, comps] = await Promise.all([
           evaluationsApi.list(activeYearId ? { school_year_id: activeYearId } : undefined),
           studentsApi.list(classId),
+          compensationsApi.list({ student_id: studentId }),
         ]);
         if (cancelled) return;
+        setCompensations(comps.filter(hasActiveMeasures));
         const studentEvs = evs
           .filter((e) => e.class_id === classId)
           .map((e) => ({ ...e, grades: (e.grades ?? []).filter((g) => g.student_id === studentId) }));
@@ -55,6 +59,28 @@ export default function StudentNotesTab({ studentId, classId, yearName, onError 
   }, [studentId, classId, activeYearId, onError]);
 
   const averages = useMemo(() => computeStudentAverages(evaluations, studentId), [evaluations, studentId]);
+
+  // YP-45 : compensations actives par évaluation (les évaluations chargées sont déjà filtrées élève)
+  const compensationsByEval = useMemo(() => {
+    const map: Record<number, CompensationItem[]> = {};
+    for (const c of compensations) {
+      if (!map[c.evaluation_id]) map[c.evaluation_id] = [];
+      map[c.evaluation_id].push(c);
+    }
+    return map;
+  }, [compensations]);
+
+  const compensationEntries = useMemo(() => {
+    const entries: { title: string; date: string; items: string[] }[] = [];
+    for (const ev of evaluations) {
+      const comps = compensationsByEval[ev.id] ?? [];
+      if (comps.length === 0) continue;
+      const items = comps.flatMap((c) => compensationSummary(c));
+      if (items.length === 0) continue;
+      entries.push({ title: ev.title, date: ev.evaluation_date, items });
+    }
+    return entries;
+  }, [evaluations, compensationsByEval]);
 
   // YP-45/52 : comptage des résultats hors moyennes (non évalué / pas d'exigences / adapté)
   const notCounted = useMemo(() => {
@@ -97,6 +123,15 @@ export default function StudentNotesTab({ studentId, classId, yearName, onError 
       `;
     }).filter(Boolean).join('');
 
+    // YP-45 : visibilité pédagogique dans le PDF (adapté / compensations)
+    const pedagoRows = [
+      notCounted.adapted > 0 ? `<div class="pedago-row"><span class="badge-adapted">Adapté</span>${notCounted.adapted} évaluation(s) avec note adaptée</div>` : '',
+      ...compensationEntries.map((c) => `<div class="pedago-row"><span class="badge-comp">Compensation</span>${c.title} (${c.date}) : ${c.items.map((i) => i.replace(/</g, '&lt;')).join(' · ')}</div>`),
+    ].filter(Boolean).join('');
+    const pedagoBlock = pedagoRows
+      ? `<div class="pedago-section"><div class="pedago-title">Mesures pédagogiques</div>${pedagoRows}</div>`
+      : '';
+
     const w = window.open('', '_blank');
     if (!w) return;
     w.document.write(`<!DOCTYPE html>
@@ -117,6 +152,12 @@ export default function StudentNotesTab({ studentId, classId, yearName, onError 
   .overall-row { display: flex; justify-content: space-between; align-items: center; padding: 10px 0 4px; margin-top: 8px; border-top: 2px solid #2563eb; }
   .overall-label { font-weight: 700; color: #1e293b; text-transform: uppercase; font-size: 12px; letter-spacing: 1px; flex: 1; }
   .overall-value { font-size: 22px; font-weight: 800; color: #2563eb; margin-left: auto; }
+  .pedago-section { margin-bottom: 20px; border: 1px solid #e2e8f0; border-radius: 12px; padding: 16px; }
+  .pedago-title { font-size: 14px; font-weight: 700; color: #1e293b; margin-bottom: 10px; text-transform: uppercase; letter-spacing: 1px; }
+  .pedago-row { display: flex; align-items: center; gap: 8px; padding: 5px 0; font-size: 13px; color: #475569; }
+  .badge-adapted, .badge-comp { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 600; }
+  .badge-adapted { background: #f5f3ff; border: 1px solid #ddd6fe; color: #6d28d9; }
+  .badge-comp { background: #eff6ff; border: 1px solid #bfdbfe; color: #1d4ed8; }
   ${PDF_PRINT_FOOTER_CSS}
   @media print { body { padding: 12px; } ${PDF_PAGE_MARGIN_BOTTOM} }
 </style>
@@ -126,6 +167,7 @@ export default function StudentNotesTab({ studentId, classId, yearName, onError 
   <div class="meta">${student.lastname} ${student.firstname} — Année: ${yearName}</div>
   <div class="export-date">Exporté le ${new Date().toLocaleDateString('fr-FR')} · maxpad.ch</div>
   ${semHtml || '<p style="color:#94a3b8">Aucun résultat enregistré.</p>'}
+  ${pedagoBlock}
   ${pdfPrintFooterHtml()}
 </body></html>`);
     w.document.close();
@@ -227,6 +269,22 @@ export default function StudentNotesTab({ studentId, classId, yearName, onError 
         <p className="text-xs text-slate-400">
           La moyenne générale n'est pas affichée. Activez-la dans les paramètres du module Évaluations.
         </p>
+      )}
+
+      {compensationEntries.length > 0 && (
+        <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
+          <p className="text-xs font-semibold text-slate-600 uppercase tracking-wide mb-2">Compensations actives</p>
+          <div className="space-y-2">
+            {compensationEntries.map((c, i) => (
+              <div key={i} className="flex flex-wrap items-center gap-2 text-sm text-slate-600">
+                <CompensationBadge measures={c.items.length} />
+                <span className="font-medium text-slate-700">{c.title}</span>
+                <span className="text-xs text-slate-400">{c.date}</span>
+                <span className="text-xs text-slate-500">{c.items.join(' · ')}</span>
+              </div>
+            ))}
+          </div>
+        </div>
       )}
 
       {notCounted.any && (
