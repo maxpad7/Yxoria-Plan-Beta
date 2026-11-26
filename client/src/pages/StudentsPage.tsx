@@ -12,12 +12,12 @@ import { useAuth } from '@/lib/auth-context';
 import {
   classesApi, studentsApi, studentContactsApi, studentSupportsApi,
   passationApi, interviewsApi, evaluationsApi, observationsApi, absencesApi,
-  gradeHasScore,
+  compensationsApi, hasActiveMeasures, compensationSummary, gradeHasScore, gradeStatusLabel,
   type ClassItem, type StudentItem, type StudentContactItem, type StudentContactBody,
   type StudentSupportItem, type StudentSupportBody, type InterviewItem,
   type PassationFile, type StudentArchiveSummary, type StudentArchiveDetail,
   type PassationDocument,
-  type EvaluationItem, type ObservationItem, type AbsenceItem,
+  type EvaluationItem, type ObservationItem, type AbsenceItem, type CompensationItem,
   SUPPORT_TYPES, COMPENSATION_MEASURES_LIST,
 } from '@/lib/api';
 import { useSchoolYear } from '@/lib/school-year-context';
@@ -445,7 +445,7 @@ function StudentDossier({
   const [photoModal, setPhotoModal] = useState(false);
   const [exportModalOpen, setExportModalOpen] = useState(false);
   const [exportingPdf, setExportingPdf] = useState(false);
-  const exportSections = DOSSIER_EXPORT_SECTIONS.filter((s) => s.key !== 'family' || (!alias || canAccess('student-contacts')));
+  const exportSections = DOSSIER_EXPORT_SECTIONS.filter((s) => s.key !== 'parents' || (!alias || canAccess('student-contacts')));
   const [editContactId, setEditContactId] = useState<number | null>(null);
   const [showContactForm, setShowContactForm] = useState(false);
 
@@ -500,20 +500,21 @@ function StudentDossier({
   async function handleExportDossier(keys: DossierSectionKey[]) {
     setExportingPdf(true);
     try {
-      const needEvaluations = keys.includes('notes') || keys.includes('synthese');
-      const needJournal = keys.includes('synthese');
-      const [evs, obs, abs, arch] = await Promise.all([
+      const needEvaluations = keys.includes('evaluations') || keys.includes('bulletin') || keys.includes('synthese');
+      const needObservations = keys.includes('observations') || keys.includes('synthese');
+      const needAbsences = keys.includes('synthese');
+      const [evs, obs, abs, comps] = await Promise.all([
         needEvaluations
           ? evaluationsApi.list(schoolYearId ? { school_year_id: schoolYearId } : undefined).catch(() => [])
           : Promise.resolve([]),
-        needJournal
+        needObservations
           ? observationsApi.list({ student_id: student.id }).catch(() => [])
           : Promise.resolve([]),
-        needJournal
+        needAbsences
           ? absencesApi.list({ student_id: student.id }).catch(() => [])
           : Promise.resolve([]),
-        keys.includes('archives')
-          ? passationApi.listArchives(student.id).catch(() => [])
+        keys.includes('evaluations')
+          ? compensationsApi.list({ student_id: student.id }).catch(() => [])
           : Promise.resolve([]),
       ]);
       exportDossierPdf(
@@ -522,7 +523,7 @@ function StudentDossier({
           evaluations: (evs as EvaluationItem[]).map((e) => ({ ...e, grades: e.grades ?? [] })),
           observations: obs as ObservationItem[],
           absences: abs as AbsenceItem[],
-          archives: arch as StudentArchiveSummary[],
+          compensations: (comps as CompensationItem[]).filter(hasActiveMeasures),
         },
       );
       setExportModalOpen(false);
@@ -564,7 +565,7 @@ function StudentDossier({
             onClick={() => setExportModalOpen(true)}
             className="inline-flex items-center gap-2 rounded-lg border border-slate-200 px-4 py-2.5 text-sm font-medium text-slate-600 transition hover:bg-slate-50"
           >
-            <FileDown className="h-4 w-4" /> Télécharger le dossier
+            <FileDown className="h-4 w-4" /> Exporter PDF
           </button>
           <button
             onClick={onBack}
@@ -1697,19 +1698,27 @@ function StudentFormModal({
 // PDF DOSSIER EXPORT (YP-57 v2 : export personnalisable par rubrique)
 // ============================================================
 
-type DossierSectionKey = DossierTab;
+// YP-57 : rubriques exportables, dans l’ordre imposé du PDF.
+type DossierSectionKey = 'identite' | 'parents' | 'sante' | 'suivis' | 'observations' | 'evaluations' | 'bulletin' | 'synthese';
 
-// Reflète les onglets réellement présents dans le dossier élève (ordre des onglets conservé).
 const DOSSIER_EXPORT_SECTIONS: { key: DossierSectionKey; label: string }[] = [
-  { key: 'info', label: 'Fiche d\u2019identité' },
-  { key: 'synthese', label: 'Synthèse (résumé, chronologie, évaluations clés…)' },
-  { key: 'sport', label: 'Santé et sport' },
-  { key: 'family', label: 'Parents' },
-  { key: 'supports', label: 'Suivis' },
-  { key: 'notes', label: 'Évaluations (moyennes par semestre)' },
-  { key: 'entretiens', label: 'Entretiens' },
-  { key: 'archives', label: 'Archives (années importées)' },
+  { key: 'identite', label: 'Fiche d’identité de l’élève' },
+  { key: 'parents', label: 'Coordonnées parents' },
+  { key: 'sante', label: 'Santé et sport' },
+  { key: 'suivis', label: 'Suivis de l’élève' },
+  { key: 'observations', label: 'Observations' },
+  { key: 'evaluations', label: 'Évaluations détaillées' },
+  { key: 'bulletin', label: 'Bulletin de notes' },
+  { key: 'synthese', label: 'Synthèse de l’élève' },
 ];
+
+// Libellés de validation des observations (même référence que la page Observations).
+const OBSERVATION_VALIDATION_LABELS: Record<string, string> = {
+  atteint: 'Atteint',
+  en_voie: 'En voie d’acquisition',
+  difficultes: 'Avec difficultés',
+  non_atteint: 'Non atteint',
+};
 
 function DossierExportModal({ available, generating, onGenerate, onCancel }: {
   available: { key: DossierSectionKey; label: string }[];
@@ -1732,7 +1741,7 @@ function DossierExportModal({ available, generating, onGenerate, onCancel }: {
       <div className="absolute inset-0 bg-slate-900/50 backdrop-blur-sm" onClick={generating ? undefined : onCancel} />
       <div className="relative w-full max-w-md rounded-2xl bg-white shadow-2xl ring-1 ring-black/5">
         <div className="flex items-center justify-between border-b border-slate-100 px-6 py-4">
-          <h2 className="text-lg font-semibold text-slate-900">Choisir les informations à exporter</h2>
+          <h2 className="text-lg font-semibold text-slate-900">Choisir les informations à inclure dans le PDF</h2>
           <button onClick={onCancel} className="text-slate-400 transition hover:text-slate-600" disabled={generating}>
             <X className="h-5 w-5" />
           </button>
@@ -1788,7 +1797,7 @@ interface DossierExportData {
   evaluations: EvaluationItem[];
   observations: ObservationItem[];
   absences: AbsenceItem[];
-  archives: StudentArchiveSummary[];
+  compensations: CompensationItem[];
 }
 
 function exportDossierPdf(
@@ -1860,7 +1869,7 @@ function exportDossierPdf(
 
   const healthRow = (label: string, value: string | undefined | number) =>
     value && String(value).trim() !== '' ? `<div class="info-row"><span class="info-label">${label}</span><span class="info-value">${esc(String(value))}</span></div>` : '';
-  const sportHealthHtml = has('sport') ? `
+  const sportHealthHtml = has('sante') ? `
     <div class="section">
       <div class="section-title">Santé</div>
       <div class="grid-2">
@@ -1930,51 +1939,72 @@ function exportDossierPdf(
       <div class="section"><div class="section-title">Synthèse — Observations importantes</div>${obsHtml}</div>`;
   })() : '';
 
-  const notesHtml = has('notes') ? (() => {
-    const semHtml = SEMESTERS.map((sem) => {
-      const a = computeStudentAverages(data.evaluations, student.id ?? 0)[sem];
-      if (!a || Object.keys(a.disciplines).length === 0) return '';
-      const discRows = Object.entries(a.disciplines).sort(([x], [y]) => x.localeCompare(y)).map(([disc, pair]) => `
-        <div class="info-row"><span class="info-label">${esc(disc)}</span><span class="info-value">Officielle <b>${pair.official}</b> · Réelle ${pair.real}</span></div>`).join('');
-      const overall = a.overall ? `<div class="info-row"><span class="info-label"><b>Moyenne générale</b></span><span class="info-value">Officielle <b>${a.overall.official}</b> · Réelle ${a.overall.real}</span></div>` : '';
-      return `<div class="sub" style="margin:10px 0 6px;font-weight:600;color:#475569;">${semesterLabel(sem)}</div>${discRows}${overall}`;
+  // Observations : toutes, ordre chronologique croissant (date, auteur, catégorie, contenu).
+  const observationsHtml = has('observations') ? (() => {
+    const sorted = [...data.observations].sort((a, b) => a.observation_date.localeCompare(b.observation_date));
+    const rows = sorted.map((o) => {
+      const categorie = o.validation ? (OBSERVATION_VALIDATION_LABELS[o.validation] ?? o.validation) : '';
+      const discipline = o.custom_discipline || o.discipline;
+      const meta = [fmtDate(o.observation_date), o.written_by ? `Auteur : ${esc(o.written_by)}` : '', discipline ? esc(discipline) : '', categorie]
+        .filter(Boolean).join(' · ');
+      return `<div class="obs"><span class="row-meta">${meta}</span><p>${esc(o.observation_text)}</p></div>`;
     }).join('');
-    return `<div class="section"><div class="section-title">Évaluations — Moyennes par semestre</div>${semHtml || '<p class="empty">Aucun résultat enregistré.</p>'}</div>`;
+    return `<div class="section"><div class="section-title">Observations</div>${rows || '<p class="empty">Aucune observation enregistrée.</p>'}</div>`;
   })() : '';
 
-  const interviewsHtml = has('entretiens') ? `
-    <div class="section">
-      <div class="section-title">Entretiens</div>
-      ${interviews.length === 0
-        ? '<p class="empty">Aucun entretien enregistré.</p>'
-        : [...interviews].sort((a, b) => (b.interview_date ?? '').localeCompare(a.interview_date ?? '')).map((itv) => `
-            <div class="contact-card">
-              <p><strong>${esc(itv.main_subject || 'Entretien')}</strong></p>
-              <p class="sub">${esc(fmtDate(itv.interview_date))}${itv.interview_time ? ` · ${esc(itv.interview_time)}` : ''}</p>
-              ${itv.present_people ? `<p class="sub">Présents : ${esc(itv.present_people)}</p>` : ''}
-              ${itv.purposes ? `<p class="sub">Objectifs : ${esc(itv.purposes)}</p>` : ''}
-              ${itv.report ? `<div class="block">${esc(itv.report)}</div>` : ''}
-            </div>`).join('')}
-    </div>` : '';
+  // Évaluations détaillées : note de l’élève + pastilles Adapté / Compensation et libellés YP-52.
+  const adaptedPill = ' <span style="background:#f5f3ff;border:1px solid #ddd6fe;color:#6d28d9;font-size:11px;font-weight:600;border-radius:999px;padding:1px 8px;">Adapté</span>';
+  const compensationPill = (n: number) => ` <span style="background:#eff6ff;border:1px solid #bfdbfe;color:#1d4ed8;font-size:11px;font-weight:600;border-radius:999px;padding:1px 8px;">Compensation (${n})</span>`;
+  const evaluationsHtml = has('evaluations') ? (() => {
+    const graded = data.evaluations
+      .map((ev) => ({ ev, grade: ev.grades.find((g) => g.student_id === student.id) }))
+      .filter((x) => x.grade)
+      .sort((a, b) => (b.ev.evaluation_date ?? '').localeCompare(a.ev.evaluation_date ?? ''));
+    const rows = graded.map(({ ev, grade }) => {
+      const g = grade!;
+      const compList = data.compensations.filter((c) => c.evaluation_id === ev.id);
+      const compMeasures = compList.flatMap((c) => compensationSummary(c));
+      const pills = (g.adapted ? adaptedPill : '') + (compMeasures.length > 0 ? compensationPill(compMeasures.length) : '');
+      const statusLabel = gradeHasScore(g.status) ? '' : ` · ${gradeStatusLabel(g.status)}`;
+      const score = gradeHasScore(g.status) ? `${g.score}/10` : '—';
+      const detail = compMeasures.length > 0 ? `<p class="sub">Compensations : ${esc(compMeasures.join(', '))}</p>` : '';
+      return `<div class="row"><span class="row-main">${esc(ev.title)}${pills}</span><span class="row-meta">${esc(ev.custom_discipline || ev.discipline)} · ${esc(ev.evaluation_date)} · Note : ${score}${statusLabel}</span></div>${detail}`;
+    }).join('');
+    return `<div class="section"><div class="section-title">Évaluations détaillées</div>${rows || '<p class="empty">Aucune évaluation pour cet élève.</p>'}</div>`;
+  })() : '';
 
-  const archivesHtml = has('archives') ? `
-    <div class="section">
-      <div class="section-title">Archives (années importées)</div>
-      ${data.archives.length === 0
-        ? '<p class="empty">Aucune archive importée pour cet élève.</p>'
-        : data.archives.map((a) => `
-            <div class="contact-card">
-              <p><strong>${esc(a.school_year_name)}</strong></p>
-              <p class="sub">${a.summary.observations} observation(s) · ${a.summary.trackings} suivi(s) · ${a.summary.evaluations} évaluation(s) · ${a.summary.absences} absence(s)</p>
-            </div>`).join('')}
-    </div>` : '';
-
-  if (!has('info')) return; // le HTML ci-dessous porte l'identité élève ; jamais généré sans elle
+  // Bulletin : mêmes calculs que l’application (computeStudentAverages, exclusions YP-52).
+  const bulletinHtml = has('bulletin') ? (() => {
+    const avgs = computeStudentAverages(data.evaluations, student.id ?? 0);
+    const discSet = new Set<string>();
+    for (const sem of SEMESTERS) {
+      for (const disc of Object.keys(avgs[sem]?.disciplines ?? {})) discSet.add(disc);
+    }
+    const discs = Array.from(discSet).sort((x, y) => x.localeCompare(y, 'fr'));
+    if (discs.length === 0) {
+      return '<div class="section"><div class="section-title">Bulletin de notes</div><p class="empty">Aucun résultat enregistré.</p></div>';
+    }
+    const bodyRows = discs.map((disc) => `
+      <tr>${SEMESTERS.map((sem, i) => i === 0
+        ? `<td><b>${esc(disc)}</b></td><td>${avgs[sem]?.disciplines[disc]?.official ?? '—'}</td>`
+        : `<td>${avgs[sem]?.disciplines[disc]?.official ?? '—'}</td>`).join('')}</tr>`).join('');
+    const overall = avgs[SEMESTERS[0]]?.overall || avgs[SEMESTERS[1]]?.overall
+      ? `<tr class="overall"><td><b>Moyenne générale</b></td>${SEMESTERS.map((sem) => `<td>${avgs[sem]?.overall?.official ?? '—'}</td>`).join('')}</tr>`
+      : '';
+    return `
+      <div class="section">
+        <div class="section-title">Bulletin de notes</div>
+        <table class="dossier-table">
+          <thead><tr><th>Discipline</th>${SEMESTERS.map((sem) => `<th>${esc(semesterLabel(sem))}</th>`).join('')}</tr></thead>
+          <tbody>${bodyRows}${overall}</tbody>
+        </table>
+      </div>`;
+  })() : '';
 
   const sectionsHtml = [
-    has('info') ? `
+    has('identite') ? `
   <div class="section">
-    <div class="section-title">Informations de l'élève</div>
+    <div class="section-title">Fiche d’identité de l’élève</div>
     <div class="grid-2">
       ${infoRow('Sexe', genderLabel)}
       ${infoRow('Nom', student.lastname)}
@@ -1993,21 +2023,21 @@ function exportDossierPdf(
       ${infoRow('Email', student.email)}
     </div>
   </div>` : '',
-    synthesisHtml,
-    sportHealthHtml,
-    has('family') ? `
+    has('parents') ? `
   <div class="section">
-    <div class="section-title">Parents et famille</div>
+    <div class="section-title">Coordonnées parents</div>
     ${contactsHtml}
   </div>` : '',
-    has('supports') ? `
+    sportHealthHtml,
+    has('suivis') ? `
   <div class="section">
-    <div class="section-title">Suivis spécialisés</div>
+    <div class="section-title">Suivis de l’élève</div>
     ${supportsHtml}
   </div>` : '',
-    notesHtml,
-    interviewsHtml,
-    archivesHtml,
+    observationsHtml,
+    evaluationsHtml,
+    bulletinHtml,
+    synthesisHtml,
   ].join('');
 
   const w = window.open('', '_blank');
@@ -2045,6 +2075,10 @@ function exportDossierPdf(
   .row-meta { color: #64748b; text-align: right; }
   .obs { border-bottom: 1px dotted #e2e8f0; padding: 4px 0; font-size: 13px; }
   .obs p { margin-top: 2px; }
+  .dossier-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  .dossier-table th, .dossier-table td { border: 1px solid #e2e8f0; padding: 6px 10px; text-align: left; }
+  .dossier-table th { background: #eff6ff; color: #1e293b; font-weight: 600; }
+  .dossier-table tr.overall td { background: #f8fafc; font-weight: 600; }
   @media print { body { padding: 16px; } .header { page-break-after: avoid; } .section { page-break-inside: avoid; } ${PDF_PAGE_MARGIN_BOTTOM} }
   ${PDF_PRINT_FOOTER_CSS}
 </style>
