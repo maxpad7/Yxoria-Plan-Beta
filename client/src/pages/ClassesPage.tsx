@@ -372,7 +372,7 @@ export default function ClassesPage() {
             className="absolute inset-0 bg-slate-900/40 backdrop-blur-sm"
             onClick={() => !saving && setModalOpen(false)}
           />
-          <div className="relative w-full max-w-lg rounded-2xl bg-white shadow-xl">
+          <div className="relative flex w-full max-w-lg max-h-[90vh] flex-col rounded-2xl bg-white shadow-xl">
             <div className="flex items-center justify-between border-b border-slate-100 px-6 py-4">
               <h2 className="text-lg font-semibold text-slate-900">
                 {editingId !== null ? 'Modifier la classe' : 'Nouvelle classe'}
@@ -385,7 +385,7 @@ export default function ClassesPage() {
               </button>
             </div>
 
-            <form onSubmit={handleSubmit} className="px-6 py-5 space-y-4">
+            <form onSubmit={handleSubmit} className="overflow-y-auto px-6 py-5 space-y-4">
               <div>
                 <label className="block text-sm font-medium text-slate-700 mb-1.5">
                   Nom de la classe <span className="text-danger-500">*</span>
@@ -532,7 +532,7 @@ export default function ClassesPage() {
                 </div>
               )}
 
-              <div className="flex items-center justify-end gap-3 pt-2">
+              <div className="sticky bottom-0 -mx-6 -mb-5 flex items-center justify-end gap-3 border-t border-slate-100 bg-white px-6 py-4">
                 <button
                   type="button"
                   onClick={() => !saving && setModalOpen(false)}
