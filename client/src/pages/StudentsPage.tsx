@@ -5,7 +5,7 @@ import {
   MapPin, Heart, Shield, Stethoscope, Accessibility, BookOpen,
   Save, ChevronRight, UserCircle, Home, FileDown, Upload, Archive,
   FileText, Download, AlertTriangle, History, GraduationCap, HeartPulse,
-  Handshake,
+  Handshake, Sparkles,
 } from 'lucide-react';
 import AppLayout from '@/components/AppLayout';
 import { useAuth } from '@/lib/auth-context';
@@ -22,6 +22,7 @@ import { useSchoolYear } from '@/lib/school-year-context';
 import { PDF_PRINT_FOOTER_CSS, pdfPrintFooterHtml, PDF_PAGE_MARGIN_BOTTOM } from '@/lib/pdf-footer';
 import { ArchivesTab, ImportPassationModal } from '@/components/PassationComponents';
 import StudentNotesTab from '@/components/StudentNotesTab';
+import StudentSynthesisTab from '@/components/StudentSynthesisTab';
 import ClassListModal from '@/components/ClassListModal';
 import TrombinoscopeModal from '@/components/TrombinoscopeModal';
 import InterviewCommentsSection from '@/components/InterviewCommentsSection';
@@ -46,7 +47,7 @@ const MTA_STATUS_OPTIONS = [
   { value: 'validated', label: 'Validé' },
 ];
 
-type DossierTab = 'info' | 'sport' | 'family' | 'supports' | 'archives' | 'notes' | 'entretiens';
+type DossierTab = 'info' | 'sport' | 'family' | 'supports' | 'archives' | 'notes' | 'entretiens' | 'synthese';
 
 const SWIMMING_LEVELS = ['Non-nageur', 'Faible', 'Moyen', 'Avancé'];
 const SKI_LEVELS = ['Non-skieur', 'Faible', 'Moyen', 'Avancé', 'Snowboard'];
@@ -558,8 +559,9 @@ function StudentDossier({
       </div>
 
       {/* Tabs */}
-      <div className="mb-6 flex items-center gap-1 border-b border-slate-200">
+      <div className="mb-6 flex items-center gap-1 border-b border-slate-200 overflow-x-auto">
         <TabButton active={tab === 'info'} onClick={() => setTab('info')} icon={<UserCircle className="h-4 w-4" />} label="Informations" />
+        <TabButton active={tab === 'synthese'} onClick={() => setTab('synthese')} icon={<Sparkles className="h-4 w-4" />} label="Synthèse" />
         <TabButton active={tab === 'sport'} onClick={() => setTab('sport')} icon={<HeartPulse className="h-4 w-4" />} label="Sport et santé" />
         {(!alias || canAccess('student-contacts')) && (
           <TabButton active={tab === 'family'} onClick={() => setTab('family')} icon={<Heart className="h-4 w-4" />} label="Famille" badge={contacts.length} />
@@ -610,6 +612,18 @@ function StudentDossier({
           )}
           {tab === 'notes' && (
             <StudentNotesTab studentId={student.id} classId={student.class_id} yearName={yearName} onError={onError} />
+          )}
+          {tab === 'synthese' && (
+            <StudentSynthesisTab
+              student={student}
+              classItem={classItem}
+              yearName={yearName}
+              schoolYearId={schoolYearId}
+              supports={supports}
+              interviews={interviews}
+              contacts={contacts}
+              onError={onError}
+            />
           )}
         </>
       )}
