@@ -46,12 +46,19 @@ function toApiItems(items: EditorItem[]): ApiPlanItemData[] {
 }
 
 function fromApiItems(items: ApiPlanItemData[]): EditorItem[] {
-  return items.map((item) => ({
-    ...item,
-    type: item.type as ObjectType,
-    locked: item.locked ?? false,
-    zIndex: item.zIndex ?? 0,
-  }));
+  // Ramener dans le canevas les éléments enregistrés hors zone (sinon rognés à l'affichage)
+  return items.map((item) => {
+    const maxX = Math.max(0, CANVAS_W - item.width);
+    const maxY = Math.max(0, CANVAS_H - item.height);
+    return {
+      ...item,
+      x: Math.min(Math.max(0, item.x), maxX),
+      y: Math.min(Math.max(0, item.y), maxY),
+      type: item.type as ObjectType,
+      locked: item.locked ?? false,
+      zIndex: item.zIndex ?? 0,
+    };
+  });
 }
 
 export { toApiItems, fromApiItems };
@@ -74,12 +81,14 @@ export default function PlanEditor({ items, onChange, onSave, saving, planName, 
   const { furniture: furnitureObjs, overlay: overlayObjs } = getObjectsForMode(planMode);
 
   const getCanvasPos = useCallback((clientX: number, clientY: number) => {
-    const rect = canvasRef.current!.getBoundingClientRect();
-    const scaleX = CANVAS_W / rect.width;
-    const scaleY = CANVAS_H / rect.height;
+    const canvas = canvasRef.current!;
+    const rect = canvas.getBoundingClientRect();
+    // Les positions CSS (%) sont relatives à la padding-box : exclure la bordure du calcul
+    const scaleX = CANVAS_W / canvas.clientWidth;
+    const scaleY = CANVAS_H / canvas.clientHeight;
     return {
-      x: (clientX - rect.left) * scaleX,
-      y: (clientY - rect.top) * scaleY,
+      x: (clientX - rect.left - canvas.clientLeft) * scaleX,
+      y: (clientY - rect.top - canvas.clientTop) * scaleY,
     };
   }, []);
 
@@ -166,11 +175,12 @@ export default function PlanEditor({ items, onChange, onSave, saving, planName, 
     e.preventDefault();
     const item = items.find((i) => i.id === id);
     if (!item || item.locked) return;
-    const rect = canvasRef.current!.getBoundingClientRect();
-    const scaleX = CANVAS_W / rect.width;
-    const scaleY = CANVAS_H / rect.height;
-    const centerX = rect.left + (item.x + item.width / 2) / scaleX;
-    const centerY = rect.top + (item.y + item.height / 2) / scaleY;
+    const canvas = canvasRef.current!;
+    const rect = canvas.getBoundingClientRect();
+    const scaleX = CANVAS_W / canvas.clientWidth;
+    const scaleY = CANVAS_H / canvas.clientHeight;
+    const centerX = rect.left + canvas.clientLeft + (item.x + item.width / 2) / scaleX;
+    const centerY = rect.top + canvas.clientTop + (item.y + item.height / 2) / scaleY;
     const startAngle = Math.atan2(e.clientY - centerY, e.clientX - centerX) * 180 / Math.PI;
     setDragState({ mode: 'rotate', centerX: item.x + item.width / 2, centerY: item.y + item.height / 2, itemId: id, startAngle, originRotation: item.rotation });
   }
@@ -197,26 +207,35 @@ export default function PlanEditor({ items, onChange, onSave, saving, planName, 
           items.map((item) => {
             const origin = dragState.origins.get(item.id);
             if (!origin) return item;
-            return { ...item, x: snap(Math.max(0, origin.x + dx)), y: snap(Math.max(0, origin.y + dy)) };
+            const maxX = Math.max(0, CANVAS_W - item.width);
+            const maxY = Math.max(0, CANVAS_H - item.height);
+            return {
+              ...item,
+              x: snap(Math.min(Math.max(0, origin.x + dx), maxX)),
+              y: snap(Math.min(Math.max(0, origin.y + dy), maxY)),
+            };
           }),
         );
       } else if (dragState.mode === 'resize') {
         const dx = pos.x - dragState.startX;
         const dy = pos.y - dragState.startY;
         const snap = (v: number) => Math.max(15, Math.round(v / GRID) * GRID);
+        const maxWidth = Math.max(15, CANVAS_W - dragState.origin.x);
+        const maxHeight = Math.max(15, CANVAS_H - dragState.origin.y);
         onChange(
           items.map((item) =>
             item.id === dragState.itemId
-              ? { ...item, width: snap(dragState.origin.w + dx), height: snap(dragState.origin.h + dy) }
+              ? { ...item, width: snap(Math.min(dragState.origin.w + dx, maxWidth)), height: snap(Math.min(dragState.origin.h + dy, maxHeight)) }
               : item,
           ),
         );
       } else if (dragState.mode === 'rotate') {
-        const rect = canvasRef.current.getBoundingClientRect();
-        const scaleX = CANVAS_W / rect.width;
-        const scaleY = CANVAS_H / rect.height;
-        const centerX = rect.left + dragState.centerX / scaleX;
-        const centerY = rect.top + dragState.centerY / scaleY;
+        const canvas = canvasRef.current;
+        const rect = canvas.getBoundingClientRect();
+        const scaleX = CANVAS_W / canvas.clientWidth;
+        const scaleY = CANVAS_H / canvas.clientHeight;
+        const centerX = rect.left + canvas.clientLeft + dragState.centerX / scaleX;
+        const centerY = rect.top + canvas.clientTop + dragState.centerY / scaleY;
         const angle = Math.atan2(e.clientY - centerY, e.clientX - centerX) * 180 / Math.PI;
         const delta = angle - dragState.startAngle;
         const newRotation = Math.round((dragState.originRotation + delta) / 5) * 5;
