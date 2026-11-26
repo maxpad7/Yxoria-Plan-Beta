@@ -10,6 +10,7 @@ import {
 } from '@/lib/api';
 import { WIDGET_REGISTRY, type WidgetProps } from '@/components/dashboard-widgets';
 import ConfirmDialog from '@/components/ConfirmDialog';
+import { useRefreshOnFocus } from '@/lib/use-refresh-on-focus';
 
 function isValidWidget(w: unknown): w is WidgetConfig {
   return w !== null && typeof w === 'object' &&
@@ -83,29 +84,31 @@ export default function DashboardPage() {
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // Load preferences + data
-  useEffect(() => {
-    (async () => {
-      try {
-        const [pref, cls, studs] = await Promise.all([
-          dashboardPreferencesApi.get(),
-          classesApi.list(activeYearId ?? undefined),
-          studentsApi.list(),
-        ]);
-        const prefData = pref as { widgets?: WidgetConfig[]; background?: string };
-        const cleanWidgets = sanitizeWidgets(prefData.widgets);
-        if (cleanWidgets.length > 0) {
-          setWidgets(cleanWidgets);
-        } else if (prefData.widgets !== undefined) {
-          // Corrupted layout detected — restore defaults
-          setWidgets(DEFAULT_WIDGETS);
-        }
-        if (prefData.background) setBackground(prefData.background);
-        const activeClassIds = new Set(cls.map((c) => c.id));
-        setClasses(cls);
-        setStudents(studs.filter((s) => activeClassIds.has(s.class_id)));
-      } catch { /* ignore */ } finally { setLoading(false); }
-    })();
+  const loadData = useCallback(async () => {
+    try {
+      const [pref, cls, studs] = await Promise.all([
+        dashboardPreferencesApi.get(),
+        classesApi.list(activeYearId ?? undefined),
+        studentsApi.list(),
+      ]);
+      const prefData = pref as { widgets?: WidgetConfig[]; background?: string };
+      const cleanWidgets = sanitizeWidgets(prefData.widgets);
+      if (cleanWidgets.length > 0) {
+        setWidgets(cleanWidgets);
+      } else if (prefData.widgets !== undefined) {
+        // Corrupted layout detected — restore defaults
+        setWidgets(DEFAULT_WIDGETS);
+      }
+      if (prefData.background) setBackground(prefData.background);
+      const activeClassIds = new Set(cls.map((c) => c.id));
+      setClasses(cls);
+      setStudents(studs.filter((s) => activeClassIds.has(s.class_id)));
+    } catch { /* ignore */ } finally { setLoading(false); }
   }, [activeYearId]);
+
+  useEffect(() => { loadData(); }, [loadData]);
+
+  useRefreshOnFocus(loadData);
 
   // Apply background to document body + inject a global style tag that makes AppLayout's
   // bg-slate-50 transparent so the body background shows through on ALL pages (not just Dashboard).

@@ -17,6 +17,7 @@ import {
 } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
 import { DEFAULT_DISCIPLINES, OTHER_DISCIPLINE } from '@/lib/schedule-types';
+import { useRefreshOnFocus } from '@/lib/use-refresh-on-focus';
 
 
 const VALIDATION_OPTIONS = [
@@ -166,6 +167,8 @@ export default function ObservationsPage() {
   useEffect(() => { loadClasses(); }, [loadClasses]);
   useEffect(() => { loadStudents(); }, [loadStudents]);
   useEffect(() => { loadObservations(); }, [loadObservations]);
+
+  useRefreshOnFocus(loadObservations);
 
   useEffect(() => {
     if (initialClassId) {

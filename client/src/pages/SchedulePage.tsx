@@ -22,6 +22,7 @@ import {
 } from '@/lib/schedule-types';
 import type { InterviewBlock } from '@/lib/schedule-interviews';
 import { openSchedulePdf, type PdfSlotRow } from '@/lib/schedule-pdf';
+import { useRefreshOnFocus } from '@/lib/use-refresh-on-focus';
 
 type ViewMode = 'week' | 'day';
 interface MergedSlot {
@@ -88,6 +89,12 @@ export default function SchedulePage() {
   const reloadSchedules = useCallback(async () => {
     await loadSchedules();
   }, [loadSchedules]);
+
+  useRefreshOnFocus(() => {
+    loadClasses();
+    loadSchedules();
+    loadInterviews();
+  });
 
   const classMap = useMemo(() => {
     const m = new Map<number, ClassItem & { shared?: boolean; owner_name?: string; share_permission?: string }>();

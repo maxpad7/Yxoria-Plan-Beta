@@ -25,6 +25,7 @@ import StudentNotesTab from '@/components/StudentNotesTab';
 import ClassListModal from '@/components/ClassListModal';
 import TrombinoscopeModal from '@/components/TrombinoscopeModal';
 import InterviewCommentsSection from '@/components/InterviewCommentsSection';
+import { useRefreshOnFocus } from '@/lib/use-refresh-on-focus';
 
 const GENDER_OPTIONS = [
   { value: '', label: '—' },
@@ -90,6 +91,8 @@ export default function StudentsPage() {
   }, [activeYearId]);
 
   useEffect(() => { loadData(); }, [loadData]);
+
+  useRefreshOnFocus(loadData);
 
   const filteredStudents = students.filter((s) => {
     if (!search.trim()) return true;

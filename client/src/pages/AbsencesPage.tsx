@@ -11,6 +11,7 @@ import {
   type AbsenceItem, type ClassItem, type StudentItem,
   type AbsenceCreateBody,
 } from '@/lib/api';
+import { useRefreshOnFocus } from '@/lib/use-refresh-on-focus';
 
 const ABSENCE_REASONS = [
   'Médecin',
@@ -132,6 +133,8 @@ export default function AbsencesPage() {
   useEffect(() => { loadClasses(); }, [loadClasses]);
   useEffect(() => { loadStudents(); }, [loadStudents]);
   useEffect(() => { loadAbsences(); }, [loadAbsences]);
+
+  useRefreshOnFocus(loadAbsences);
 
   function handleSelectClass(id: number) {
     setSelectedClassId(id);

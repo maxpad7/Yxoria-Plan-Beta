@@ -3,6 +3,7 @@ import { BookHeart, CalendarDays, Pencil, Plus, Search, StickyNote, Trash2, X } 
 import AppLayout from '@/components/AppLayout';
 import ConfirmDialog from '@/components/ConfirmDialog';
 import { carnetApi, daySummariesApi, type CarnetNoteItem, type DaySummaryItem } from '@/lib/api';
+import { useRefreshOnFocus } from '@/lib/use-refresh-on-focus';
 
 function formatDateTimeFr(iso: string): string {
   const d = new Date(iso);
@@ -93,6 +94,11 @@ export default function CarnetPage() {
     loadNotes();
     loadSummaries();
   }, [loadNotes, loadSummaries]);
+
+  useRefreshOnFocus(() => {
+    loadNotes();
+    loadSummaries();
+  });
 
   async function handleCreate() {
     const content = newContent.trim();

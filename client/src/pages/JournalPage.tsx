@@ -15,6 +15,7 @@ import { useSchoolYear } from '@/lib/school-year-context';
 import LessonDetailModal from '@/components/LessonDetailModal';
 import { buildInterviewBlocks, groupInterviewBlocksByDay, type InterviewBlock } from '@/lib/schedule-interviews';
 import InterviewBlockCard from '@/components/InterviewBlockCard';
+import { useRefreshOnFocus } from '@/lib/use-refresh-on-focus';
 
 function getWeekDates(weekOffset: number): { monday: Date; friday: Date; dates: Date[] } {
   const today = new Date();
@@ -152,11 +153,7 @@ export default function JournalPage() {
     })();
   }, []);
 
-  useEffect(() => {
-    const onFocus = () => loadSchedulesAndJournals();
-    window.addEventListener('focus', onFocus);
-    return () => window.removeEventListener('focus', onFocus);
-  }, [loadSchedulesAndJournals]);
+  useRefreshOnFocus(loadSchedulesAndJournals);
 
   // Entretiens de la semaine (affichage dérivé, YP-36 — jamais d'entrée de journal)
   useEffect(() => {

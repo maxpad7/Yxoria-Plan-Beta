@@ -23,6 +23,7 @@ import ClassCardActions from '@/components/ClassCardActions';
 import { classesApi, CLASS_TEAM_ROLES, type ClassItem, type ClassTeamMemberData, type SharedClass } from '@/lib/api';
 import { useSchoolYear } from '@/lib/school-year-context';
 import { useNavigate } from 'react-router-dom';
+import { useRefreshOnFocus } from '@/lib/use-refresh-on-focus';
 
 interface ClassFormData {
   name: string;
@@ -83,6 +84,8 @@ export default function ClassesPage() {
   useEffect(() => {
     loadClasses();
   }, [loadClasses]);
+
+  useRefreshOnFocus(loadClasses);
 
   const visibleClasses = allClasses
     .filter((c) => {

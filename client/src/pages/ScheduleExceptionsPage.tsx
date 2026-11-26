@@ -9,6 +9,7 @@ import {
   type ScheduleExceptionItem, type ScheduleExceptionBody, type ClassItem,
 } from '@/lib/api';
 import { useSchoolYear } from '@/lib/school-year-context';
+import { useRefreshOnFocus } from '@/lib/use-refresh-on-focus';
 
 const EXCEPTION_TYPES = [
   { value: 'activity', label: 'Piscine / Natation', color: '#0ea5e9', icon: '🏊' },
@@ -103,6 +104,8 @@ export default function ScheduleExceptionsPage() {
   useEffect(() => {
     loadData();
   }, [loadData]);
+
+  useRefreshOnFocus(loadData);
 
   function openCreate() {
     setForm({ ...emptyForm, school_year_id: activeYearId ?? null });

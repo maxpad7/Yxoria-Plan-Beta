@@ -18,6 +18,7 @@ import {
   type TrackingCreateBody, type MissingHomework, type EvaluationItem,
 } from '@/lib/api';
 import { OTHER_DISCIPLINE, DEFAULT_DISCIPLINES } from '@/lib/schedule-types';
+import { useRefreshOnFocus } from '@/lib/use-refresh-on-focus';
 
 const STATUS_OPTIONS = [
   { value: 'done', label: 'Terminé / Rendu', icon: CheckCircle2, color: 'text-green-700', bgColor: 'bg-green-50', borderColor: 'border-green-300' },
@@ -192,6 +193,12 @@ export default function TrackingPage() {
   useEffect(() => { loadTrackings(); }, [loadTrackings]);
   useEffect(() => { loadEvaluations(); }, [loadEvaluations]);
   useEffect(() => { loadMissingHomeworks(); }, [loadMissingHomeworks]);
+
+  useRefreshOnFocus(() => {
+    loadTrackings();
+    loadEvaluations();
+    loadMissingHomeworks();
+  });
 
   useEffect(() => {
     const discParam = searchParams.get('discipline');

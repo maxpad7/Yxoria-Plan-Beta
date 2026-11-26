@@ -11,6 +11,7 @@ import {
   interviewsApi, classesApi, studentsApi,
   type InterviewItem, type ClassItem, type StudentItem,
 } from '@/lib/api';
+import { useRefreshOnFocus } from '@/lib/use-refresh-on-focus';
 
 function formatDateFr(dateStr: string): string {
   const d = new Date(`${dateStr}T00:00:00`);
@@ -101,6 +102,8 @@ export default function InterviewPage() {
   useEffect(() => { loadClasses(); }, [loadClasses]);
   useEffect(() => { if (classes.length > 0) loadStudents(); else setStudents([]); }, [classes, loadStudents]);
   useEffect(() => { loadInterviews(); }, [loadInterviews]);
+
+  useRefreshOnFocus(loadInterviews);
 
   // Ouverture directe de la fiche depuis l'horaire (YP-36 P2)
   useEffect(() => {

@@ -20,6 +20,7 @@ import {
 import { useSchoolYear } from '@/lib/school-year-context';
 import { useNotesPref } from '@/lib/notes-preferences';
 import { OTHER_DISCIPLINE, DEFAULT_DISCIPLINES } from '@/lib/schedule-types';
+import { useRefreshOnFocus } from '@/lib/use-refresh-on-focus';
 
 const SCORE_OPTIONS = [1, 1.5, 2, 2.5, 3, 3.5, 4, 4.5, 5, 5.5, 6];
 const COEFFICIENT_PRESETS = [0.5, 1, 1.5, 2, 2.5, 3, 4, 5];
@@ -166,6 +167,8 @@ export default function NotesPage() {
   useEffect(() => { loadClasses(); }, [loadClasses]);
   useEffect(() => { if (classes.length > 0) loadAllStudents(); }, [classes, loadAllStudents]);
   useEffect(() => { loadEvaluations(); }, [loadEvaluations]);
+
+  useRefreshOnFocus(loadEvaluations);
 
   // Deep link from the dashboard widget: /evaluations?eval=<id> opens grade entry directly.
   useEffect(() => {

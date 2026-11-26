@@ -13,6 +13,7 @@ import {
   FicheTab, DiffTab,
   getNextWeekMonday, addDays, formatDate, HOMEWORK_DAYS, HOMEWORK_TYPES,
 } from '@/components/homework-tabs';
+import { useRefreshOnFocus } from '@/lib/use-refresh-on-focus';
 
 type Tab = 'fiche' | 'differenciation' | 'suivi';
 
@@ -74,6 +75,11 @@ export default function HomeworkPage() {
   useEffect(() => { loadClasses(); }, [loadClasses]);
   useEffect(() => { loadStudents(); }, [loadStudents]);
   useEffect(() => { loadHomeworks(); }, [loadHomeworks]);
+
+  useRefreshOnFocus(() => {
+    loadClasses();
+    loadHomeworks();
+  });
 
   // Group homeworks by day for suivi tab
   const homeworksByDay = useMemo(() => {
