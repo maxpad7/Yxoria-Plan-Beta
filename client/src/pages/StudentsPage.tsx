@@ -11,15 +11,22 @@ import AppLayout from '@/components/AppLayout';
 import { useAuth } from '@/lib/auth-context';
 import {
   classesApi, studentsApi, studentContactsApi, studentSupportsApi,
-  passationApi, interviewsApi,
+  passationApi, interviewsApi, evaluationsApi, observationsApi, absencesApi,
+  gradeHasScore,
   type ClassItem, type StudentItem, type StudentContactItem, type StudentContactBody,
   type StudentSupportItem, type StudentSupportBody, type InterviewItem,
   type PassationFile, type StudentArchiveSummary, type StudentArchiveDetail,
   type PassationDocument,
+  type EvaluationItem, type ObservationItem, type AbsenceItem,
   SUPPORT_TYPES, COMPENSATION_MEASURES_LIST,
 } from '@/lib/api';
 import { useSchoolYear } from '@/lib/school-year-context';
 import { PDF_PRINT_FOOTER_CSS, pdfPrintFooterHtml, PDF_PAGE_MARGIN_BOTTOM } from '@/lib/pdf-footer';
+import { computeStudentAverages, semesterLabel, SEMESTERS } from '@/lib/notes-averages';
+import {
+  buildStudentSummary, buildStudentTimeline, keyEvaluations, significantAbsences, keyObservations,
+  type TimelineEvent,
+} from '@/lib/student-synthesis';
 import { ArchivesTab, ImportPassationModal } from '@/components/PassationComponents';
 import StudentNotesTab from '@/components/StudentNotesTab';
 import StudentSynthesisTab from '@/components/StudentSynthesisTab';
@@ -436,6 +443,9 @@ function StudentDossier({
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [photoModal, setPhotoModal] = useState(false);
+  const [exportModalOpen, setExportModalOpen] = useState(false);
+  const [exportingPdf, setExportingPdf] = useState(false);
+  const exportSections = DOSSIER_EXPORT_SECTIONS.filter((s) => s.key !== 'family' || (!alias || canAccess('student-contacts')));
   const [editContactId, setEditContactId] = useState<number | null>(null);
   const [showContactForm, setShowContactForm] = useState(false);
 
@@ -487,6 +497,40 @@ function StudentDossier({
     } catch { return dateStr; }
   };
 
+  async function handleExportDossier(keys: DossierSectionKey[]) {
+    setExportingPdf(true);
+    try {
+      const needEvaluations = keys.includes('notes') || keys.includes('synthese');
+      const needJournal = keys.includes('synthese');
+      const [evs, obs, abs, arch] = await Promise.all([
+        needEvaluations
+          ? evaluationsApi.list(schoolYearId ? { school_year_id: schoolYearId } : undefined).catch(() => [])
+          : Promise.resolve([]),
+        needJournal
+          ? observationsApi.list({ student_id: student.id }).catch(() => [])
+          : Promise.resolve([]),
+        needJournal
+          ? absencesApi.list({ student_id: student.id }).catch(() => [])
+          : Promise.resolve([]),
+        keys.includes('archives')
+          ? passationApi.listArchives(student.id).catch(() => [])
+          : Promise.resolve([]),
+      ]);
+      exportDossierPdf(
+        infoForm, contacts, supports, interviews, classItem, yearName, keys,
+        {
+          evaluations: (evs as EvaluationItem[]).map((e) => ({ ...e, grades: e.grades ?? [] })),
+          observations: obs as ObservationItem[],
+          absences: abs as AbsenceItem[],
+          archives: arch as StudentArchiveSummary[],
+        },
+      );
+      setExportModalOpen(false);
+    } finally {
+      setExportingPdf(false);
+    }
+  }
+
   return (
     <AppLayout
       title={`${student.lastname} ${student.firstname}`}
@@ -517,7 +561,7 @@ function StudentDossier({
             <Upload className="h-4 w-4" /> Exporter la passation
           </button>
           <button
-            onClick={() => exportDossierPdf(infoForm, contacts, supports, classItem, yearName)}
+            onClick={() => setExportModalOpen(true)}
             className="inline-flex items-center gap-2 rounded-lg border border-slate-200 px-4 py-2.5 text-sm font-medium text-slate-600 transition hover:bg-slate-50"
           >
             <FileDown className="h-4 w-4" /> Télécharger le dossier
@@ -643,6 +687,15 @@ function StudentDossier({
           onDelete={handleDeletePhoto}
           onCancel={() => setPhotoModal(false)}
           saving={saving}
+        />
+      )}
+
+      {exportModalOpen && (
+        <DossierExportModal
+          available={exportSections}
+          generating={exportingPdf}
+          onGenerate={handleExportDossier}
+          onCancel={() => setExportModalOpen(false)}
         />
       )}
     </AppLayout>
@@ -1641,16 +1694,114 @@ function StudentFormModal({
 }
 
 // ============================================================
-// PDF DOSSIER EXPORT
+// PDF DOSSIER EXPORT (YP-57 v2 : export personnalisable par rubrique)
 // ============================================================
+
+type DossierSectionKey = DossierTab;
+
+// Reflète les onglets réellement présents dans le dossier élève (ordre des onglets conservé).
+const DOSSIER_EXPORT_SECTIONS: { key: DossierSectionKey; label: string }[] = [
+  { key: 'info', label: 'Fiche d\u2019identité' },
+  { key: 'synthese', label: 'Synthèse (résumé, chronologie, évaluations clés…)' },
+  { key: 'sport', label: 'Santé et sport' },
+  { key: 'family', label: 'Parents' },
+  { key: 'supports', label: 'Suivis' },
+  { key: 'notes', label: 'Évaluations (moyennes par semestre)' },
+  { key: 'entretiens', label: 'Entretiens' },
+  { key: 'archives', label: 'Archives (années importées)' },
+];
+
+function DossierExportModal({ available, generating, onGenerate, onCancel }: {
+  available: { key: DossierSectionKey; label: string }[];
+  generating: boolean;
+  onGenerate: (keys: DossierSectionKey[]) => void;
+  onCancel: () => void;
+}) {
+  const [selected, setSelected] = useState<Set<DossierSectionKey>>(() => new Set(available.map((s) => s.key)));
+
+  function toggle(key: DossierSectionKey) {
+    setSelected((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key); else next.add(key);
+      return next;
+    });
+  }
+
+  return (
+    <div className="fixed inset-0 z-[200] flex items-center justify-center p-4">
+      <div className="absolute inset-0 bg-slate-900/50 backdrop-blur-sm" onClick={generating ? undefined : onCancel} />
+      <div className="relative w-full max-w-md rounded-2xl bg-white shadow-2xl ring-1 ring-black/5">
+        <div className="flex items-center justify-between border-b border-slate-100 px-6 py-4">
+          <h2 className="text-lg font-semibold text-slate-900">Choisir les informations à exporter</h2>
+          <button onClick={onCancel} className="text-slate-400 transition hover:text-slate-600" disabled={generating}>
+            <X className="h-5 w-5" />
+          </button>
+        </div>
+        <div className="px-6 py-5">
+          <div className="mb-3 flex items-center gap-3">
+            <button
+              onClick={() => setSelected(new Set(available.map((s) => s.key)))}
+              className="text-xs font-medium text-primary-600 transition hover:text-primary-700 hover:underline"
+            >
+              Tout sélectionner
+            </button>
+            <button
+              onClick={() => setSelected(new Set())}
+              className="text-xs font-medium text-slate-500 transition hover:text-slate-700 hover:underline"
+            >
+              Tout désélectionner
+            </button>
+          </div>
+          <div className="space-y-1">
+            {available.map((s) => (
+              <label key={s.key} className={`flex cursor-pointer items-center gap-3 rounded-lg px-3 py-2 text-sm transition hover:bg-slate-50 ${selected.has(s.key) ? 'bg-primary-50/60' : ''}`}>
+                <input
+                  type="checkbox"
+                  checked={selected.has(s.key)}
+                  onChange={() => toggle(s.key)}
+                  className="h-4 w-4 rounded border-slate-300 text-primary-600 focus:ring-primary-400"
+                />
+                <span className="text-slate-700">{s.label}</span>
+              </label>
+            ))}
+          </div>
+        </div>
+        <div className="flex items-center justify-between gap-2 border-t border-slate-100 px-6 py-4">
+          <button onClick={onCancel} disabled={generating} className="rounded-lg border border-slate-200 px-4 py-2 text-sm text-slate-600 transition hover:bg-slate-50 disabled:opacity-60">
+            Annuler
+          </button>
+          <button
+            onClick={() => onGenerate(Array.from(selected))}
+            disabled={selected.size === 0 || generating}
+            className="btn btn-md btn-primary disabled:opacity-60"
+          >
+            {generating ? <Loader2 className="h-4 w-4 animate-spin" /> : <FileDown className="h-4 w-4" />}
+            Générer le PDF
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+interface DossierExportData {
+  evaluations: EvaluationItem[];
+  observations: ObservationItem[];
+  absences: AbsenceItem[];
+  archives: StudentArchiveSummary[];
+}
 
 function exportDossierPdf(
   student: Partial<StudentItem>,
   contacts: StudentContactItem[],
   supports: StudentSupportItem[],
+  interviews: InterviewItem[],
   classItem: ClassItem | null,
   yearName: string,
+  sections: DossierSectionKey[],
+  data: DossierExportData,
 ) {
+  const has = (k: DossierSectionKey) => sections.includes(k);
   const genderLabel = GENDER_OPTIONS.find((g) => g.value === student.gender)?.label ?? '—';
   const fmtDate = (d: string | undefined) => {
     if (!d) return '—';
@@ -1704,6 +1855,161 @@ function exportDossierPdf(
         return `<div class="support-card"><div class="support-title">${label}</div>${details.map((d) => `<p class="sub">${d}</p>`).join('')}</div>`;
       }).join('');
 
+  // ─── Sections conditionnelles (YP-57 v2) ──────────────────
+  const esc = (s: string) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c] ?? c));
+
+  const healthRow = (label: string, value: string | undefined | number) =>
+    value && String(value).trim() !== '' ? `<div class="info-row"><span class="info-label">${label}</span><span class="info-value">${esc(String(value))}</span></div>` : '';
+  const sportHealthHtml = has('sport') ? `
+    <div class="section">
+      <div class="section-title">Santé</div>
+      <div class="grid-2">
+        ${healthRow('Allergies', student.allergies)}
+        ${healthRow('Antécédents médicaux', student.medical_history)}
+        ${healthRow('Régime spécial', student.special_diet)}
+      </div>
+      ${(student.allergies || student.medical_history || student.special_diet) ? '' : '<p class="empty">Aucune information de santé enregistrée.</p>'}
+    </div>
+    <div class="section">
+      <div class="section-title">Activités sportives</div>
+      <div class="grid-2">
+        ${healthRow('Pointure de chaussures', student.shoe_size)}
+        ${healthRow('Natation', student.swimming_level)}
+        ${healthRow('Ski', student.ski_level)}
+        ${healthRow('Latéralité', student.laterality)}
+      </div>
+      ${(student.shoe_size || student.swimming_level || student.ski_level || student.laterality) ? '' : '<p class="empty">Aucune information sportive enregistrée.</p>'}
+    </div>` : '';
+
+  const synthesisInput = {
+    student, supports,
+    observations: data.observations,
+    absences: data.absences,
+    evaluations: data.evaluations,
+    interviews,
+    className: classItem?.name ?? '',
+  };
+  const synthesisHtml = has('synthese') ? (() => {
+    const summary = buildStudentSummary(synthesisInput);
+    const timeline = buildStudentTimeline(synthesisInput);
+    const keyEvals = keyEvaluations(data.evaluations, student.id ?? 0);
+    const evalsHtml = keyEvals.length === 0 ? '<p class="empty">Aucune évaluation notée pour le moment.</p>' : keyEvals.map((ev) => {
+      const grade = ev.grades.find((g) => g.student_id === student.id);
+      const adapted = grade?.adapted ? ' <span class="badge">Adapté</span>' : '';
+      const score = grade && gradeHasScore(grade.status) ? `${grade.score}/10` : '—';
+      return `<div class="row"><span class="row-main">${esc(ev.title)}</span><span class="row-meta">${esc(ev.evaluation_date)} · ${esc(ev.custom_discipline || ev.discipline)} · Note : ${score}${adapted}</span></div>`;
+    }).join('');
+    const sigAbs = significantAbsences(data.absences);
+    const absHtml = sigAbs.length === 0 ? '<p class="empty">Aucune absence significative (journées complètes).</p>' : sigAbs.map((a) => {
+      const reason = a.custom_reason || a.reason;
+      return `<div class="row"><span class="row-main">${esc(a.absence_date)}</span><span class="row-meta">${esc(reason || 'Journée complète')}</span></div>`;
+    }).join('');
+    const keyObs = keyObservations(data.observations);
+    const obsHtml = keyObs.length === 0 ? '<p class="empty">Aucune observation importante.</p>' : keyObs.map((o) => `
+      <div class="obs"><span class="row-meta">${esc(o.observation_date)}${o.discipline || o.custom_discipline ? ` · ${esc(o.custom_discipline || o.discipline)}` : ''}</span><p>${esc(o.observation_text)}</p></div>`).join('');
+    const timelineHtml = timeline.length === 0 ? '<p class="empty">Aucun événement à afficher.</p>' : (() => {
+      const byYear = new Map<string, TimelineEvent[]>();
+      for (const ev of timeline) {
+        if (!byYear.has(ev.year)) byYear.set(ev.year, []);
+        byYear.get(ev.year)!.push(ev);
+      }
+      return Array.from(byYear.entries()).map(([year, evs]) => `
+        <div class="year">${esc(year)}</div>
+        ${evs.map((ev) => `
+          <div class="ev">
+            <span class="ev-date">${esc(ev.date)}</span>
+            <span class="ev-label">${esc(ev.label)}</span>
+            ${ev.detail ? `<span class="ev-detail">${esc(ev.detail)}</span>` : ''}
+          </div>`).join('')}`).join('');
+    })();
+    return `
+      <div class="section"><div class="section-title">Synthèse — Résumé automatique</div><div class="summary">${esc(summary)}</div></div>
+      <div class="section"><div class="section-title">Synthèse — Historique synthétique</div>${timelineHtml}</div>
+      <div class="section"><div class="section-title">Synthèse — Évaluations importantes</div>${evalsHtml}</div>
+      <div class="section"><div class="section-title">Synthèse — Absences significatives</div>${absHtml}</div>
+      <div class="section"><div class="section-title">Synthèse — Observations importantes</div>${obsHtml}</div>`;
+  })() : '';
+
+  const notesHtml = has('notes') ? (() => {
+    const semHtml = SEMESTERS.map((sem) => {
+      const a = computeStudentAverages(data.evaluations, student.id ?? 0)[sem];
+      if (!a || Object.keys(a.disciplines).length === 0) return '';
+      const discRows = Object.entries(a.disciplines).sort(([x], [y]) => x.localeCompare(y)).map(([disc, pair]) => `
+        <div class="info-row"><span class="info-label">${esc(disc)}</span><span class="info-value">Officielle <b>${pair.official}</b> · Réelle ${pair.real}</span></div>`).join('');
+      const overall = a.overall ? `<div class="info-row"><span class="info-label"><b>Moyenne générale</b></span><span class="info-value">Officielle <b>${a.overall.official}</b> · Réelle ${a.overall.real}</span></div>` : '';
+      return `<div class="sub" style="margin:10px 0 6px;font-weight:600;color:#475569;">${semesterLabel(sem)}</div>${discRows}${overall}`;
+    }).join('');
+    return `<div class="section"><div class="section-title">Évaluations — Moyennes par semestre</div>${semHtml || '<p class="empty">Aucun résultat enregistré.</p>'}</div>`;
+  })() : '';
+
+  const interviewsHtml = has('entretiens') ? `
+    <div class="section">
+      <div class="section-title">Entretiens</div>
+      ${interviews.length === 0
+        ? '<p class="empty">Aucun entretien enregistré.</p>'
+        : [...interviews].sort((a, b) => (b.interview_date ?? '').localeCompare(a.interview_date ?? '')).map((itv) => `
+            <div class="contact-card">
+              <p><strong>${esc(itv.main_subject || 'Entretien')}</strong></p>
+              <p class="sub">${esc(fmtDate(itv.interview_date))}${itv.interview_time ? ` · ${esc(itv.interview_time)}` : ''}</p>
+              ${itv.present_people ? `<p class="sub">Présents : ${esc(itv.present_people)}</p>` : ''}
+              ${itv.purposes ? `<p class="sub">Objectifs : ${esc(itv.purposes)}</p>` : ''}
+              ${itv.report ? `<div class="block">${esc(itv.report)}</div>` : ''}
+            </div>`).join('')}
+    </div>` : '';
+
+  const archivesHtml = has('archives') ? `
+    <div class="section">
+      <div class="section-title">Archives (années importées)</div>
+      ${data.archives.length === 0
+        ? '<p class="empty">Aucune archive importée pour cet élève.</p>'
+        : data.archives.map((a) => `
+            <div class="contact-card">
+              <p><strong>${esc(a.school_year_name)}</strong></p>
+              <p class="sub">${a.summary.observations} observation(s) · ${a.summary.trackings} suivi(s) · ${a.summary.evaluations} évaluation(s) · ${a.summary.absences} absence(s)</p>
+            </div>`).join('')}
+    </div>` : '';
+
+  if (!has('info')) return; // le HTML ci-dessous porte l'identité élève ; jamais généré sans elle
+
+  const sectionsHtml = [
+    has('info') ? `
+  <div class="section">
+    <div class="section-title">Informations de l'élève</div>
+    <div class="grid-2">
+      ${infoRow('Sexe', genderLabel)}
+      ${infoRow('Nom', student.lastname)}
+      ${infoRow('Prénom', student.firstname)}
+      ${infoRow('Date de naissance', fmtDate(student.birthdate))}
+      ${infoRow('N° AVS', student.avs_number)}
+      ${infoRow('Langue maternelle', student.native_language)}
+      ${infoRow('Langue parlée', student.spoken_language)}
+      ${infoRow('Religion', student.religion)}
+      ${infoRow('Nationalité', student.nationality)}
+      ${infoRow('Pays de domicile', student.residence_country)}
+      ${infoRow('Commune', student.commune)}
+      ${infoRow('NPA', student.npa)}
+      ${infoRow('Adresse', `${student.street} ${student.street_number}`.trim())}
+      ${infoRow('Complément', student.address_complement)}
+      ${infoRow('Email', student.email)}
+    </div>
+  </div>` : '',
+    synthesisHtml,
+    sportHealthHtml,
+    has('family') ? `
+  <div class="section">
+    <div class="section-title">Parents et famille</div>
+    ${contactsHtml}
+  </div>` : '',
+    has('supports') ? `
+  <div class="section">
+    <div class="section-title">Suivis spécialisés</div>
+    ${supportsHtml}
+  </div>` : '',
+    notesHtml,
+    interviewsHtml,
+    archivesHtml,
+  ].join('');
+
   const w = window.open('', '_blank');
   if (!w) return;
   w.document.write(`<!DOCTYPE html>
@@ -1725,8 +2031,20 @@ function exportDossierPdf(
   .sub { color: #64748b; font-size: 12px; }
   .badge { display: inline-block; background: #f0fdfa; color: #2563eb; border: 1px solid #99f6e4; border-radius: 4px; padding: 1px 8px; font-size: 11px; font-weight: 600; }
   .support-title { font-weight: 700; color: #1e293b; margin-bottom: 4px; }
+  .block { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 6px; padding: 8px 12px; margin-top: 6px; font-size: 12px; color: #334155; white-space: pre-wrap; }
   .empty { color: #94a3b8; font-size: 13px; font-style: italic; padding: 12px; }
   .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 0 24px; }
+  .summary { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 12px; text-align: justify; font-size: 13px; }
+  .year { font-weight: 700; color: #2563eb; margin: 8px 0 4px; font-size: 13px; }
+  .ev { display: flex; gap: 8px; padding: 3px 0 3px 12px; border-left: 2px solid #dbeafe; margin-left: 4px; font-size: 13px; }
+  .ev-date { min-width: 84px; color: #64748b; font-size: 11px; padding-top: 1px; }
+  .ev-label { font-weight: 600; }
+  .ev-detail { color: #475569; }
+  .row { display: flex; justify-content: space-between; gap: 12px; padding: 3px 0; border-bottom: 1px dotted #e2e8f0; font-size: 13px; }
+  .row-main { font-weight: 600; }
+  .row-meta { color: #64748b; text-align: right; }
+  .obs { border-bottom: 1px dotted #e2e8f0; padding: 4px 0; font-size: 13px; }
+  .obs p { margin-top: 2px; }
   @media print { body { padding: 16px; } .header { page-break-after: avoid; } .section { page-break-inside: avoid; } ${PDF_PAGE_MARGIN_BOTTOM} }
   ${PDF_PRINT_FOOTER_CSS}
 </style>
@@ -1740,37 +2058,7 @@ function exportDossierPdf(
       <div class="meta">Dossier généré le ${new Date().toLocaleDateString('fr-FR', { day: '2-digit', month: 'long', year: 'numeric' })}</div>
     </div>
   </div>
-
-  <div class="section">
-    <div class="section-title">Informations de l'élève</div>
-    <div class="grid-2">
-      ${infoRow('Sexe', genderLabel)}
-      ${infoRow('Nom', student.lastname)}
-      ${infoRow('Prénom', student.firstname)}
-      ${infoRow('Date de naissance', fmtDate(student.birthdate))}
-      ${infoRow('N° AVS', student.avs_number)}
-      ${infoRow('Langue maternelle', student.native_language)}
-      ${infoRow('Langue parlée', student.spoken_language)}
-      ${infoRow('Religion', student.religion)}
-      ${infoRow('Nationalité', student.nationality)}
-      ${infoRow('Pays de domicile', student.residence_country)}
-      ${infoRow('Commune', student.commune)}
-      ${infoRow('NPA', student.npa)}
-      ${infoRow('Adresse', `${student.street} ${student.street_number}`.trim())}
-      ${infoRow('Complément', student.address_complement)}
-      ${infoRow('Email', student.email)}
-    </div>
-  </div>
-
-  <div class="section">
-    <div class="section-title">Parents et famille</div>
-    ${contactsHtml}
-  </div>
-
-  <div class="section">
-    <div class="section-title">Suivis spécialisés</div>
-    ${supportsHtml}
-  </div>
+  ${sectionsHtml}
   ${pdfPrintFooterHtml()}
 </body></html>`);
   w.document.close();
