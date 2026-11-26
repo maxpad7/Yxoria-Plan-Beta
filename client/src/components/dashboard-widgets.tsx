@@ -1749,6 +1749,13 @@ export function TodoWidget({ onDelete }: WidgetProps) {
 // ============================================================
 // 17. PLAN DE SEMAINE
 // ============================================================
+// Format local YYYY-MM-DD (jamais UTC : évite le décalage de jour en Europe/Zurich)
+function toLocalDateStr(d: Date): string {
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${d.getFullYear()}-${m}-${day}`;
+}
+
 const WEEK_DAYS = ['Lundi', 'Mardi', 'Mercredi', 'Jeudi', 'Vendredi', 'Samedi', 'Dimanche'];
 
 interface WeekPlanEntry {
@@ -1783,11 +1790,13 @@ export function WeekPlanWidget({ onDelete, activeYearId, classes }: WidgetProps)
         monday.setHours(0, 0, 0, 0);
         monday.setDate(monday.getDate() - ((monday.getDay() + 6) % 7) + weekOffset * 7);
 
+        const todayStr = toLocalDateStr(new Date());
+
         const allEntries: WeekPlanEntry[] = [];
         for (let dayIndex = 0; dayIndex < 7; dayIndex++) {
           const day = new Date(monday);
           day.setDate(monday.getDate() + dayIndex);
-          const dateStr = day.toISOString().slice(0, 10);
+          const dateStr = toLocalDateStr(day);
           const dayName = DAY_MAP[String(day.getDay())] ?? '';
 
           for (const sched of allSchedules) {
@@ -1819,7 +1828,7 @@ export function WeekPlanWidget({ onDelete, activeYearId, classes }: WidgetProps)
               allEntries.push({
                 dayName,
                 dateStr,
-                isToday: dateStr === new Date().toISOString().slice(0, 10),
+                isToday: dateStr === todayStr,
                 time: slot.start_time,
                 endTime: slot.end_time,
                 text,
@@ -1844,7 +1853,7 @@ export function WeekPlanWidget({ onDelete, activeYearId, classes }: WidgetProps)
             allEntries.push({
               dayName,
               dateStr,
-              isToday: dateStr === new Date().toISOString().slice(0, 10),
+              isToday: dateStr === todayStr,
               time: '',
               endTime: '',
               text: exceptionDisplayName(exc),
