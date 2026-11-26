@@ -13,7 +13,7 @@ import QuickObservationModal, { type QuickObservationResult } from '@/components
 import { DEFAULT_DISCIPLINES, OTHER_DISCIPLINE } from '@/lib/schedule-types';
 import { EMPTY_LESSON_CONTENT, PHASE_TYPES, LessonContent, LessonStatus, PhaseType, LESSON_BG_COLORS, LESSON_BORDER_COLORS } from '@/lib/journal-types';
 import { perObjectivesApi, type PerObjectiveItem } from '@/lib/api';
-import { plansApi, studentsApi, observationsApi, absencesApi, trackingApi, evaluationsApi, EVALUATION_TYPES, evaluationTypeLabel, countsTowardsAverage, gradeHasScore, type ClassItem, type ClassPlanItem, type StudentItem, type ClassScheduleSlot, type AbsenceItem, type TrackingCreateBody, type TrackingItem, type EvaluationItem, type JournalEntry as ApiJournalEntry, remindersApi } from '@/lib/api';
+import { plansApi, studentsApi, observationsApi, absencesApi, trackingApi, evaluationsApi, EVALUATION_TYPES, evaluationTypeLabel, countsTowardsAverage, gradeHasScore, absenceDayPeriodLabel, type ClassItem, type ClassPlanItem, type StudentItem, type ClassScheduleSlot, type AbsenceItem, type TrackingCreateBody, type TrackingItem, type EvaluationItem, type JournalEntry as ApiJournalEntry, remindersApi } from '@/lib/api';
 import { useSchoolYear } from '@/lib/school-year-context';
 import { PDF_PRINT_FOOTER_CSS, pdfPrintFooterHtml, PDF_PAGE_MARGIN_BOTTOM } from '@/lib/pdf-footer';
 import {
@@ -1736,7 +1736,7 @@ function generateLessonPdfHtml(lesson: LessonWithSchedule, content: LessonConten
     ${absences.map((a) => {
       const stu = students.find((s) => s.id === a.student_id);
       const dispReason = a.reason === 'Autre' && a.custom_reason ? a.custom_reason : a.reason;
-      return `<div class="section-content"><strong>${stu ? `${stu.firstname} ${stu.lastname}` : 'Élève'}</strong> — Motif : ${dispReason || '—'}${a.start_time ? ` | Horaire : ${a.start_time}${a.end_time ? `–${a.end_time}` : ''}` : ''}${a.remarks ? ` | ${a.remarks}` : ''}</div>`;
+      return `<div class="section-content"><strong>${stu ? `${stu.firstname} ${stu.lastname}` : 'Élève'}</strong> — Motif : ${dispReason || '—'} | Période : ${absenceDayPeriodLabel(a.day_period)}${a.start_time ? ` | Horaire : ${a.start_time}${a.end_time ? `–${a.end_time}` : ''}` : ''}${a.remarks ? ` | ${a.remarks}` : ''}</div>`;
     }).join('<br>')}
   </div>` : ''}
 

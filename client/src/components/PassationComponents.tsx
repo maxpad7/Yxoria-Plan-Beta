@@ -14,6 +14,7 @@ import {
 } from '@/lib/api';
 import { useNotesPref } from '@/lib/notes-preferences';
 import { semesterLabel, scoreColor, formatHundredth } from '@/lib/notes-averages';
+import { absenceDayPeriodLabel } from '@/lib/api';
 
 type ArchiveRubric = 'observations' | 'trackings' | 'evaluations' | 'absences' | 'documents' | 'notes';
 
@@ -720,15 +721,16 @@ function AbsencesDetail({ items }: { items: any[] }) {
                 </div>
                 <div>
                   <p className="text-base font-semibold text-slate-900">{a.absence_date}</p>
-                  <p className="text-xs text-slate-500 flex items-center gap-1"><Clock className="h-3 w-3" /> {a.start_time || '—'} → {a.end_time || '—'}</p>
+                  <p className="text-xs text-slate-500 flex items-center gap-1"><Clock className="h-3 w-3" /> {absenceDayPeriodLabel(a.day_period)}{a.start_time ? ` · ${a.start_time}${a.end_time ? `–${a.end_time}` : ''}` : ''}</p>
                 </div>
               </div>
               <TagBadge text={displayReason(a.reason, a.custom_reason)} color={rStyle.color} />
             </div>
             <div className="space-y-2 border-t border-slate-100 pt-4">
               <DetailField label="Motif" value={displayReason(a.reason, a.custom_reason)} />
-              <DetailField label="Heure début" value={a.start_time || '—'} />
-              <DetailField label="Heure fin" value={a.end_time || '—'} />
+              <DetailField label="Période" value={absenceDayPeriodLabel(a.day_period)} />
+              {a.start_time && <DetailField label="Heure début" value={a.start_time} />}
+              {a.end_time && <DetailField label="Heure fin" value={a.end_time} />}
               <DetailBlock label="Commentaires">{a.remarks}</DetailBlock>
             </div>
           </FullItemCard>
@@ -820,7 +822,7 @@ function printFullArchive(archive: StudentArchiveDetail) {
     <h2>Évaluations (${data.evaluations.length})</h2>
     ${data.evaluations.map((e: any) => `<div class="card"><div class="t">${esc(e.title || '—')} — ${fmtDate(e.evaluation_date)}</div><div class="d">${esc(displayDiscipline(e.discipline, e.custom_discipline))} · Coeff. ${e.coefficient ?? 1}</div><div class="f">Résultats: ${(e.grades || []).map((g: any) => (g.status && g.status !== 'graded') ? (g.status === 'not_evaluated' ? 'Non évalué' : "Pas d'exigences scolaires") : `${g.score}${g.adapted ? ' · Adapté' : ''}`).join(', ') || '—'}${e.remarks ? `<div class="block">${esc(e.remarks)}</div>` : ''}</div></div>`).join('') || '<p class="d">Aucune</p>'}
     <h2>Absences (${data.absences.length})</h2>
-    ${data.absences.map((a: any) => `<div class="card"><div class="t">${fmtDate(a.absence_date)}</div><div class="d">Motif: ${esc(displayReason(a.reason, a.custom_reason))}</div>${a.remarks ? `<div class="block">${esc(a.remarks)}</div>` : ''}</div>`).join('') || '<p class="d">Aucune</p>'}
+    ${data.absences.map((a: any) => `<div class="card"><div class="t">${fmtDate(a.absence_date)} · ${esc(absenceDayPeriodLabel(a.day_period))}</div><div class="d">Motif: ${esc(displayReason(a.reason, a.custom_reason))}</div>${a.remarks ? `<div class="block">${esc(a.remarks)}</div>` : ''}</div>`).join('') || '<p class="d">Aucune</p>'}
     <h2>Moyennes</h2>
     ${(() => { const np: string[] = []; for (const s of (data.notes ?? [])) { const sa = s as any; np.push(`<div class="card"><div class="t">${semesterLabel(sa.semester)}</div>`); for (const [disc, pair] of Object.entries(sa.disciplines || {})) { const p = pair as any; np.push(`<div class="f">${esc(disc)}: Officielle ${p.official} · Réelle ${p.real}</div>`); } if (sa.overall) { np.push(`<div class="f"><b>Moyenne générale:</b> Officielle ${sa.overall.official} · Réelle ${sa.overall.real}</div>`); } np.push(`</div>`); } return np.join('') || '<p class="d">Aucune</p>'; })()}
     ${pdfPrintFooterHtml()}
@@ -849,7 +851,7 @@ function printRubric(archive: StudentArchiveDetail, rubric: ArchiveRubric) {
     html = data.evaluations.map((e: any) => `<div class="card"><div class="t">${esc(e.title || '—')} — ${fmtDate(e.evaluation_date)}</div><div class="d">Coeff. ${e.coefficient ?? 1}</div><div class="f">Résultats: ${(e.grades || []).map((g: any) => (g.status && g.status !== 'graded') ? (g.status === 'not_evaluated' ? 'Non évalué' : "Pas d'exigences scolaires") : `${g.score}${g.adapted ? ' · Adapté' : ''}`).join(', ') || '—'}${e.remarks ? `<div class="block">${esc(e.remarks)}</div>` : ''}</div></div>`).join('');
   } else if (rubric === 'absences') {
     title = 'Absences';
-    html = data.absences.map((a: any) => `<div class="card"><div class="t">${fmtDate(a.absence_date)}</div><div class="d">Motif: ${esc(displayReason(a.reason, a.custom_reason))}</div>${a.remarks ? `<div class="block">${esc(a.remarks)}</div>` : ''}</div>`).join('');
+    html = data.absences.map((a: any) => `<div class="card"><div class="t">${fmtDate(a.absence_date)} · ${esc(absenceDayPeriodLabel(a.day_period))}</div><div class="d">Motif: ${esc(displayReason(a.reason, a.custom_reason))}</div>${a.remarks ? `<div class="block">${esc(a.remarks)}</div>` : ''}</div>`).join('');
   } else if (rubric === 'notes') {
     title = 'Moyennes';
     const notesData = (data.notes ?? []) as any[];

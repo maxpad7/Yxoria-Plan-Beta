@@ -785,6 +785,7 @@ export interface AbsenceItem {
   class_id: number | null;
   student_id: number;
   absence_date: string;
+  day_period?: string;
   start_time: string;
   end_time: string;
   reason: string;
@@ -794,11 +795,31 @@ export interface AbsenceItem {
   updated_at: string;
 }
 
+// YP-49 : demi-journées. Type extensible pour de futures périodes/heures.
+export type AbsenceDayPeriod = 'full' | 'am' | 'pm';
+
+export const ABSENCE_DAY_PERIODS: { value: AbsenceDayPeriod; label: string; shortLabel: string; weight: number }[] = [
+  { value: 'full', label: 'Journée complète', shortLabel: 'Journée', weight: 1 },
+  { value: 'am', label: 'Matin', shortLabel: 'Matin', weight: 0.5 },
+  { value: 'pm', label: 'Après-midi', shortLabel: 'Après-midi', weight: 0.5 },
+];
+
+export function absenceDayPeriodLabel(period?: string): string {
+  if (!period || period === 'full') return 'Journée complète';
+  return ABSENCE_DAY_PERIODS.find((p) => p.value === period)?.label ?? 'Journée complète';
+}
+
+export function absenceDayPeriodWeight(period?: string): number {
+  if (!period || period === 'full') return 1;
+  return ABSENCE_DAY_PERIODS.find((p) => p.value === period)?.weight ?? 1;
+}
+
 export interface AbsenceCreateBody {
   school_year_id?: number | null;
   class_id?: number | null;
   student_id: number;
   absence_date: string;
+  day_period?: AbsenceDayPeriod;
   start_time?: string;
   end_time?: string;
   reason?: string;

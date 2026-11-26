@@ -375,6 +375,7 @@ model Absence {
   class_id       Int?
   student_id     Int
   absence_date   String   @db.VarChar(20)
+  day_period     String   @default("full")
   start_time     String   @default("") @db.VarChar(10)
   end_time       String   @default("") @db.VarChar(10)
   reason         String   @db.VarChar(50)

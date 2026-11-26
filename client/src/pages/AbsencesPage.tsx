@@ -9,7 +9,8 @@ import { useSchoolYear } from '@/lib/school-year-context';
 import {
   absencesApi, classesApi, studentsApi,
   type AbsenceItem, type ClassItem, type StudentItem,
-  type AbsenceCreateBody,
+  type AbsenceCreateBody, type AbsenceDayPeriod,
+  ABSENCE_DAY_PERIODS, absenceDayPeriodLabel, absenceDayPeriodWeight,
 } from '@/lib/api';
 import { useRefreshOnFocus } from '@/lib/use-refresh-on-focus';
 
@@ -37,6 +38,7 @@ interface AbsenceForm {
   student_id: number;
   class_id: number | null;
   absence_date: string;
+  day_period: AbsenceDayPeriod;
   start_time: string;
   end_time: string;
   reason: string;
@@ -49,6 +51,7 @@ function emptyForm(): AbsenceForm {
     student_id: 0,
     class_id: null,
     absence_date: new Date().toISOString().slice(0, 10),
+    day_period: 'full',
     start_time: '',
     end_time: '',
     reason: '',
@@ -159,6 +162,7 @@ export default function AbsencesPage() {
       student_id: abs.student_id,
       class_id: abs.class_id,
       absence_date: abs.absence_date,
+      day_period: ((abs.day_period as AbsenceDayPeriod) ?? 'full'),
       start_time: abs.start_time,
       end_time: abs.end_time,
       reason: abs.reason,
@@ -177,6 +181,7 @@ export default function AbsencesPage() {
         class_id: form.class_id,
         student_id: form.student_id,
         absence_date: form.absence_date,
+        day_period: form.day_period,
         start_time: form.start_time,
         end_time: form.end_time,
         reason: form.reason,
@@ -227,7 +232,7 @@ export default function AbsencesPage() {
     if (!selectedStudentId) return null;
     const sAbs = studentAbsences;
     return {
-      total: sAbs.length,
+      total: sAbs.reduce((acc, a) => acc + absenceDayPeriodWeight(a.day_period), 0),
       joker: sAbs.filter((a) => a.reason === 'Jour Joker').length,
       maladie: sAbs.filter((a) => a.reason === 'Maladie').length,
       medecin: sAbs.filter((a) => a.reason === 'Médecin').length,
@@ -265,8 +270,7 @@ export default function AbsencesPage() {
         <td>${stu ? `${stu.firstname} ${stu.lastname}` : '—'}</td>
         <td>${cls?.name ?? '—'}</td>
         <td>${a.absence_date}</td>
-        <td>${a.start_time || '—'}</td>
-        <td>${a.end_time || '—'}</td>
+        <td>${absenceDayPeriodLabel(a.day_period)}${a.start_time ? ` (${a.start_time}${a.end_time ? `–${a.end_time}` : ''})` : ''}</td>
         <td>${dispReason || '—'}</td>
         <td>${(a.remarks || '').replace(/</g, '&lt;')}</td>
       </tr>`;
@@ -274,7 +278,7 @@ export default function AbsencesPage() {
     const html = `<!DOCTYPE html><html lang="fr"><head><meta charset="UTF-8"><link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&display=swap" rel="stylesheet"><title>${title}</title>
 <style>*{margin:0;padding:0;box-sizing:border-box}body{font-family:'Poppins',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;color:#1e293b;padding:32px}.header{border-bottom:2px solid #2563eb;padding-bottom:16px;margin-bottom:24px}.header h1{font-size:22px;color:#2563eb;margin-bottom:4px}.header .meta{font-size:13px;color:#64748b}table{width:100%;border-collapse:collapse;font-size:12px}th{background:#f1f5f9;padding:8px 10px;text-align:left;font-weight:600;color:#475569;border-bottom:2px solid #e2e8f0}td{padding:8px 10px;border-bottom:1px solid #e2e8f0;vertical-align:top;line-height:1.5}${PDF_PRINT_FOOTER_CSS}@media print{body{padding:16px}${PDF_PAGE_MARGIN_BOTTOM}}</style>
 </head><body><img src="${window.location.origin}/Yxoria_Plan.png" alt="Yxoria Plan" style="width:88px;height:88px;object-fit:contain;display:block;margin-bottom:14px"><div class="header"><h1>Absences — ${title}</h1><div class="meta">${new Date().toLocaleDateString('fr-FR')} · ${absList.length} absence(s)</div></div>
-<table><thead><tr><th>Élève</th><th>Classe</th><th>Date</th><th>Heure début</th><th>Heure fin</th><th>Motif</th><th>Remarques</th></tr></thead><tbody>${rows}</tbody></table>
+<table><thead><tr><th>Élève</th><th>Classe</th><th>Date</th><th>Période</th><th>Motif</th><th>Remarques</th></tr></thead><tbody>${rows}</tbody></table>
 ${pdfPrintFooterHtml()}
 </body></html>`;
     w.document.write(html);
@@ -482,7 +486,7 @@ ${pdfPrintFooterHtml()}
                       </div>
                       <div>
                         <h3 className="font-semibold text-slate-900">{s.firstname} {s.lastname}</h3>
-                        <p className="text-xs text-slate-400">{sAbs.length} absence(s)</p>
+                        <p className="text-xs text-slate-400">{Number.isInteger(sAbs.reduce((acc, a) => acc + absenceDayPeriodWeight(a.day_period), 0)) ? sAbs.reduce((acc, a) => acc + absenceDayPeriodWeight(a.day_period), 0) : sAbs.reduce((acc, a) => acc + absenceDayPeriodWeight(a.day_period), 0).toFixed(1)} absence(s)</p>
                       </div>
                       <ChevronRight className="h-4 w-4 text-slate-300 ml-auto transition group-hover:text-primary-500" />
                     </div>
@@ -521,7 +525,7 @@ ${pdfPrintFooterHtml()}
                   </span>
                   <span className="flex items-center gap-1.5">
                     <Users className="h-3.5 w-3.5" />
-                    {studentAbsences.length} absence(s)
+                    {Number.isInteger(studentAbsences.reduce((acc, a) => acc + absenceDayPeriodWeight(a.day_period), 0)) ? studentAbsences.reduce((acc, a) => acc + absenceDayPeriodWeight(a.day_period), 0) : studentAbsences.reduce((acc, a) => acc + absenceDayPeriodWeight(a.day_period), 0).toFixed(1)} absence(s)
                   </span>
                 </div>
               </div>
@@ -538,8 +542,8 @@ ${pdfPrintFooterHtml()}
             {stats && stats.total > 0 && (
               <div className="mt-4 grid grid-cols-2 sm:grid-cols-5 gap-3 border-t border-slate-100 pt-4">
                 <div className="rounded-lg bg-slate-50 px-3 py-2 text-center">
-                  <div className="text-lg font-bold text-slate-800">{stats.total}</div>
-                  <div className="text-[10px] text-slate-500 uppercase">Total</div>
+                  <div className="text-lg font-bold text-slate-800">{Number.isInteger(stats.total) ? stats.total : stats.total.toFixed(1)}</div>
+                  <div className="text-[10px] text-slate-500 uppercase">Total (jours)</div>
                 </div>
                 <div className="rounded-lg bg-purple-50 px-3 py-2 text-center">
                   <div className="text-lg font-bold text-purple-700">{stats.joker}</div>
@@ -584,6 +588,7 @@ ${pdfPrintFooterHtml()}
                     <div className="flex items-start justify-between gap-3 mb-3">
                       <div className="flex items-center gap-2 flex-wrap">
                         <span className="text-sm font-semibold text-slate-800">{abs.absence_date}</span>
+                        <span className="text-xs text-slate-500">· {absenceDayPeriodLabel(abs.day_period)}</span>
                         {abs.start_time && (
                           <>
                             <span className="text-xs text-slate-400">·</span>
@@ -679,20 +684,31 @@ ${pdfPrintFooterHtml()}
                 </div>
               </div>
 
-              <div className="grid grid-cols-3 gap-3">
+              <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-medium text-slate-600 mb-1">Date</label>
                   <input type="date" value={form.absence_date} onChange={(e) => updateForm('absence_date', e.target.value)} className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-700 focus:border-primary-400 focus:outline-none focus:ring-1 focus:ring-primary-400" />
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-slate-600 mb-1">Heure début</label>
-                  <input type="time" value={form.start_time} onChange={(e) => updateForm('start_time', e.target.value)} className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-700 focus:border-primary-400 focus:outline-none focus:ring-1 focus:ring-primary-400" />
-                </div>
-                <div>
-                  <label className="block text-xs font-medium text-slate-600 mb-1">Heure fin</label>
-                  <input type="time" value={form.end_time} onChange={(e) => updateForm('end_time', e.target.value)} className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-700 focus:border-primary-400 focus:outline-none focus:ring-1 focus:ring-primary-400" />
+                  <label className="block text-xs font-medium text-slate-600 mb-1">Période</label>
+                  <select value={form.day_period} onChange={(e) => updateForm('day_period', e.target.value as AbsenceDayPeriod)} className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-700 focus:border-primary-400 focus:outline-none focus:ring-1 focus:ring-primary-400">
+                    {ABSENCE_DAY_PERIODS.map((p) => <option key={p.value} value={p.value}>{p.label}</option>)}
+                  </select>
                 </div>
               </div>
+
+              {form.day_period !== 'full' && (
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-medium text-slate-600 mb-1">Heure début <span className="text-slate-400 font-normal">(optionnel)</span></label>
+                    <input type="time" value={form.start_time} onChange={(e) => updateForm('start_time', e.target.value)} className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-700 focus:border-primary-400 focus:outline-none focus:ring-1 focus:ring-primary-400" />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-slate-600 mb-1">Heure fin <span className="text-slate-400 font-normal">(optionnel)</span></label>
+                    <input type="time" value={form.end_time} onChange={(e) => updateForm('end_time', e.target.value)} className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-700 focus:border-primary-400 focus:outline-none focus:ring-1 focus:ring-primary-400" />
+                  </div>
+                </div>
+              )}
 
               <div>
                 <label className="block text-xs font-medium text-slate-600 mb-1">Motif</label>

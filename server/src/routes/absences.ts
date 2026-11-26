@@ -13,6 +13,7 @@ interface AbsenceBody {
   class_id?: number | null;
   student_id?: number;
   absence_date?: string;
+  day_period?: string;
   start_time?: string;
   end_time?: string;
   reason?: string;
@@ -101,6 +102,7 @@ router.post('/', async (req: AuthedRequest, res: Response) => {
         class_id: body.class_id ?? null,
         student_id: body.student_id,
         absence_date: body.absence_date,
+        day_period: body.day_period ?? 'full',
         start_time: body.start_time ?? '',
         end_time: body.end_time ?? '',
         reason: body.reason ?? '',
@@ -137,6 +139,7 @@ router.put('/:id', async (req: AuthedRequest, res: Response) => {
         ...(body.class_id !== undefined && { class_id: body.class_id }),
         ...(body.student_id !== undefined && { student_id: body.student_id }),
         ...(body.absence_date !== undefined && { absence_date: body.absence_date }),
+        ...(body.day_period !== undefined && { day_period: body.day_period }),
         ...(body.start_time !== undefined && { start_time: body.start_time }),
         ...(body.end_time !== undefined && { end_time: body.end_time }),
         ...(body.reason !== undefined && { reason: body.reason }),

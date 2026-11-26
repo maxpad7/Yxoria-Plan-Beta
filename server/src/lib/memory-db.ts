@@ -1017,6 +1017,7 @@ export interface AbsenceRecord {
   class_id: number | null;
   student_id: number;
   absence_date: string;
+  day_period: string;
   start_time: string;
   end_time: string;
   reason: string;
@@ -1092,10 +1093,10 @@ class MemoryAbsenceModel {
     return null;
   }
 
-  async create({ data }: { data: Omit<AbsenceRecord, 'id' | 'created_at' | 'updated_at'> }): Promise<AbsenceRecord> {
+  async create({ data }: { data: Omit<AbsenceRecord, 'id' | 'created_at' | 'updated_at'> & { day_period?: string } }): Promise<AbsenceRecord> {
     const id = this.nextId++;
     const now = new Date();
-    const record: AbsenceRecord = { id, ...data, created_at: now, updated_at: now };
+    const record: AbsenceRecord = { id, ...data, day_period: data.day_period ?? 'full', created_at: now, updated_at: now };
     this.records.set(id, record);
     return record;
   }

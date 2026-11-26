@@ -11,6 +11,7 @@ import {
   classesApi, studentsApi, observationsApi, absencesApi, homeworkApi,
   trackingApi, scheduleExceptionsApi, schedulesApi, plansApi, journalApi,
   evaluationsApi, todosApi, interviewsApi, gradeHasScore,
+  absenceDayPeriodLabel, absenceDayPeriodWeight,
   type ClassItem, type StudentItem, type ObservationItem, type AbsenceItem,
   type HomeworkItem, type TrackingItem, type ScheduleExceptionItem,
   type ClassPlanItem, type EvaluationItem, type ReminderItem, type TodoTaskItem,
@@ -1030,7 +1031,7 @@ export function AbsencesWidget({ onDelete, activeYearId, students, classes }: Wi
             <li key={a.id} className="flex items-center gap-2 rounded-lg border border-slate-100 px-3 py-2">
               <div className="flex-1 min-w-0">
                 <p className="text-sm font-medium text-slate-900 truncate">{studentName(a.student_id)}</p>
-                <p className="text-xs text-slate-400">{className(a.class_id)}</p>
+                <p className="text-xs text-slate-400">{className(a.class_id)} · {absenceDayPeriodLabel(a.day_period)}</p>
               </div>
               <span className="rounded-full bg-rose-100 px-2 py-0.5 text-xs text-rose-600 flex-shrink-0">{reasonLabels[a.reason] ?? a.reason}</span>
             </li>
@@ -1233,7 +1234,7 @@ export function StatsWidget({ onDelete, classes, students, activeYearId }: Widge
           trackingApi.list({ school_year_id: activeYearId ?? undefined }),
         ]);
         setObsCount(obs.filter((o) => o.observation_date >= monthStart).length);
-        setAbsCount(abs.filter((a) => a.absence_date >= monthStart).length);
+        setAbsCount(abs.reduce((acc, a) => acc + absenceDayPeriodWeight(a.day_period), 0));
         const todayStr = now.toISOString().split('T')[0];
         setHwPending(hw.filter((h) => h.week_start >= todayStr || h.carried_over).length);
         setTrackActive(tr.filter((t) => t.status === 'in_progress' || t.status === 'to_correct').length);
