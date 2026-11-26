@@ -1437,6 +1437,7 @@ export interface WidgetConfig {
   w: number;
   h: number;
   config?: Record<string, unknown>;
+  headerColor?: string;
 }
 
 export type WidgetType =

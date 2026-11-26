@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
+import { useState, useEffect, useRef, useCallback, useMemo, createContext, useContext } from 'react';
 import { Link } from 'react-router-dom';
 import { useReminders } from '@/lib/reminders-context';
 import {
@@ -18,6 +18,7 @@ import {
   type InterviewItem,
 } from '@/lib/api';
 import ConfirmDialog from '@/components/ConfirmDialog';
+import { readableTextColor } from '@/lib/schedule-types';
 
 // ============================================================
 // Shared widget shell
@@ -61,25 +62,44 @@ function QuickAddForm({ children, onCancel, onSave, saveLabel = 'Créer', canSav
 
 const QUICK_INPUT_CLASS = "rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-700 focus:border-primary-400 focus:outline-none focus:ring-1 focus:ring-primary-400";
 
-export function WidgetShell({ title, icon, onDelete, children, action }: {
+// YP-58 : couleur du bandeau transmise par contexte — un seul point de rendu (WidgetShell)
+// colore ainsi tous les widgets, sans modifier leur architecture.
+export const WidgetHeaderColorContext = createContext<string | undefined>(undefined);
+
+function WidgetShell({ title, icon, onDelete, children, action }: {
   title: string;
   icon: React.ReactNode;
   onDelete?: () => void;
   children: React.ReactNode;
   action?: React.ReactNode;
 }) {
+  const headerColor = useContext(WidgetHeaderColorContext);
+  const hasColor = !!headerColor;
+  const textColor = hasColor ? readableTextColor(headerColor) : undefined;
+  const chipBg = textColor === '#f8fafc' ? 'rgba(255,255,255,0.18)' : 'rgba(30,41,59,0.08)';
   return (
     <div className="flex h-full flex-col rounded-2xl border border-slate-200/60 bg-white shadow-card backdrop-blur-sm overflow-hidden transition-all duration-300 hover:shadow-card-hover hover:border-primary-200/60 hover:-translate-y-0.5">
-      <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3 flex-shrink-0 relative overflow-hidden">
-        <div className="absolute inset-0 bg-gradient-to-r from-primary-50/60 via-secondary-50/30 to-transparent" />
+      <div
+        className="flex items-center justify-between border-b border-slate-100 px-4 py-3 flex-shrink-0 relative overflow-hidden"
+        style={hasColor ? { backgroundColor: headerColor } : undefined}
+      >
+        {!hasColor && <div className="absolute inset-0 bg-gradient-to-r from-primary-50/60 via-secondary-50/30 to-transparent" />}
         <div className="flex items-center gap-2 min-w-0 relative">
-          <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-gradient-to-br from-primary-500 to-secondary-500 text-white flex-shrink-0 shadow-sm">{icon}</span>
-          <h3 className="font-semibold text-slate-900 text-sm truncate">{title}</h3>
+          <span
+            className={`flex h-8 w-8 items-center justify-center rounded-xl flex-shrink-0 shadow-sm ${hasColor ? '' : 'bg-gradient-to-br from-primary-500 to-secondary-500 text-white'}`}
+            style={hasColor ? { backgroundColor: chipBg, color: textColor ?? undefined } : undefined}
+          >{icon}</span>
+          <h3 className="font-semibold text-sm truncate" style={hasColor ? { color: textColor } : undefined}>{title}</h3>
         </div>
         <div className="flex items-center gap-1 flex-shrink-0 relative">
           {action}
           {onDelete && (
-            <button onClick={onDelete} className="text-slate-300 hover:text-danger-500 transition" title="Supprimer">
+            <button
+              onClick={onDelete}
+              className={hasColor ? 'transition hover:opacity-70' : 'text-slate-300 hover:text-danger-500 transition'}
+              style={hasColor ? { color: textColor ?? undefined } : undefined}
+              title="Supprimer"
+            >
               <X className="h-4 w-4" />
             </button>
           )}

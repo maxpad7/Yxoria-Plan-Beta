@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useRef, Component, type ReactNode } from 'react';
-import { Plus, X, GripVertical, Maximize2, Minimize2, Image as ImageIcon, Trash2, Loader2, Settings2, ArrowRight } from 'lucide-react';
+import { Plus, X, GripVertical, Maximize2, Minimize2, Image as ImageIcon, Trash2, Loader2, Settings2, ArrowRight, Palette } from 'lucide-react';
 import AppLayout from '@/components/AppLayout';
 import { useAuth } from '@/lib/auth-context';
 import { useSchoolYear } from '@/lib/school-year-context';
@@ -8,7 +8,8 @@ import {
   WIDGET_CATALOG, type WidgetConfig, type WidgetType,
   type ClassItem, type StudentItem,
 } from '@/lib/api';
-import { WIDGET_REGISTRY, type WidgetProps } from '@/components/dashboard-widgets';
+import { WIDGET_REGISTRY, WidgetHeaderColorContext, type WidgetProps } from '@/components/dashboard-widgets';
+import { BG_COLOR_PALETTE, readableTextColor, DEFAULT_WIDGET_HEADER_COLOR } from '@/lib/schedule-types';
 import ConfirmDialog from '@/components/ConfirmDialog';
 import { useRefreshOnFocus } from '@/lib/use-refresh-on-focus';
 
@@ -20,6 +21,11 @@ function isValidWidget(w: unknown): w is WidgetConfig {
     typeof (w as WidgetConfig).y === 'number' &&
     typeof (w as WidgetConfig).w === 'number' &&
     typeof (w as WidgetConfig).h === 'number';
+}
+
+// YP-58 : couleurs de bandeau limitées à la palette officielle de l'horaire.
+function sanitizeHeaderColor(c: unknown): string | undefined {
+  return typeof c === 'string' && BG_COLOR_PALETTE.some((p) => p.value === c) ? c : undefined;
 }
 
 function sanitizeWidgets(raw: unknown): WidgetConfig[] {
@@ -63,6 +69,33 @@ const DEFAULT_WIDGETS: WidgetConfig[] = [
   { id: 'w-notepad', type: 'notepad', x: 8, y: 0, w: 4, h: 3 },
 ];
 
+// YP-58 : choix de la couleur du bandeau (palette officielle de l'horaire), réutilisé
+// à l'ajout d'un widget et via « Modifier la couleur ».
+function HeaderColorPicker({ value, onChange }: { value?: string; onChange: (color: string | undefined) => void }) {
+  return (
+    <div>
+      <p className="text-sm font-medium text-slate-700">Couleur du bandeau</p>
+      <div className="mt-2 flex flex-wrap gap-2">
+        {BG_COLOR_PALETTE.map((c) => {
+          const selected = value === c.value;
+          return (
+            <button
+              key={c.value}
+              type="button"
+              onClick={() => onChange(c.value)}
+              title={c.name}
+              className={`h-8 w-8 rounded-full border-2 transition hover:scale-110 ${selected ? 'border-slate-900 shadow-md' : 'border-transparent ring-1 ring-slate-200'}`}
+              style={{ backgroundColor: c.value }}
+            >
+              {selected && <span className="text-xs font-bold" style={{ color: readableTextColor(c.value) }}>✓</span>}
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
 export default function DashboardPage() {
   const { user } = useAuth();
   const { activeYearId, activeYear } = useSchoolYear();
@@ -77,6 +110,8 @@ export default function DashboardPage() {
   const [addModalOpen, setAddModalOpen] = useState(false);
   const [bgModalOpen, setBgModalOpen] = useState(false);
   const [deleteWidgetId, setDeleteWidgetId] = useState<string | null>(null);
+  const [pendingHeaderColor, setPendingHeaderColor] = useState<string | undefined>(undefined);
+  const [colorWidgetId, setColorWidgetId] = useState<string | null>(null);
 
   const dragRef = useRef<{ id: string; offsetX: number; offsetY: number } | null>(null);
   const resizeRef = useRef<{ id: string; startW: number; startH: number; startMouseX: number; startMouseY: number } | null>(null);
@@ -182,9 +217,16 @@ export default function DashboardPage() {
       y: maxY,
       w: catalog.defaultW,
       h: catalog.defaultH,
+      headerColor: pendingHeaderColor,
     };
     updateWidgets([...clean, newWidget]);
     setAddModalOpen(false);
+    setPendingHeaderColor(undefined);
+  }
+
+  function handleWidgetHeaderColor(id: string, color: string | undefined) {
+    updateWidgets(widgets.map((w) => (w.id === id ? { ...w, headerColor: color } : w)));
+    setColorWidgetId(null);
   }
 
   function handleDeleteWidget(id: string) {
@@ -301,6 +343,8 @@ export default function DashboardPage() {
     classes,
     students,
   });
+
+  const colorWidget = colorWidgetId ? validWidgets.find((w) => w.id === colorWidgetId) ?? null : null;
 
   return (
     <AppLayout
@@ -432,7 +476,11 @@ export default function DashboardPage() {
                           <GripVertical className="h-4 w-4" />
                         </div>
                       )}
-                      <div className="h-full">{renderFn(widgetProps(w))}</div>
+                      <div className="h-full">
+                        <WidgetHeaderColorContext.Provider value={sanitizeHeaderColor(w.headerColor) ?? DEFAULT_WIDGET_HEADER_COLOR}>
+                          {renderFn(widgetProps(w))}
+                        </WidgetHeaderColorContext.Provider>
+                      </div>
                       {editMode && (
                         <div
                           onMouseDown={(e) => onResizeStart(e, w)}
@@ -440,6 +488,15 @@ export default function DashboardPage() {
                           title="Redimensionner"
                         >
                           <Maximize2 className="h-3.5 w-3.5" />
+                        </div>
+                      )}
+                      {editMode && (
+                        <div
+                          onClick={() => setColorWidgetId(w.id)}
+                          className="absolute bottom-0 left-0 z-10 flex h-6 w-6 cursor-pointer items-center justify-center rounded-tr-md bg-white/90 text-slate-500 shadow-sm hover:text-primary-600"
+                          title="Modifier la couleur"
+                        >
+                          <Palette className="h-3.5 w-3.5" />
                         </div>
                       )}
                     </div>
@@ -461,6 +518,9 @@ export default function DashboardPage() {
               <button onClick={() => setAddModalOpen(false)} className="text-slate-400 hover:text-danger-500 transition"><X className="h-5 w-5" /></button>
             </div>
             <div className="px-6 py-5 max-h-[60vh] overflow-y-auto">
+              <div className="mb-5 rounded-xl border border-slate-200 bg-slate-50 p-4">
+                <HeaderColorPicker value={pendingHeaderColor} onChange={setPendingHeaderColor} />
+              </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 {WIDGET_CATALOG.map((w) => {
                   const exists = widgets.some((wgt) => wgt.type === w.type);
@@ -483,6 +543,20 @@ export default function DashboardPage() {
                 })}
               </div>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* YP-58 : changement de couleur d'un widget existant */}
+      {colorWidget && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+          <div className="absolute inset-0 bg-slate-900/50 backdrop-blur-sm" onClick={() => setColorWidgetId(null)} />
+          <div className="relative w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl animate-slide-up">
+            <div className="mb-4 flex items-center justify-between">
+              <h3 className="text-lg font-semibold text-slate-900">Modifier la couleur</h3>
+              <button onClick={() => setColorWidgetId(null)} className="text-slate-400 hover:text-slate-600"><X className="h-5 w-5" /></button>
+            </div>
+            <HeaderColorPicker value={colorWidget.headerColor} onChange={(c) => handleWidgetHeaderColor(colorWidget.id, c)} />
           </div>
         </div>
       )}

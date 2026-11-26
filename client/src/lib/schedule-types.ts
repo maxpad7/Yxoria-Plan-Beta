@@ -111,6 +111,9 @@ export function readableTextColor(hexColor: string): string {
 export const DEFAULT_SLOT_BG = '#dbeafe';
 export const DEFAULT_SLOT_BORDER = '#3b82f6';
 
+// YP-58 : couleur par défaut du bandeau d'un widget du tableau de bord (bleu clair de la palette).
+export const DEFAULT_WIDGET_HEADER_COLOR = '#dbeafe';
+
 export const START_HOUR = 6;
 export const END_HOUR = 22;
 export const HOUR_HEIGHT = 72;
