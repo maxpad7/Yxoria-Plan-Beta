@@ -1192,8 +1192,28 @@ export interface GradeItem {
   student_id: number;
   score: number;
   remark: string;
+  status?: string;
+  adapted?: boolean;
   created_at: string;
   updated_at: string;
+}
+
+// YP-52 : états d'une note. 'graded' = notée (défaut rétrocompatible) ;
+// 'not_evaluated' / 'no_requirements' = sans note, exclus des moyennes.
+export type GradeStatus = 'graded' | 'not_evaluated' | 'no_requirements';
+
+export const GRADE_STATUSES: { value: GradeStatus; label: string; shortLabel: string }[] = [
+  { value: 'graded', label: 'Noté', shortLabel: 'Noté' },
+  { value: 'not_evaluated', label: 'Non évalué', shortLabel: 'Non évalué' },
+  { value: 'no_requirements', label: "Pas d'exigences scolaires", shortLabel: "Pas d'exig." },
+];
+
+export function gradeStatusLabel(status: string | null | undefined): string {
+  return GRADE_STATUSES.find((s) => s.value === status)?.label ?? 'Noté';
+}
+
+export function gradeHasScore(status: string | null | undefined): boolean {
+  return (status ?? 'graded') === 'graded';
 }
 
 export type EvaluationType = 'formative' | 'summative' | 'certificative' | 'self';
@@ -1211,6 +1231,18 @@ export function evaluationTypeLabel(t: string): string {
 
 export function countsTowardsAverage(type: string): boolean {
   return type === 'summative' || type === 'certificative';
+}
+
+// YP-45 : badge unique standardisé « Adapté », réutilisé partout (évaluations, fiche
+// élève, suivis, archives, historique, futurs PDF YP-57). Une seule définition.
+export function gradeAdaptedBadgeClass(): string {
+  return 'inline-flex items-center rounded-full bg-violet-50 border border-violet-200 px-1.5 py-0.5 text-[10px] font-medium text-violet-700';
+}
+
+export function gradeStatusBadgeClass(status: string | null | undefined): string {
+  if (status === 'not_evaluated') return 'inline-flex items-center rounded-full bg-slate-100 border border-slate-200 px-1.5 py-0.5 text-[10px] font-medium text-slate-600';
+  if (status === 'no_requirements') return 'inline-flex items-center rounded-full bg-sky-50 border border-sky-200 px-1.5 py-0.5 text-[10px] font-medium text-sky-700';
+  return '';
 }
 
 export interface EvaluationItem {
@@ -1242,10 +1274,18 @@ export interface EvaluationCreateBody {
   coefficient?: number;
   semester?: number;
   remarks?: string;
-  grades?: { student_id: number; score: number; remark?: string }[];
+  grades?: { student_id: number; score: number; remark?: string; status?: string; adapted?: boolean }[];
 }
 
 export type EvaluationUpdateBody = Partial<EvaluationCreateBody>;
+
+export interface GradeSaveBody {
+  student_id: number;
+  score: number;
+  remark?: string;
+  status?: string;
+  adapted?: boolean;
+}
 
 export const evaluationsApi = {
   list: (params?: { school_year_id?: number; class_id?: number }) => {
@@ -1262,7 +1302,7 @@ export const evaluationsApi = {
   update: (id: number, body: EvaluationUpdateBody) =>
     request<EvaluationItem>(`/evaluations/${id}`, { method: 'PUT', body: JSON.stringify(body) }),
 
-  saveGrades: (id: number, grades: { student_id: number; score: number; remark?: string }[]) =>
+  saveGrades: (id: number, grades: GradeSaveBody[]) =>
     request<EvaluationItem>(`/evaluations/${id}/grades`, { method: 'POST', body: JSON.stringify({ grades }) }),
 
   delete: (id: number) =>

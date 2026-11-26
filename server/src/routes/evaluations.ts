@@ -22,7 +22,7 @@ interface EvaluationBody {
 }
 
 interface GradeBody {
-  grades?: { student_id: number; score: number; remark?: string }[];
+  grades?: { student_id: number; score: number; remark?: string; status?: string; adapted?: boolean }[];
 }
 
 async function withGrades(ev: Record<string, unknown>): Promise<Record<string, unknown>> {
@@ -106,7 +106,7 @@ router.post('/', async (req: AuthedRequest, res: Response) => {
     if (body.grades && body.grades.length > 0) {
       for (const g of body.grades) {
         await prisma.grade.create({
-          data: { evaluation_id: evaluation.id, student_id: g.student_id, score: g.score, remark: g.remark ?? '' },
+          data: { evaluation_id: evaluation.id, student_id: g.student_id, score: g.score, remark: g.remark ?? '', status: g.status ?? 'graded', adapted: g.adapted ?? false },
         });
       }
     }
@@ -177,9 +177,9 @@ router.post('/:id/grades', async (req: AuthedRequest, res: Response) => {
         where: { evaluation_id_student_id: { evaluation_id: id, student_id: g.student_id } },
       });
       if (existingGrade) {
-        await prisma.grade.update({ where: { id: existingGrade.id }, data: { score: g.score, remark: g.remark ?? '' } });
+        await prisma.grade.update({ where: { id: existingGrade.id }, data: { score: g.score, remark: g.remark ?? '', status: g.status ?? 'graded', adapted: g.adapted ?? false } });
       } else {
-        await prisma.grade.create({ data: { evaluation_id: id, student_id: g.student_id, score: g.score, remark: g.remark ?? '' } });
+        await prisma.grade.create({ data: { evaluation_id: id, student_id: g.student_id, score: g.score, remark: g.remark ?? '', status: g.status ?? 'graded', adapted: g.adapted ?? false } });
       }
     }
 

@@ -14,7 +14,10 @@ import {
   evaluationsApi, classesApi, studentsApi, compensationsApi,
   type EvaluationItem, type ClassItem, type StudentItem,
   type EvaluationType, type CompensationItem, type CompensationBody,
+  type GradeSaveBody, type GradeStatus,
   EVALUATION_TYPES, evaluationTypeLabel, countsTowardsAverage,
+  GRADE_STATUSES, gradeStatusLabel, gradeHasScore,
+  gradeAdaptedBadgeClass, gradeStatusBadgeClass,
   COMPENSATION_MEASURES, hasActiveMeasures, compensationSummary,
 } from '@/lib/api';
 import { useSchoolYear } from '@/lib/school-year-context';
@@ -70,9 +73,18 @@ type StudentView = 'students' | 'detail';
 interface GradeDraftEntry {
   score: number | undefined;
   remark: string;
+  status: GradeStatus;
+  adapted: boolean;
 }
 interface GradeDraft {
   [studentId: number]: GradeDraftEntry;
+}
+
+// Réexport pour les composants enfants (YP-45 badge unique).
+export type { GradeDraftEntry };
+
+function emptyDraftEntry(): GradeDraftEntry {
+  return { score: undefined, remark: '', status: 'graded', adapted: false };
 }
 
 interface DisciplineAveragePair {
@@ -246,7 +258,7 @@ export default function NotesPage() {
         else if (evType === 'certificative') d.certificativeCount++;
         else if (evType === 'self') d.selfCount++;
 
-        if (counts) {
+        if (counts && gradeHasScore(g.status)) { // YP-52 : non évalué / pas d'exigences → hors moyennes
           d.sum += g.score * ev.coefficient;
           d.weightSum += ev.coefficient;
           semData.overall.sum += g.score * ev.coefficient;
@@ -326,7 +338,7 @@ export default function NotesPage() {
     setSelectedEvaluationId(ev.id);
     const draft: GradeDraft = {};
     for (const g of (ev.grades ?? [])) {
-      draft[g.student_id] = { score: g.score, remark: g.remark ?? '' };
+      draft[g.student_id] = { score: g.score, remark: g.remark ?? '', status: (g.status as GradeStatus) ?? 'graded', adapted: g.adapted ?? false };
     }
     setGradeDraft(draft);
     setExpandedComp(null);
@@ -344,12 +356,14 @@ export default function NotesPage() {
     setSaving(true);
     setError(null);
     try {
-      const grades = Object.entries(gradeDraft)
-        .filter(([, entry]) => entry.score !== undefined)
+      const grades: GradeSaveBody[] = Object.entries(gradeDraft)
+        .filter(([, entry]) => entry.status !== 'graded' || entry.score !== undefined)
         .map(([sid, entry]) => ({
           student_id: Number(sid),
-          score: entry.score as number,
+          score: entry.score ?? 0,
           remark: entry.remark ?? '',
+          status: entry.status,
+          adapted: entry.adapted,
         }));
       const updated = await evaluationsApi.saveGrades(selectedEvaluationId, grades);
       const norm = { ...updated, grades: updated.grades ?? [] } as EvaluationItem;
@@ -504,18 +518,18 @@ export default function NotesPage() {
       } catch { /* ignore */ }
     }
 
-    const byDiscipline: Record<string, { evals: { title: string; date: string; score: number; coef: number; type: string; comp: CompensationItem | null; remarks: string; semester: number }[] }> = {};
+    const byDiscipline: Record<string, { evals: { title: string; date: string; score: number; coef: number; type: string; comp: CompensationItem | null; remarks: string; semester: number; status?: string; adapted?: boolean }[] }> = {};
     for (const ev of stuEvs) {
       const disc = displayDiscipline(ev.discipline, ev.custom_discipline);
       const grade = (ev.grades ?? []).find((g) => g.student_id === studentId);
       if (!grade) continue;
       if (!byDiscipline[disc]) byDiscipline[disc] = { evals: [] };
       const comp = allComps[ev.id]?.find((c) => c.student_id === studentId) ?? null;
-      byDiscipline[disc].evals.push({ title: ev.title, date: ev.evaluation_date, score: grade.score, coef: ev.coefficient, type: ev.evaluation_type ?? 'summative', comp, remarks: ev.remarks ?? '', semester: ev.semester ?? 1 });
+      byDiscipline[disc].evals.push({ title: ev.title, date: ev.evaluation_date, score: grade.score, coef: ev.coefficient, type: ev.evaluation_type ?? 'summative', comp, remarks: ev.remarks ?? '', semester: ev.semester ?? 1, status: grade.status, adapted: grade.adapted });
     }
 
     const discHtml = Object.entries(byDiscipline).sort(([a], [b]) => a.localeCompare(b)).map(([disc, data]) => {
-      const counted = data.evals.filter((e) => countsTowardsAverage(e.type));
+      const counted = data.evals.filter((e) => countsTowardsAverage(e.type) && gradeHasScore(e.status));
       const rows = data.evals.map((e) => {
         const compText = e.comp ? compensationSummary(e.comp).join(', ') : '';
         const perMatch = (e.remarks ?? '').match(/\[PER:([^\]]*)\]/);
@@ -527,8 +541,8 @@ export default function NotesPage() {
           <td>${e.date}</td>
           <td class="center">${semesterLabel(e.semester)}</td>
           <td class="center">${e.coef}</td>
-          <td class="center score">${e.score}</td>
-          <td class="center">${countsTowardsAverage(e.type) ? '✓' : '—'}</td>
+          <td class="center score">${e.status && e.status !== 'graded' ? gradeStatusLabel(e.status) : e.score}${e.adapted && (e.status ?? 'graded') === 'graded' ? ' · Adapté' : ''}</td>
+          <td class="center">${countsTowardsAverage(e.type) && gradeHasScore(e.status) ? '✓' : '—'}</td>
           <td class="comp">${perCodes || '—'}</td>
           <td class="comp">${compText || '—'}</td>
         </tr>`;}).join('');
@@ -629,7 +643,9 @@ export default function NotesPage() {
     const rows = stus.map((s) => {
       const cells = evalColumns.map((ev) => {
         const grade = (ev.grades ?? []).find((g) => g.student_id === s.id);
-        return `<td class="center score">${grade ? grade.score : '—'}</td>`;
+        if (!grade) return `<td class="center score">—</td>`;
+        if (grade.status && grade.status !== 'graded') return `<td class="center score">${gradeStatusLabel(grade.status)}</td>`;
+        return `<td class="center score">${grade.score}${grade.adapted ? ' · Adapté' : ''}</td>`;
       }).join('');
       const compParts: string[] = [];
       for (const ev of evalColumns) {
@@ -642,7 +658,7 @@ export default function NotesPage() {
       const semAvgCells = SEMESTERS.map((sem) => {
         const counted = discEvs.filter((e) => countsTowardsAverage(e.evaluation_type ?? 'summative') && (e.semester ?? 1) === sem);
         const stuGrades = counted.flatMap((ev) =>
-          (ev.grades ?? []).filter((g) => g.student_id === s.id).map((g) => ({ score: g.score, coef: ev.coefficient }))
+          (ev.grades ?? []).filter((g) => g.student_id === s.id && gradeHasScore(g.status)).map((g) => ({ score: g.score, coef: ev.coefficient }))
         );
         const sum = stuGrades.reduce((a, g) => a + g.score * g.coef, 0);
         const wSum = stuGrades.reduce((a, g) => a + g.coef, 0);
@@ -809,12 +825,21 @@ export default function NotesPage() {
               students={classStudents}
               gradeDraft={gradeDraft}
               onGradeChange={(sid, score) => setGradeDraft((prev) => {
-                const entry = prev[sid] ?? { score: undefined, remark: '' };
+                const entry = prev[sid] ?? { score: undefined, remark: '', status: 'graded' as GradeStatus, adapted: false };
                 if (score < 0) return { ...prev, [sid]: { ...entry, score: undefined } };
-                return { ...prev, [sid]: { ...entry, score } };
+                return { ...prev, [sid]: { ...entry, score, status: 'graded' as GradeStatus } };
+              })}
+              onStatusChange={(sid, status) => setGradeDraft((prev) => {
+                const entry = prev[sid] ?? { score: undefined, remark: '', status: 'graded' as GradeStatus, adapted: false };
+                if (status === 'graded') return { ...prev, [sid]: { ...entry, status } };
+                return { ...prev, [sid]: { ...entry, status, score: undefined } };
+              })}
+              onAdaptedChange={(sid, adapted) => setGradeDraft((prev) => {
+                const entry = prev[sid] ?? { score: undefined, remark: '', status: 'graded' as GradeStatus, adapted: false };
+                return { ...prev, [sid]: { ...entry, adapted } };
               })}
               onRemarkChange={(sid, remark) => setGradeDraft((prev) => {
-                const entry = prev[sid] ?? { score: undefined, remark: '' };
+                const entry = prev[sid] ?? { score: undefined, remark: '', status: 'graded' as GradeStatus, adapted: false };
                 return { ...prev, [sid]: { ...entry, remark } };
               })}
               onSave={handleSaveGrades}
@@ -1183,7 +1208,8 @@ function EvaluationListView({
         <div className="space-y-3">
           {evaluations.map((ev) => {
             const grades = ev.grades ?? [];
-            const scores = grades.map((g) => g.score);
+            const scoredGrades = grades.filter((g) => gradeHasScore(g.status));
+            const scores = scoredGrades.map((g) => g.score);
             const avg = scores.length > 0 ? roundHalf(scores.reduce((a, b) => a + b, 0) / scores.length) : null;
             const best = scores.length > 0 ? Math.max(...scores) : null;
             const worst = scores.length > 0 ? Math.min(...scores) : null;
@@ -1274,7 +1300,7 @@ function EvaluationListView({
 }
 
 function GradeEntryView({
-  evaluation, students, gradeDraft, onGradeChange, onRemarkChange, onSave, onCancel, saving,
+  evaluation, students, gradeDraft, onGradeChange, onStatusChange, onAdaptedChange, onRemarkChange, onSave, onCancel, saving,
   compensations, compDraft, expandedComp, onToggleExpand, onToggleMeasure,
   onUpdateCompField, onSaveCompensation, onDeleteCompensation, getEffectiveComp, savingComp,
 }: {
@@ -1282,6 +1308,8 @@ function GradeEntryView({
   students: StudentItem[];
   gradeDraft: GradeDraft;
   onGradeChange: (studentId: number, score: number) => void;
+  onStatusChange: (studentId: number, status: GradeStatus) => void;
+  onAdaptedChange: (studentId: number, adapted: boolean) => void;
   onRemarkChange: (studentId: number, remark: string) => void;
   onSave: () => void;
   onCancel: () => void;
@@ -1297,7 +1325,9 @@ function GradeEntryView({
   getEffectiveComp: (studentId: number) => CompensationItem | null;
   savingComp: boolean;
 }) {
-  const validScores = Object.values(gradeDraft).filter((e) => e.score !== undefined).map((e) => e.score as number);
+  const validScores = Object.values(gradeDraft)
+    .filter((e) => e.status === 'graded' && e.score !== undefined)
+    .map((e) => e.score as number);
   const rawAvg = validScores.length > 0 ? validScores.reduce((a, b) => a + b, 0) / validScores.length : null;
   const avgOfficial = rawAvg !== null ? roundHalf(rawAvg) : null;
   const avgReal = rawAvg !== null ? roundHundredth(rawAvg) : null;
@@ -1349,8 +1379,9 @@ function GradeEntryView({
           </div>
         ) : (
           students.map((stu) => {
-            const entry = gradeDraft[stu.id] ?? { score: undefined, remark: '' };
+            const entry = gradeDraft[stu.id] ?? { score: undefined, remark: '', status: 'graded' as GradeStatus, adapted: false };
             const currentScore = entry.score;
+            const noScore = entry.status !== 'graded';
             const effComp = getEffectiveComp(stu.id);
             const hasComp = hasActiveMeasures(effComp);
             const isExpanded = expandedComp === stu.id;
@@ -1373,7 +1404,7 @@ function GradeEntryView({
                     </div>
                   </div>
 
-                  {/* Note + Remarque */}
+                  {/* Note + statut + Remarque */}
                   <div className="flex-1 p-4 space-y-3">
                     <div>
                       <label className="block text-xs font-medium text-slate-600 mb-1.5">Note</label>
@@ -1382,8 +1413,9 @@ function GradeEntryView({
                           <button
                             key={score}
                             onClick={() => onGradeChange(stu.id, score)}
-                            className={`h-8 w-10 rounded-lg text-xs font-bold border-2 transition ${
-                              currentScore === score
+                            disabled={noScore}
+                            className={`h-8 w-10 rounded-lg text-xs font-bold border-2 transition disabled:opacity-40 disabled:cursor-not-allowed ${
+                              !noScore && currentScore === score
                                 ? 'bg-primary-500 text-white border-primary-500'
                                 : 'bg-white text-slate-600 border-slate-200 hover:border-primary-300 hover:bg-primary-50'
                             }`}
@@ -1393,17 +1425,46 @@ function GradeEntryView({
                         ))}
                         <button
                           onClick={() => onGradeChange(stu.id, -1)}
-                          className="h-8 w-8 rounded-lg text-xs border-2 border-slate-200 text-slate-400 hover:border-rose-300 hover:text-danger-500 transition"
+                          disabled={noScore}
+                          className="h-8 w-8 rounded-lg text-xs border-2 border-slate-200 text-slate-400 hover:border-rose-300 hover:text-danger-500 transition disabled:opacity-40 disabled:cursor-not-allowed"
                           title="Effacer le résultat"
                         >
                           <X className="h-3.5 w-3.5 mx-auto" />
                         </button>
-                        {currentScore !== undefined && (
+                        {!noScore && currentScore !== undefined && (
                           <span className={`ml-2 inline-block rounded px-2 py-0.5 text-sm font-bold ${scoreColor(currentScore)}`}>
                             {currentScore}
                           </span>
                         )}
+                        {entry.adapted && (
+                          <span className={`ml-1 ${gradeAdaptedBadgeClass()}`}>Adapté</span>
+                        )}
                       </div>
+                    </div>
+                    <div className="flex items-center gap-2 flex-wrap">
+                      {GRADE_STATUSES.filter((s) => s.value !== 'graded').map((s) => (
+                        <button
+                          key={s.value}
+                          type="button"
+                          onClick={() => onStatusChange(stu.id, entry.status === s.value ? 'graded' : s.value)}
+                          className={`rounded-full px-2.5 py-1 text-[10px] font-medium border-2 transition ${
+                            entry.status === s.value
+                              ? gradeStatusBadgeClass(s.value).replace('text-[10px] font-medium', 'text-[10px] font-bold') + ' ring-2 ring-offset-1 ' + (s.value === 'not_evaluated' ? 'ring-slate-300' : 'ring-sky-300')
+                              : 'bg-white text-slate-500 border-slate-200 hover:bg-slate-50'
+                          }`}
+                        >
+                          {s.label}
+                        </button>
+                      ))}
+                      <label className="inline-flex items-center gap-1.5 cursor-pointer rounded-full px-2.5 py-1 border-2 border-violet-200 bg-violet-50/50 hover:bg-violet-50 transition">
+                        <input
+                          type="checkbox"
+                          checked={entry.adapted}
+                          onChange={(e) => onAdaptedChange(stu.id, e.target.checked)}
+                          className="h-3.5 w-3.5 rounded border-slate-300 text-violet-600 focus:ring-violet-400"
+                        />
+                        <span className="text-[10px] font-medium text-violet-700">Adapté (info complémentaire, n'altère pas la note)</span>
+                      </label>
                     </div>
                     <div>
                       <label className="block text-xs font-medium text-slate-600 mb-1.5">Remarque</label>
@@ -1687,7 +1748,7 @@ function StudentDetailView({
   showDetailed: boolean;
 }) {
   const byDisciplineSem = useMemo(() => {
-    const map: Record<number, Record<string, { title: string; date: string; score: number; coef: number; type: string; remarks: string }[]>> = {};
+    const map: Record<number, Record<string, { title: string; date: string; score: number; coef: number; type: string; remarks: string; status?: string; adapted?: boolean }[]>> = {};
     for (const ev of evaluations) {
       const sem = ev.semester ?? 1;
       const disc = displayDiscipline(ev.discipline, ev.custom_discipline);
@@ -1695,7 +1756,7 @@ function StudentDetailView({
       if (!grade) continue;
       if (!map[sem]) map[sem] = {};
       if (!map[sem][disc]) map[sem][disc] = [];
-      map[sem][disc].push({ title: ev.title, date: ev.evaluation_date, score: grade.score, coef: ev.coefficient, type: ev.evaluation_type ?? 'summative', remarks: ev.remarks ?? '' });
+      map[sem][disc].push({ title: ev.title, date: ev.evaluation_date, score: grade.score, coef: ev.coefficient, type: ev.evaluation_type ?? 'summative', remarks: ev.remarks ?? '', status: grade.status, adapted: grade.adapted });
     }
     return map;
   }, [evaluations, student.id]);
@@ -1785,7 +1846,7 @@ function StudentDetailView({
                 </div>
                 <div className="space-y-3">
                   {Object.entries(semMap).sort(([a], [b]) => a.localeCompare(b)).map(([disc, evals]) => {
-                    const counted = evals.filter((e) => countsTowardsAverage(e.type));
+                    const counted = evals.filter((e) => countsTowardsAverage(e.type) && gradeHasScore(e.status));
                     const sum = counted.reduce((a, e) => a + e.score * e.coef, 0);
                     const wSum = counted.reduce((a, e) => a + e.coef, 0);
                     const avgOfficial = wSum > 0 ? roundHalf(sum / wSum) : null;
@@ -1821,13 +1882,24 @@ function StudentDetailView({
                                 {!countsTowardsAverage(e.type) && (
                                   <span className="text-[10px] text-amber-600 font-medium">non comptabilisée</span>
                                 )}
+                                {e.status && e.status !== 'graded' && (
+                                  <span className={gradeStatusBadgeClass(e.status)}>{gradeStatusLabel(e.status)}</span>
+                                )}
+                                {e.adapted && (
+                                  <span className={gradeAdaptedBadgeClass()}>Adapté</span>
+                                )}
                                 {(() => { const m = (e.remarks ?? '').match(/\[PER:([^\]]*)\]/); return m && m[1] ? (
                                   <span className="text-[10px] text-primary-600">{m[1].split(',').filter(Boolean).join(', ')}</span>
                                 ) : null; })()}
                               </div>
-                              <span className={`text-sm font-bold rounded px-2 py-0.5 ${scoreColor(e.score)}`}>
-                                {e.score}
-                              </span>
+                              {e.status && e.status !== 'graded' ? (
+                                <span className={gradeStatusBadgeClass(e.status)}>{gradeStatusLabel(e.status)}</span>
+                              ) : (
+                                <span className={`text-sm font-bold rounded px-2 py-0.5 ${scoreColor(e.score)}`}>
+                                  {e.score}
+                                  {e.adapted ? ' · Adapté' : ''}
+                                </span>
+                              )}
                             </div>
                           ))}
                         </div>

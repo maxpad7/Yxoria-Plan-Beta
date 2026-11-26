@@ -13,6 +13,7 @@ import {
   computeStudentAverages, semesterLabel, scoreColor, formatHundredth,
   SEMESTERS,
 } from '@/lib/notes-averages';
+import { gradeHasScore, gradeStatusBadgeClass, gradeAdaptedBadgeClass } from '@/lib/api';
 
 interface StudentNotesTabProps {
   studentId: number;
@@ -54,6 +55,19 @@ export default function StudentNotesTab({ studentId, classId, yearName, onError 
   }, [studentId, classId, activeYearId, onError]);
 
   const averages = useMemo(() => computeStudentAverages(evaluations, studentId), [evaluations, studentId]);
+
+  // YP-45/52 : comptage des résultats hors moyennes (non évalué / pas d'exigences / adapté)
+  const notCounted = useMemo(() => {
+    let nonEvaluated = 0; let noRequirements = 0; let adapted = 0;
+    for (const ev of evaluations) {
+      for (const g of (ev.grades ?? [])) {
+        if (g.adapted) adapted++;
+        if (g.status === 'not_evaluated') nonEvaluated++;
+        else if (g.status === 'no_requirements') noRequirements++;
+      }
+    }
+    return { nonEvaluated, noRequirements, adapted, any: nonEvaluated + noRequirements + adapted > 0 };
+  }, [evaluations]);
 
   const hasAnyAverages = SEMESTERS.some((sem) => {
     const a = averages[sem];
@@ -213,6 +227,23 @@ export default function StudentNotesTab({ studentId, classId, yearName, onError 
         <p className="text-xs text-slate-400">
           La moyenne générale n'est pas affichée. Activez-la dans les paramètres du module Évaluations.
         </p>
+      )}
+
+      {notCounted.any && (
+        <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
+          <p className="text-xs font-semibold text-slate-600 uppercase tracking-wide mb-2">Résultats hors moyennes</p>
+          <div className="flex flex-wrap items-center gap-2">
+            {notCounted.nonEvaluated > 0 && (
+              <span className={gradeStatusBadgeClass('not_evaluated')}>{notCounted.nonEvaluated} · Non évalué</span>
+            )}
+            {notCounted.noRequirements > 0 && (
+              <span className={gradeStatusBadgeClass('no_requirements')}>{notCounted.noRequirements} · Pas d'exigences scolaires</span>
+            )}
+            {notCounted.adapted > 0 && (
+              <span className={gradeAdaptedBadgeClass()}>{notCounted.adapted} · Adapté</span>
+            )}
+          </div>
+        </div>
       )}
     </div>
   );

@@ -10,7 +10,7 @@ import {
 import {
   classesApi, studentsApi, observationsApi, absencesApi, homeworkApi,
   trackingApi, scheduleExceptionsApi, schedulesApi, plansApi, journalApi,
-  evaluationsApi, todosApi, interviewsApi,
+  evaluationsApi, todosApi, interviewsApi, gradeHasScore,
   type ClassItem, type StudentItem, type ObservationItem, type AbsenceItem,
   type HomeworkItem, type TrackingItem, type ScheduleExceptionItem,
   type ClassPlanItem, type EvaluationItem, type ReminderItem, type TodoTaskItem,
@@ -738,8 +738,9 @@ export function NotesWidget({ onDelete, activeYearId, classes }: WidgetProps) {
         evaluations.length === 0 ? <p className="py-6 text-center text-sm text-slate-400">Aucune évaluation</p> : (
         <ul className="space-y-2">
           {evaluations.map((ev) => {
+            const scored = ev.grades.filter((g) => gradeHasScore(g.status));
             const missing = ev.grades.length === 0;
-            const avg = ev.grades.length > 0 ? (ev.grades.reduce((s, g) => s + g.score, 0) / ev.grades.length).toFixed(2) : '—';
+            const avg = scored.length > 0 ? (scored.reduce((s, g) => s + g.score, 0) / scored.length).toFixed(2) : '—';
             return (
               <li key={ev.id} className="rounded-lg border border-slate-100 px-3 py-2">
                 <Link to={`/notes?eval=${ev.id}`} className="block group/ev">

@@ -658,7 +658,7 @@ function EvaluationsDetail({ items }: { items: any[] }) {
       {items.map((e, i) => {
         const grades = e.grades ?? [];
         const studentGrade = grades.find((g: any) => g.student_id !== undefined) ?? grades[0];
-        const allScores = grades.map((g: any) => parseFloat(g.score)).filter((n: number) => !isNaN(n));
+        const allScores = grades.filter((g: any) => (g.status ?? 'graded') === 'graded').map((g: any) => parseFloat(g.score)).filter((n: number) => !isNaN(n));
         const average = allScores.length > 0 ? (allScores.reduce((a: number, b: number) => a + b, 0) / allScores.length).toFixed(2) : null;
         return (
           <FullItemCard key={i}>
@@ -674,7 +674,9 @@ function EvaluationsDetail({ items }: { items: any[] }) {
               </div>
               <div className="flex items-center gap-2">
                 <TagBadge text={e.evaluation_type === 'summative' ? 'Sommatif' : e.evaluation_type === 'formative' ? 'Formatif' : e.evaluation_type} color="bg-slate-100 text-slate-600" />
-                {studentGrade && <span className="text-xl font-bold text-primary-700">{studentGrade.score}</span>}
+                {studentGrade && ((studentGrade.status && studentGrade.status !== 'graded')
+                  ? <span className="text-sm font-medium text-slate-500">{studentGrade.status === 'not_evaluated' ? 'Non évalué' : "Pas d'exigences scolaires"}</span>
+                  : <span className="text-xl font-bold text-primary-700">{studentGrade.score}{studentGrade.adapted ? ' · Adapté' : ''}</span>)}
               </div>
             </div>
             <div className="space-y-2 border-t border-slate-100 pt-4">
@@ -687,7 +689,7 @@ function EvaluationsDetail({ items }: { items: any[] }) {
                 <DetailField label="Résultats" value={
                   <div className="flex flex-wrap gap-2">
                     {grades.map((g: any, j: number) => (
-                      <span key={j} className="inline-flex items-center gap-1 rounded-lg bg-slate-100 px-2 py-1 text-sm font-medium text-slate-700">{g.score}</span>
+                      <span key={j} className="inline-flex items-center gap-1 rounded-lg bg-slate-100 px-2 py-1 text-sm font-medium text-slate-700">{(g.status && g.status !== 'graded') ? (g.status === 'not_evaluated' ? 'Non évalué' : "Pas d'exigences scolaires") : `${g.score}${g.adapted ? ' · Adapté' : ''}`}</span>
                     ))}
                   </div>
                 } />
@@ -816,7 +818,7 @@ function printFullArchive(archive: StudentArchiveDetail) {
     <h2>Suivis (${data.trackings.length})</h2>
     ${data.trackings.map((t: any) => `<div class="card"><div class="t">${esc(t.title || '—')} — ${fmtDate(t.tracking_date)}</div><div class="d">Statut: ${esc(t.status)}</div><div class="f">${t.operational_objectives ? `<b>Objectifs op.:</b> ${esc(t.operational_objectives)}<br>` : ''}${t.description ? `<div class="block">${esc(t.description)}</div>` : ''}</div></div>`).join('') || '<p class="d">Aucun</p>'}
     <h2>Évaluations (${data.evaluations.length})</h2>
-    ${data.evaluations.map((e: any) => `<div class="card"><div class="t">${esc(e.title || '—')} — ${fmtDate(e.evaluation_date)}</div><div class="d">${esc(displayDiscipline(e.discipline, e.custom_discipline))} · Coeff. ${e.coefficient ?? 1}</div><div class="f">Résultats: ${(e.grades || []).map((g: any) => g.score).join(', ') || '—'}${e.remarks ? `<div class="block">${esc(e.remarks)}</div>` : ''}</div></div>`).join('') || '<p class="d">Aucune</p>'}
+    ${data.evaluations.map((e: any) => `<div class="card"><div class="t">${esc(e.title || '—')} — ${fmtDate(e.evaluation_date)}</div><div class="d">${esc(displayDiscipline(e.discipline, e.custom_discipline))} · Coeff. ${e.coefficient ?? 1}</div><div class="f">Résultats: ${(e.grades || []).map((g: any) => (g.status && g.status !== 'graded') ? (g.status === 'not_evaluated' ? 'Non évalué' : "Pas d'exigences scolaires") : `${g.score}${g.adapted ? ' · Adapté' : ''}`).join(', ') || '—'}${e.remarks ? `<div class="block">${esc(e.remarks)}</div>` : ''}</div></div>`).join('') || '<p class="d">Aucune</p>'}
     <h2>Absences (${data.absences.length})</h2>
     ${data.absences.map((a: any) => `<div class="card"><div class="t">${fmtDate(a.absence_date)}</div><div class="d">Motif: ${esc(displayReason(a.reason, a.custom_reason))}</div>${a.remarks ? `<div class="block">${esc(a.remarks)}</div>` : ''}</div>`).join('') || '<p class="d">Aucune</p>'}
     <h2>Moyennes</h2>
@@ -844,7 +846,7 @@ function printRubric(archive: StudentArchiveDetail, rubric: ArchiveRubric) {
     html = data.trackings.map((t: any) => `<div class="card"><div class="t">${esc(t.title || '—')} — ${fmtDate(t.tracking_date)}</div><div class="d">Statut: ${esc(t.status)}</div><div class="f">${t.description ? `<div class="block">${esc(t.description)}</div>` : ''}</div></div>`).join('');
   } else if (rubric === 'evaluations') {
     title = 'Évaluations';
-    html = data.evaluations.map((e: any) => `<div class="card"><div class="t">${esc(e.title || '—')} — ${fmtDate(e.evaluation_date)}</div><div class="d">Coeff. ${e.coefficient ?? 1}</div><div class="f">Résultats: ${(e.grades || []).map((g: any) => g.score).join(', ') || '—'}${e.remarks ? `<div class="block">${esc(e.remarks)}</div>` : ''}</div></div>`).join('');
+    html = data.evaluations.map((e: any) => `<div class="card"><div class="t">${esc(e.title || '—')} — ${fmtDate(e.evaluation_date)}</div><div class="d">Coeff. ${e.coefficient ?? 1}</div><div class="f">Résultats: ${(e.grades || []).map((g: any) => (g.status && g.status !== 'graded') ? (g.status === 'not_evaluated' ? 'Non évalué' : "Pas d'exigences scolaires") : `${g.score}${g.adapted ? ' · Adapté' : ''}`).join(', ') || '—'}${e.remarks ? `<div class="block">${esc(e.remarks)}</div>` : ''}</div></div>`).join('');
   } else if (rubric === 'absences') {
     title = 'Absences';
     html = data.absences.map((a: any) => `<div class="card"><div class="t">${fmtDate(a.absence_date)}</div><div class="d">Motif: ${esc(displayReason(a.reason, a.custom_reason))}</div>${a.remarks ? `<div class="block">${esc(a.remarks)}</div>` : ''}</div>`).join('');

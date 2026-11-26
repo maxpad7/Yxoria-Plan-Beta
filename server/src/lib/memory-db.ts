@@ -1697,6 +1697,8 @@ export interface GradeRecord {
   student_id: number;
   score: number;
   remark: string;
+  status: string;
+  adapted: boolean;
   created_at: Date;
   updated_at: Date;
 }
@@ -1723,10 +1725,10 @@ class MemoryGradeModel {
     return null;
   }
 
-  async create({ data }: { data: Omit<GradeRecord, 'id' | 'created_at' | 'updated_at'> }): Promise<GradeRecord> {
+  async create({ data }: { data: Omit<GradeRecord, 'id' | 'created_at' | 'updated_at'> & { status?: string; adapted?: boolean } }): Promise<GradeRecord> {
     const id = this.nextId++;
     const now = new Date();
-    const record: GradeRecord = { id, ...data, created_at: now, updated_at: now };
+    const record: GradeRecord = { ...data, id, status: data.status ?? 'graded', adapted: data.adapted ?? false, created_at: now, updated_at: now };
     this.records.set(id, record);
     return record;
   }

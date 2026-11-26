@@ -13,7 +13,7 @@ import QuickObservationModal, { type QuickObservationResult } from '@/components
 import { DEFAULT_DISCIPLINES, OTHER_DISCIPLINE } from '@/lib/schedule-types';
 import { EMPTY_LESSON_CONTENT, PHASE_TYPES, LessonContent, LessonStatus, PhaseType, LESSON_BG_COLORS, LESSON_BORDER_COLORS } from '@/lib/journal-types';
 import { perObjectivesApi, type PerObjectiveItem } from '@/lib/api';
-import { plansApi, studentsApi, observationsApi, absencesApi, trackingApi, evaluationsApi, EVALUATION_TYPES, evaluationTypeLabel, countsTowardsAverage, type ClassItem, type ClassPlanItem, type StudentItem, type ClassScheduleSlot, type AbsenceItem, type TrackingCreateBody, type TrackingItem, type EvaluationItem, type JournalEntry as ApiJournalEntry, remindersApi } from '@/lib/api';
+import { plansApi, studentsApi, observationsApi, absencesApi, trackingApi, evaluationsApi, EVALUATION_TYPES, evaluationTypeLabel, countsTowardsAverage, gradeHasScore, type ClassItem, type ClassPlanItem, type StudentItem, type ClassScheduleSlot, type AbsenceItem, type TrackingCreateBody, type TrackingItem, type EvaluationItem, type JournalEntry as ApiJournalEntry, remindersApi } from '@/lib/api';
 import { useSchoolYear } from '@/lib/school-year-context';
 import { PDF_PRINT_FOOTER_CSS, pdfPrintFooterHtml, PDF_PAGE_MARGIN_BOTTOM } from '@/lib/pdf-footer';
 import {
@@ -946,7 +946,8 @@ export default function LessonDetailModal({ lesson, classes, onClose, onSave }: 
               <div className="space-y-3">
                 {lessonEvaluations.map((ev) => {
                   const grades = ev.grades ?? [];
-      const scores = grades.map((g) => g.score);
+      const scored = grades.filter((g) => gradeHasScore(g.status));
+      const scores = scored.map((g) => g.score);
       const evAvg = scores.length > 0 ? Math.round(scores.reduce((a, b) => a + b, 0) / scores.length * 2) / 2 : null;
       const missing = students.length - grades.length;
       const evTypeLabel = ev.evaluation_type === 'formative' ? 'Formative'

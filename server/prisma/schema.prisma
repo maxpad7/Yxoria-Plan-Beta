@@ -528,6 +528,8 @@ model Grade {
   student_id    Int
   score         Float
   remark        String   @default("") @db.VarChar(500)
+  status        String   @default("graded")
+  adapted       Boolean  @default(false)
   created_at    DateTime @default(now())
   updated_at    DateTime @updatedAt
 

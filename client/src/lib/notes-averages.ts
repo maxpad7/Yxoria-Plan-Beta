@@ -1,5 +1,5 @@
 import { OTHER_DISCIPLINE } from '@/lib/schedule-types';
-import { countsTowardsAverage, type EvaluationItem } from '@/lib/api';
+import { countsTowardsAverage, gradeHasScore, type EvaluationItem } from '@/lib/api';
 
 export function roundHalf(n: number): number {
   return Math.round(n * 2) / 2;
@@ -60,6 +60,7 @@ export function computeStudentAverages(
     const counts = countsTowardsAverage(evType);
     for (const g of (ev.grades ?? [])) {
       if (g.student_id !== studentId) continue;
+      if (!gradeHasScore(g.status)) continue; // YP-52 : non évalué / pas d'exigences → hors moyennes
       if (!map[sem]) map[sem] = { byDiscipline: {}, overall: { sum: 0, weightSum: 0, summativeCount: 0, certificativeCount: 0 } };
       const semData = map[sem];
       if (!semData.byDiscipline[disc]) semData.byDiscipline[disc] = { sum: 0, weightSum: 0 };
