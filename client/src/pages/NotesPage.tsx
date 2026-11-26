@@ -22,6 +22,7 @@ import {
 } from '@/lib/api';
 import { useSchoolYear } from '@/lib/school-year-context';
 import { useNotesPref } from '@/lib/notes-preferences';
+import StudentAvatar from '@/components/StudentAvatar';
 import { OTHER_DISCIPLINE, DEFAULT_DISCIPLINES } from '@/lib/schedule-types';
 import { useRefreshOnFocus } from '@/lib/use-refresh-on-focus';
 
@@ -1391,9 +1392,7 @@ function GradeEntryView({
                 <div className="flex flex-col md:flex-row md:items-stretch">
                   {/* Student identity */}
                   <div className="md:w-48 flex-shrink-0 flex items-center gap-3 p-4 md:border-r border-slate-100 bg-slate-50/50">
-                    <div className="flex h-10 w-10 items-center justify-center rounded-full bg-blue-100 text-blue-700 text-sm font-bold flex-shrink-0">
-                      {(stu.firstname[0] ?? '') + (stu.lastname[0] ?? '')}
-                    </div>
+                    <StudentAvatar student={stu} size="md" />
                     <div className="min-w-0">
                       <div className="font-semibold text-slate-900 truncate">{stu.firstname} {stu.lastname}</div>
                       {hasComp && (
@@ -1718,9 +1717,7 @@ function StudentListView({
                 onClick={() => onStudentClick(s.id)}
                 className="group flex items-center gap-3 rounded-xl border border-slate-200 bg-white p-4 shadow-sm transition hover:shadow-md hover:border-primary-200 text-left"
               >
-                <div className="flex h-11 w-11 items-center justify-center rounded-full bg-blue-100 text-blue-700 text-sm font-bold flex-shrink-0">
-                  {(s.firstname[0] ?? '') + (s.lastname[0] ?? '')}
-                </div>
+                <StudentAvatar student={s} size="md" />
                 <div className="flex-1 min-w-0">
                   <h3 className="font-semibold text-slate-900 truncate">{s.firstname} {s.lastname}</h3>
                   <p className="text-xs text-slate-400 truncate">{overallDisplay(s.id)}</p>
@@ -1777,9 +1774,7 @@ function StudentDetailView({
       {/* Student header card */}
       <div className="mb-6 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
         <div className="flex items-center gap-4">
-          <div className="flex h-14 w-14 items-center justify-center rounded-full bg-blue-100 text-blue-700 text-lg font-bold">
-            {(student.firstname[0] ?? '') + (student.lastname[0] ?? '')}
-          </div>
+          <StudentAvatar student={student} size="lg" />
           <div className="flex-1">
             <h2 className="text-xl font-bold text-slate-900">{student.firstname} {student.lastname}</h2>
             <div className="mt-1 flex items-center gap-3 text-sm text-slate-500">

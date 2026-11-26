@@ -1,6 +1,7 @@
 import { StudentItem, ClassPlanItem } from '@/lib/api';
 import { PlanItemData } from '@/lib/plan-types';
 import { PlanObjectIcon } from '@/components/PlanObjectIcon';
+import StudentAvatar from '@/components/StudentAvatar';
 
 interface Props {
   plan: ClassPlanItem;
@@ -73,9 +74,14 @@ export default function PlanView({ plan, students, onStudentClick, multiSelectMo
             title={isStudent && student ? `${student.firstname} ${student.lastname}` : item.label}
           >
             {isStudent && student ? (
-              <span className="text-[10px] font-bold text-white">
-                {getInitials(student.firstname, student.lastname)}
-              </span>
+              // YP-56 : photo (si activée et disponible) sinon initiales sur le fond de la case.
+              student.photo_url ? (
+                <StudentAvatar student={student} fill />
+              ) : (
+                <span className="text-[10px] font-bold text-white">
+                  {getInitials(student.firstname, student.lastname)}
+                </span>
+              )
             ) : (
               <PlanObjectIcon type={item.type} size={16} color="rgba(255,255,255,0.8)" />
             )}

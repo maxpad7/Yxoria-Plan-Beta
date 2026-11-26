@@ -12,6 +12,7 @@ import {
   type InterviewItem, type ClassItem, type StudentItem,
 } from '@/lib/api';
 import { useRefreshOnFocus } from '@/lib/use-refresh-on-focus';
+import StudentAvatar from '@/components/StudentAvatar';
 
 function formatDateFr(dateStr: string): string {
   const d = new Date(`${dateStr}T00:00:00`);
@@ -287,9 +288,7 @@ export default function InterviewPage() {
               <div key={it.id} className="group rounded-xl border border-slate-200 bg-white p-4 shadow-sm transition hover:shadow-md">
                 <div className="flex items-start justify-between gap-3 mb-2">
                   <div className="flex items-center gap-3">
-                    <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-primary-50 flex-shrink-0">
-                      <Handshake className="h-5 w-5 text-primary-600" />
-                    </div>
+                    <StudentAvatar student={stu ?? null} size="md" />
                     <div>
                       <h3 className="text-sm font-semibold text-slate-900">{it.main_subject || 'Sans sujet'}</h3>
                       <div className="flex items-center gap-2 text-xs text-slate-500 mt-0.5 flex-wrap">

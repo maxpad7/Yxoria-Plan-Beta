@@ -13,6 +13,7 @@ import {
   ABSENCE_DAY_PERIODS, absenceDayPeriodLabel, absenceDayPeriodWeight,
 } from '@/lib/api';
 import { useRefreshOnFocus } from '@/lib/use-refresh-on-focus';
+import StudentAvatar from '@/components/StudentAvatar';
 
 const ABSENCE_REASONS = [
   'Médecin',
@@ -481,9 +482,7 @@ ${pdfPrintFooterHtml()}
                     className="group rounded-2xl border border-slate-200 bg-white p-5 text-left shadow-sm transition hover:border-primary-300 hover:shadow-md"
                   >
                     <div className="flex items-center gap-3">
-                      <div className="flex h-11 w-11 items-center justify-center rounded-full bg-blue-100 text-blue-700 text-sm font-bold">
-                        {(s.firstname[0] ?? '') + (s.lastname[0] ?? '')}
-                      </div>
+                      <StudentAvatar student={s} size="md" />
                       <div>
                         <h3 className="font-semibold text-slate-900">{s.firstname} {s.lastname}</h3>
                         <p className="text-xs text-slate-400">{Number.isInteger(sAbs.reduce((acc, a) => acc + absenceDayPeriodWeight(a.day_period), 0)) ? sAbs.reduce((acc, a) => acc + absenceDayPeriodWeight(a.day_period), 0) : sAbs.reduce((acc, a) => acc + absenceDayPeriodWeight(a.day_period), 0).toFixed(1)} absence(s)</p>
@@ -509,9 +508,7 @@ ${pdfPrintFooterHtml()}
           {/* Student header - full width */}
           <div className="mb-6 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
             <div className="flex items-center gap-4">
-              <div className="flex h-14 w-14 items-center justify-center rounded-full bg-blue-100 text-blue-700 text-lg font-bold">
-                {(selectedStudent.firstname[0] ?? '') + (selectedStudent.lastname[0] ?? '')}
-              </div>
+              <StudentAvatar student={selectedStudent} size="lg" />
               <div className="flex-1">
                 <h2 className="text-xl font-bold text-slate-900">{selectedStudent.firstname} {selectedStudent.lastname}</h2>
                 <div className="mt-1 flex items-center gap-3 text-sm text-slate-500">

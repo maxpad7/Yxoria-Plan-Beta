@@ -2,13 +2,14 @@ import { useState, useEffect, useRef, useCallback } from 'react';
 import {
   Shield, Download, Upload, HardDriveDownload, Clock, Trash2,
   AlertTriangle, CheckCircle, Loader2, Settings2, Calendar, FileArchive,
-  Palette, SlidersHorizontal, Bell, GraduationCap, UserCog, Plus, KeyRound, Archive,
+  Palette, SlidersHorizontal, Bell, GraduationCap, UserCog, Plus, KeyRound, Archive, Camera,
 } from 'lucide-react';
 import AppLayout from '@/components/AppLayout';
 import { useAuth } from '@/lib/auth-context';
 import { useTheme } from '@/lib/theme-context';
 import { useMenuPref } from '@/lib/menu-preferences';
 import { useNotesPref } from '@/lib/notes-preferences';
+import { useStudentPhotoPref } from '@/lib/student-photo-preferences';
 import { useUserPreferencesSync } from '@/lib/use-user-preferences-sync';
 import { useReminders } from '@/lib/reminders-context';
 import ConfirmDialog from '@/components/ConfirmDialog';
@@ -816,6 +817,7 @@ function PreferencesInfoTab() {
   const { themeId, themes, setThemeId } = useTheme();
   const { pref, reset: resetMenu } = useMenuPref();
   const { pref: notesPref, setShowDetailedAverages, setShowOverallAverage } = useNotesPref();
+  const { pref: photoPref, setShowPhotos } = useStudentPhotoPref();
   const { soundEnabled, repeatCount, toggleSound, setRepeatCount } = useReminders();
   const [isSpecialist, setIsSpecialist] = useState<boolean | null>(null);
 
@@ -923,6 +925,27 @@ function PreferencesInfoTab() {
             desc="Afficher la moyenne générale de l'élève"
             checked={notesPref.showOverallAverage}
             onChange={setShowOverallAverage}
+          />
+        </div>
+      </div>
+
+      {/* Photos des élèves (YP-56) */}
+      <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
+        <div className="flex items-center gap-3 mb-4">
+          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-primary-50">
+            <Camera className="h-5 w-5 text-primary-600" />
+          </div>
+          <div>
+            <h3 className="text-lg font-semibold text-slate-900">Affichage des photos des élèves</h3>
+            <p className="text-sm text-slate-500">Initiales ou photo dans les modules</p>
+          </div>
+        </div>
+        <div className="space-y-3">
+          <ToggleRow
+            label="Afficher les photos des élèves"
+            desc="Afficher la photo de l'élève (si disponible) dans les absences, observations, suivis, évaluations, entretiens et plans de classe. Sinon, seules les initiales sont affichées."
+            checked={photoPref.showPhotos}
+            onChange={setShowPhotos}
           />
         </div>
       </div>

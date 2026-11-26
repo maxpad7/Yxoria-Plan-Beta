@@ -22,6 +22,7 @@ import { ThemeProvider } from '@/lib/theme-context';
 import { RemindersProvider } from '@/lib/reminders-context';
 import { MenuPrefProvider } from '@/lib/menu-preferences';
 import { NotesPrefProvider } from '@/lib/notes-preferences';
+import { StudentPhotoPrefProvider } from '@/lib/student-photo-preferences';
 import LoginPage from '@/pages/LoginPage';
 import RegisterPage from '@/pages/RegisterPage';
 import ForgotPasswordPage from '@/pages/ForgotPasswordPage';
@@ -176,9 +177,11 @@ function App() {
           <SchoolYearProvider>
             <MenuPrefProvider>
               <NotesPrefProvider>
-                <RemindersProvider>
-                  <AppRoutes />
-                </RemindersProvider>
+                <StudentPhotoPrefProvider>
+                  <RemindersProvider>
+                    <AppRoutes />
+                  </RemindersProvider>
+                </StudentPhotoPrefProvider>
               </NotesPrefProvider>
             </MenuPrefProvider>
           </SchoolYearProvider>

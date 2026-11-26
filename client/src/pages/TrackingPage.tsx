@@ -20,6 +20,7 @@ import {
 } from '@/lib/api';
 import { OTHER_DISCIPLINE, DEFAULT_DISCIPLINES } from '@/lib/schedule-types';
 import { useRefreshOnFocus } from '@/lib/use-refresh-on-focus';
+import StudentAvatar from '@/components/StudentAvatar';
 
 const STATUS_OPTIONS = [
   { value: 'done', label: 'Terminé / Rendu', icon: CheckCircle2, color: 'text-green-700', bgColor: 'bg-green-50', borderColor: 'border-green-300' },
@@ -819,9 +820,7 @@ ${pdfPrintFooterHtml()}
       <div key={trk.id} className="group rounded-xl border border-slate-200 bg-white p-4 shadow-sm transition hover:shadow-md">
         <div className="flex items-center justify-between gap-3">
           <div className="flex items-center gap-3">
-            <div className="flex h-9 w-9 items-center justify-center rounded-full bg-blue-100 text-blue-700 text-xs font-bold">
-              {(stu?.firstname[0] ?? '') + (stu?.lastname[0] ?? '')}
-            </div>
+            <StudentAvatar student={stu ?? null} size="md" />
             <div>
               <div className="text-sm font-semibold text-slate-800">{stu ? `${stu.firstname} ${stu.lastname}` : 'Élève inconnu'}</div>
               <div className="text-xs text-slate-400">{trk.tracking_date}</div>
@@ -1335,9 +1334,7 @@ ${pdfPrintFooterHtml()}
                             className="group rounded-2xl border border-slate-200 bg-white p-5 text-left shadow-sm transition hover:border-primary-300 hover:shadow-md"
                           >
                             <div className="flex items-center gap-3">
-                              <div className="flex h-11 w-11 items-center justify-center rounded-full bg-blue-100 text-blue-700 text-sm font-bold">
-                                {(s.firstname[0] ?? '') + (s.lastname[0] ?? '')}
-                              </div>
+                              <StudentAvatar student={s} size="md" />
                               <div>
                                 <h3 className="font-semibold text-slate-900">{s.firstname} {s.lastname}</h3>
                                 <p className="text-xs text-slate-400">{sTrk.length} suivi(s){sMissing > 0 && ` · ${sMissing} non rendu(s)`}</p>
@@ -1442,9 +1439,7 @@ ${pdfPrintFooterHtml()}
 
               <div className="mb-6 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
                 <div className="flex items-center gap-4">
-                  <div className="flex h-14 w-14 items-center justify-center rounded-full bg-blue-100 text-blue-700 text-lg font-bold">
-                    {(selectedStudent.firstname[0] ?? '') + (selectedStudent.lastname[0] ?? '')}
-                  </div>
+                  <StudentAvatar student={selectedStudent} size="lg" />
                   <div className="flex-1">
                     <h2 className="text-xl font-bold text-slate-900">{selectedStudent.firstname} {selectedStudent.lastname}</h2>
                     <div className="mt-1 flex items-center gap-3 text-sm text-slate-500">
