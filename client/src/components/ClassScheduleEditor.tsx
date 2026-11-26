@@ -58,9 +58,13 @@ interface Props {
   onSaved?: () => void;
   prefillDay?: string;
   prefillStartTime?: string;
+  // YP-53 : ouvrir directement le formulaire d'édition de cette plage (clic dans l'horaire global).
+  editSlotId?: string;
+  // YP-53 : refermer l'éditeur et revenir à l'horaire global après une sauvegarde réussie.
+  closeOnSave?: boolean;
 }
 
-export default function ClassScheduleEditor({ classId, className, canEdit, onClose, onSaved, prefillDay, prefillStartTime }: Props) {
+export default function ClassScheduleEditor({ classId, className, canEdit, onClose, onSaved, prefillDay, prefillStartTime, editSlotId, closeOnSave }: Props) {
   const { user } = useAuth();
   const navigate = useNavigate();
   const [isSpecialist, setIsSpecialist] = useState(false);
@@ -122,6 +126,16 @@ export default function ClassScheduleEditor({ classId, className, canEdit, onClo
     }
   }, [prefillDay, prefillStartTime, canEdit, loading]);
 
+  // YP-53 : clic direct sur une plage de l'horaire global → formulaire d'édition immédiat.
+  useEffect(() => {
+    if (editSlotId && canEdit && !loading && !editingSlot) {
+      const list = schedule?.slots ?? [];
+      const idx = list.findIndex((s) => s.id === editSlotId);
+      if (idx >= 0) openEdit(list[idx], idx);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [editSlotId, canEdit, loading, schedule]);
+
   const slots: ClassScheduleSlot[] = schedule?.slots ?? [];
 
   async function persist(newSlots: ClassScheduleSlot[]) {
@@ -131,6 +145,8 @@ export default function ClassScheduleEditor({ classId, className, canEdit, onClo
       const updated = await schedulesApi.updateClassSchedule(classId, newSlots);
       setSchedule(updated);
       onSaved?.();
+      // YP-53 : flux « clic direct sur une plage » → retour automatique à l'horaire global.
+      if (closeOnSave) onClose();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Erreur lors de la sauvegarde');
     } finally {

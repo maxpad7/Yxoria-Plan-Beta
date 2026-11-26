@@ -47,6 +47,8 @@ export default function SchedulePage() {
   const [editorClass, setEditorClass] = useState<{ id: number; name: string; canEdit: boolean } | null>(null);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [prefill, setPrefill] = useState<{ day: string; startTime: string } | null>(null);
+  // YP-53 : plage à ouvrir directement en édition (clic sur une carte de l'horaire global).
+  const [editSlotId, setEditSlotId] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<{ classId: number; slotId: string } | null>(null);
 
   const { activeYearId } = useSchoolYear();
@@ -219,6 +221,14 @@ export default function SchedulePage() {
     navigate('/entretien', { state: { openInterviewId: block.interview.id } });
   }
 
+  // YP-53 : clic direct sur une plage → édition immédiate (classe présélectionnée, horaire chargé).
+  function handleSlotClick(ms: MergedSlot) {
+    if (!ms.canEdit) return;
+    setEditorClass({ id: ms.classId, name: ms.className, canEdit: ms.canEdit });
+    setPrefill(null);
+    setEditSlotId(ms.slot.id);
+  }
+
   function handleEmptyClick(day: string, startTime: string) {
     setPrefill({ day, startTime });
     if (filterClassId !== null) {
@@ -376,6 +386,7 @@ export default function SchedulePage() {
                 emptyDays={GRID_DAYS.filter((d) => (slotsByDay[d]?.length ?? 0) === 0 && (interviewBlocksByDay[d]?.length ?? 0) === 0)}
                 onEmptyClick={handleEmptyClick}
                 onInterviewClick={handleInterviewClick}
+                onSlotClick={handleSlotClick}
                 onDeleteSlot={(ms) => setDeleteTarget({ classId: ms.classId, slotId: ms.slot.id })}
               />
             ) : (
@@ -385,6 +396,7 @@ export default function SchedulePage() {
                 interviewBlocks={interviewBlocksByDay[selectedDay] ?? []}
                 onEmptyClick={handleEmptyClick}
                 onInterviewClick={handleInterviewClick}
+                onSlotClick={handleSlotClick}
                 onDeleteSlot={(ms) => setDeleteTarget({ classId: ms.classId, slotId: ms.slot.id })}
               />
             )}
@@ -452,7 +464,9 @@ export default function SchedulePage() {
           canEdit={editorClass.canEdit}
           prefillDay={prefill?.day}
           prefillStartTime={prefill?.startTime}
-          onClose={() => { setEditorClass(null); setPrefill(null); }}
+          editSlotId={editSlotId ?? undefined}
+          closeOnSave={editSlotId !== null}
+          onClose={() => { setEditorClass(null); setPrefill(null); setEditSlotId(null); }}
           onSaved={reloadSchedules}
         />
       )}
@@ -476,6 +490,7 @@ function WeekView({
   onEmptyClick,
   onInterviewClick,
   onDeleteSlot,
+  onSlotClick,
 }: {
   days: readonly string[];
   slotsByDay: Record<string, MergedSlot[]>;
@@ -484,6 +499,7 @@ function WeekView({
   onEmptyClick?: (day: string, startTime: string) => void;
   onInterviewClick?: (block: InterviewBlock) => void;
   onDeleteSlot?: (ms: MergedSlot) => void;
+  onSlotClick?: (ms: MergedSlot) => void;
 }) {
   const hours: number[] = [];
   for (let h = START_HOUR; h <= END_HOUR; h++) hours.push(h);
@@ -556,6 +572,7 @@ function WeekView({
                       top={top}
                       height={height}
                       canEdit={ms.canEdit}
+                      onClick={onSlotClick ? () => onSlotClick(ms) : undefined}
                       onDelete={onDeleteSlot ? () => onDeleteSlot(ms) : undefined}
                     />
                   );
@@ -598,6 +615,7 @@ function DayView({
   onEmptyClick,
   onInterviewClick,
   onDeleteSlot,
+  onSlotClick,
 }: {
   day: string;
   slots: MergedSlot[];
@@ -605,6 +623,7 @@ function DayView({
   onEmptyClick?: (day: string, startTime: string) => void;
   onInterviewClick?: (block: InterviewBlock) => void;
   onDeleteSlot?: (ms: MergedSlot) => void;
+  onSlotClick?: (ms: MergedSlot) => void;
 }) {
   const hours: number[] = [];
   for (let h = START_HOUR; h <= END_HOUR; h++) hours.push(h);
@@ -671,6 +690,7 @@ function DayView({
                     height={height}
                     detailed
                     canEdit={ms.canEdit}
+                    onClick={onSlotClick ? () => onSlotClick(ms) : undefined}
                     onDelete={onDeleteSlot ? () => onDeleteSlot(ms) : undefined}
                   />
                 );
