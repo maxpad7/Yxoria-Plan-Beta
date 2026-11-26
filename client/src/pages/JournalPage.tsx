@@ -686,14 +686,14 @@ function generateDayPdfHtml(day: string, dateStr: string, lessons: LessonWithSch
   .lesson { border: 1px solid #e2e8f0; border-radius: 8px; padding: 16px; margin-bottom: 20px; page-break-inside: avoid; }
   .lesson-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
   .lesson-time { font-size: 13px; font-weight: 600; color: #475569; }
-  .lesson-title { font-size: 16px; font-weight: 700; color: #1e293b; margin-bottom: 6px; }
+  .lesson-title { font-size: 17px; font-weight: 700; color: #1e293b; margin-bottom: 6px; }
   .lesson-meta { font-size: 12px; color: #64748b; margin-bottom: 14px; display: flex; gap: 16px; }
-  .section { margin-top: 16px; }
-  .section-title { font-size: 11px; font-weight: 600; color: #2563eb; margin-bottom: 6px; text-transform: uppercase; letter-spacing: 0.5px; }
+  .section { margin-top: 16px; page-break-inside: avoid; break-inside: avoid; }
+  .section-title { font-size: 13px; font-weight: 700; color: #2563eb; margin-bottom: 6px; text-transform: uppercase; letter-spacing: 0.5px; padding-bottom: 4px; border-bottom: 1px solid #e2e8f0; page-break-after: avoid; break-after: avoid; }
   .section-content { font-size: 13px; color: #334155; white-space: pre-wrap; line-height: 1.55; }
   .per-obj { font-size: 13px; color: #334155; line-height: 1.55; margin-bottom: 4px; }
-  .phase { margin-bottom: 12px; padding-left: 12px; border-left: 3px solid #e2e8f0; }
-  .phase-label { font-size: 11px; font-weight: 600; color: #475569; margin-bottom: 2px; }
+  .phase { margin-bottom: 12px; padding-left: 12px; border-left: 3px solid #e2e8f0; page-break-inside: avoid; break-inside: avoid; }
+  .phase-label { font-size: 12px; font-weight: 700; color: #475569; margin-bottom: 2px; page-break-after: avoid; break-after: avoid; }
   .phase-content { font-size: 13px; color: #334155; white-space: pre-wrap; }
   .obs-item { font-size: 12px; color: #334155; margin-bottom: 6px; }
   .obs-student { font-weight: 600; color: #1e293b; }

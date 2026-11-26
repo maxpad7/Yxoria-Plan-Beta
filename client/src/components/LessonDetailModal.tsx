@@ -1678,8 +1678,8 @@ function generateLessonPdfHtml(lesson: LessonWithSchedule, content: LessonConten
   .header { border-bottom: 2px solid #2563eb; padding-bottom: 16px; margin-bottom: 24px; }
   .header h1 { font-size: 22px; color: #2563eb; margin-bottom: 4px; }
   .header .meta { font-size: 13px; color: #64748b; }
-  .section { margin-bottom: 20px; page-break-inside: avoid; }
-  .section-title { font-size: 13px; font-weight: 700; color: #2563eb; text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 8px; padding-bottom: 4px; border-bottom: 1px solid #e2e8f0; }
+  .section { margin-bottom: 20px; page-break-inside: avoid; break-inside: avoid; }
+  .section-title { font-size: 14px; font-weight: 700; color: #2563eb; text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 8px; padding-bottom: 4px; border-bottom: 1px solid #e2e8f0; page-break-after: avoid; break-after: avoid; }
   .section-content { font-size: 14px; color: #334155; white-space: pre-wrap; line-height: 1.6; }
   .info-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 12px; }
   .info-item { font-size: 13px; }
@@ -1687,7 +1687,7 @@ function generateLessonPdfHtml(lesson: LessonWithSchedule, content: LessonConten
   .info-value { color: #1e293b; font-weight: 500; }
   ul { padding-left: 20px; }
   li { font-size: 13px; color: #334155; margin-bottom: 4px; }
-  .phase-label { font-size: 12px; font-weight: 600; color: #475569; margin-bottom: 2px; }
+  .phase-label { font-size: 12px; font-weight: 700; color: #475569; margin-bottom: 2px; page-break-after: avoid; break-after: avoid; }
   ${PDF_PRINT_FOOTER_CSS}
   @media print { ${PDF_PAGE_MARGIN_BOTTOM} }
 </style>
