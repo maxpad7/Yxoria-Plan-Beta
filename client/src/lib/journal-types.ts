@@ -72,36 +72,14 @@ export interface JournalEntry {
   updated_at: string;
 }
 
-export const LESSON_BG_COLORS = [
-  { name: 'Bleu', value: '#dbeafe' },
-  { name: 'Rouge', value: '#fee2e2' },
-  { name: 'Vert', value: '#dcfce7' },
-  { name: 'Jaune', value: '#fef9c3' },
-  { name: 'Orange', value: '#fed7aa' },
-  { name: 'Rose', value: '#fce7f3' },
-  { name: 'Violet', value: '#ede9fe' },
-  { name: 'Brun', value: '#fef3c7' },
-  { name: 'Noir', value: '#e2e8f0' },
-  { name: 'Blanc', value: '#ffffff' },
-  { name: 'Gris', value: '#f1f5f9' },
-];
+import { BG_COLOR_PALETTE, BORDER_COLOR_PALETTE, DEFAULT_SLOT_BG, DEFAULT_SLOT_BORDER } from '@/lib/schedule-types';
 
-export const LESSON_BORDER_COLORS = [
-  { name: 'Bleu', value: '#3b82f6' },
-  { name: 'Rouge', value: '#ef4444' },
-  { name: 'Vert', value: '#22c55e' },
-  { name: 'Jaune', value: '#eab308' },
-  { name: 'Orange', value: '#f97316' },
-  { name: 'Rose', value: '#ec4899' },
-  { name: 'Violet', value: '#8b5cf6' },
-  { name: 'Brun', value: '#92400e' },
-  { name: 'Noir', value: '#1e293b' },
-  { name: 'Blanc', value: '#cbd5e1' },
-  { name: 'Gris', value: '#64748b' },
-];
+// YP-50 : source unique — le journal réutilise les palettes officielles de l'horaire (15 couleurs).
+export const LESSON_BG_COLORS = BG_COLOR_PALETTE;
+export const LESSON_BORDER_COLORS = BORDER_COLOR_PALETTE;
 
-export const DEFAULT_LESSON_BG = '#dbeafe';
-export const DEFAULT_LESSON_BORDER = '#3b82f6';
+export const DEFAULT_LESSON_BG = DEFAULT_SLOT_BG;
+export const DEFAULT_LESSON_BORDER = DEFAULT_SLOT_BORDER;
 
 export const EMPTY_LESSON_CONTENT: LessonContent = {
   is_interdisciplinary: false,

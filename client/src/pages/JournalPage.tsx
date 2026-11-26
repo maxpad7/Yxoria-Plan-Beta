@@ -7,7 +7,7 @@ import {
 
 import AppLayout from '@/components/AppLayout';
 import { schedulesApi, journalApi, classesApi, scheduleExceptionsApi, perObjectivesApi, interviewsApi, studentsApi, userPreferencesApi, type ClassScheduleItem, type ClassScheduleSlot, type ClassItem, type ScheduleExceptionItem, type JournalEntry as ApiJournalEntry, type PerObjectiveItem, type InterviewItem, type StudentItem } from '@/lib/api';
-import { GRID_DAYS, START_HOUR, END_HOUR, HOUR_HEIGHT, timeToGridMinutes } from '@/lib/schedule-types';
+import { GRID_DAYS, START_HOUR, END_HOUR, SCHEDULE_HOUR_HEIGHT as HOUR_HEIGHT, timeToGridMinutes } from '@/lib/schedule-types';
 import SlotCard, { displayDiscipline } from '@/components/SlotCard';
 import { LessonContent, LessonStatus } from '@/lib/journal-types';
 import { PDF_PRINT_FOOTER_CSS, pdfPrintFooterHtml, PDF_PAGE_MARGIN_BOTTOM } from '@/lib/pdf-footer';
@@ -85,7 +85,6 @@ export default function JournalPage() {
   const [interviews, setInterviews] = useState<InterviewItem[]>([]);
   const [students, setStudents] = useState<StudentItem[]>([]);
   const [journalClassFilter, setJournalClassFilter] = useState<number | null>(null);
-  const [journalFilterTouched, setJournalFilterTouched] = useState(false);
   const [isSpecialist, setIsSpecialist] = useState(false);
   const [searchParams, setSearchParams] = useSearchParams();
 
@@ -100,17 +99,13 @@ export default function JournalPage() {
     try {
       const data = await classesApi.list(activeYearId ?? undefined);
       setClasses(data.filter((c) => !c.archived));
-      // Préselection filtre journal : classe principale si elle existe, sinon tout afficher.
-      if (!journalFilterTouched) {
-        const primary = data.find((c) => !c.archived && !('shared' in c && c.shared) && c.is_primary === true);
-        setJournalClassFilter(primary ? primary.id : null);
-      }
+      // YP-44 : le journal ignore la classe favorite — toutes les classes affichées par défaut.
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Erreur lors du chargement');
     } finally {
       setLoading(false);
     }
-  }, [activeYearId, journalFilterTouched]);
+  }, [activeYearId]);
 
   const loadSchedulesAndJournals = useCallback(async () => {
     setLoadingSchedules(true);
@@ -404,7 +399,6 @@ export default function JournalPage() {
             onChange={(e) => {
               const v = e.target.value === '' ? null : parseInt(e.target.value, 10);
               setJournalClassFilter(v);
-              setJournalFilterTouched(true);
             }}
             className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm focus:border-primary-400 focus:outline-none focus:ring-1 focus:ring-primary-400"
           >
