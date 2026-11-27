@@ -11,7 +11,7 @@ import {
   classesApi, studentsApi, observationsApi, absencesApi, homeworkApi,
   trackingApi, scheduleExceptionsApi, schedulesApi, plansApi, journalApi,
   evaluationsApi, todosApi, interviewsApi, gradeHasScore,
-  absenceDayPeriodLabel, absenceDayPeriodWeight,
+  absenceDayPeriodLabel, computeAbsenceHalfDays,
   type ClassItem, type StudentItem, type ObservationItem, type AbsenceItem,
   type HomeworkItem, type TrackingItem, type ScheduleExceptionItem,
   type ClassPlanItem, type EvaluationItem, type ReminderItem, type TodoTaskItem,
@@ -1254,7 +1254,7 @@ export function StatsWidget({ onDelete, classes, students, activeYearId }: Widge
           trackingApi.list({ school_year_id: activeYearId ?? undefined }),
         ]);
         setObsCount(obs.filter((o) => o.observation_date >= monthStart).length);
-        setAbsCount(abs.reduce((acc, a) => acc + absenceDayPeriodWeight(a.day_period), 0));
+        setAbsCount(computeAbsenceHalfDays(abs));
         const todayStr = now.toISOString().split('T')[0];
         setHwPending(hw.filter((h) => h.week_start >= todayStr || h.carried_over).length);
         setTrackActive(tr.filter((t) => t.status === 'in_progress' || t.status === 'to_correct').length);
@@ -1267,7 +1267,7 @@ export function StatsWidget({ onDelete, classes, students, activeYearId }: Widge
     { label: 'Classes', value: activeClasses, icon: BookOpen, color: 'text-primary-600 bg-primary-50' },
     { label: 'Élèves', value: students?.length ?? 0, icon: Users, color: 'text-blue-600 bg-blue-50' },
     { label: 'Obs. du mois', value: obsCount, icon: Eye, color: 'text-emerald-600 bg-emerald-50' },
-    { label: 'Abs. du mois', value: absCount, icon: CalendarX, color: 'text-rose-600 bg-rose-50' },
+    { label: 'Abs. du mois (demi-j.)', value: absCount, icon: CalendarX, color: 'text-rose-600 bg-rose-50' },
     { label: 'Devoirs en attente', value: hwPending, icon: FileText, color: 'text-indigo-600 bg-indigo-50' },
     { label: 'Suivis actifs', value: trackActive, icon: TrendingUp, color: 'text-amber-600 bg-amber-50' },
   ];

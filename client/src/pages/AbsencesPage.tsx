@@ -10,7 +10,8 @@ import {
   absencesApi, classesApi, studentsApi,
   type AbsenceItem, type ClassItem, type StudentItem,
   type AbsenceCreateBody, type AbsenceDayPeriod,
-  ABSENCE_DAY_PERIODS, absenceDayPeriodLabel, absenceDayPeriodWeight,
+  ABSENCE_DAY_PERIODS, absenceDayPeriodLabel,
+  computeAbsenceHalfDays, formatAbsenceHalfDays,
 } from '@/lib/api';
 import { useRefreshOnFocus } from '@/lib/use-refresh-on-focus';
 import StudentAvatar from '@/components/StudentAvatar';
@@ -233,7 +234,7 @@ export default function AbsencesPage() {
     if (!selectedStudentId) return null;
     const sAbs = studentAbsences;
     return {
-      total: sAbs.reduce((acc, a) => acc + absenceDayPeriodWeight(a.day_period), 0),
+      total: computeAbsenceHalfDays(sAbs),
       joker: sAbs.filter((a) => a.reason === 'Jour Joker').length,
       maladie: sAbs.filter((a) => a.reason === 'Maladie').length,
       medecin: sAbs.filter((a) => a.reason === 'Médecin').length,
@@ -278,7 +279,7 @@ export default function AbsencesPage() {
     }).join('');
     const html = `<!DOCTYPE html><html lang="fr"><head><meta charset="UTF-8"><link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&display=swap" rel="stylesheet"><title>${title}</title>
 <style>*{margin:0;padding:0;box-sizing:border-box}body{font-family:'Poppins',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;color:#1e293b;padding:32px}.header{border-bottom:2px solid #2563eb;padding-bottom:16px;margin-bottom:24px}.header h1{font-size:22px;color:#2563eb;margin-bottom:4px}.header .meta{font-size:13px;color:#64748b}table{width:100%;border-collapse:collapse;font-size:12px}th{background:#f1f5f9;padding:8px 10px;text-align:left;font-weight:600;color:#475569;border-bottom:2px solid #e2e8f0}td{padding:8px 10px;border-bottom:1px solid #e2e8f0;vertical-align:top;line-height:1.5}${PDF_PRINT_FOOTER_CSS}@media print{body{padding:16px}${PDF_PAGE_MARGIN_BOTTOM}}</style>
-</head><body><img src="${window.location.origin}/Yxoria_Plan.png" alt="Yxoria Plan" style="width:88px;height:88px;object-fit:contain;display:block;margin-bottom:14px"><div class="header"><h1>Absences — ${title}</h1><div class="meta">${new Date().toLocaleDateString('fr-FR')} · ${absList.length} absence(s)</div></div>
+</head><body><img src="${window.location.origin}/Yxoria_Plan.png" alt="Yxoria Plan" style="width:88px;height:88px;object-fit:contain;display:block;margin-bottom:14px"><div class="header"><h1>Absences — ${title}</h1><div class="meta">${new Date().toLocaleDateString('fr-FR')} · ${absList.length} absence(s) · ${formatAbsenceHalfDays(computeAbsenceHalfDays(absList))}</div></div>
 <table><thead><tr><th>Élève</th><th>Classe</th><th>Date</th><th>Période</th><th>Motif</th><th>Remarques</th></tr></thead><tbody>${rows}</tbody></table>
 ${pdfPrintFooterHtml()}
 </body></html>`;
@@ -485,7 +486,7 @@ ${pdfPrintFooterHtml()}
                       <StudentAvatar student={s} size="md" />
                       <div>
                         <h3 className="font-semibold text-slate-900">{s.firstname} {s.lastname}</h3>
-                        <p className="text-xs text-slate-400">{Number.isInteger(sAbs.reduce((acc, a) => acc + absenceDayPeriodWeight(a.day_period), 0)) ? sAbs.reduce((acc, a) => acc + absenceDayPeriodWeight(a.day_period), 0) : sAbs.reduce((acc, a) => acc + absenceDayPeriodWeight(a.day_period), 0).toFixed(1)} absence(s)</p>
+                        <p className="text-xs text-slate-400">{formatAbsenceHalfDays(computeAbsenceHalfDays(sAbs))}</p>
                       </div>
                       <ChevronRight className="h-4 w-4 text-slate-300 ml-auto transition group-hover:text-primary-500" />
                     </div>
@@ -522,7 +523,7 @@ ${pdfPrintFooterHtml()}
                   </span>
                   <span className="flex items-center gap-1.5">
                     <Users className="h-3.5 w-3.5" />
-                    {Number.isInteger(studentAbsences.reduce((acc, a) => acc + absenceDayPeriodWeight(a.day_period), 0)) ? studentAbsences.reduce((acc, a) => acc + absenceDayPeriodWeight(a.day_period), 0) : studentAbsences.reduce((acc, a) => acc + absenceDayPeriodWeight(a.day_period), 0).toFixed(1)} absence(s)
+                    {formatAbsenceHalfDays(computeAbsenceHalfDays(studentAbsences))}
                   </span>
                 </div>
               </div>
@@ -540,7 +541,7 @@ ${pdfPrintFooterHtml()}
               <div className="mt-4 grid grid-cols-2 sm:grid-cols-5 gap-3 border-t border-slate-100 pt-4">
                 <div className="rounded-lg bg-slate-50 px-3 py-2 text-center">
                   <div className="text-lg font-bold text-slate-800">{Number.isInteger(stats.total) ? stats.total : stats.total.toFixed(1)}</div>
-                  <div className="text-[10px] text-slate-500 uppercase">Total (jours)</div>
+                  <div className="text-[10px] text-slate-500 uppercase">Total (demi-journées)</div>
                 </div>
                 <div className="rounded-lg bg-purple-50 px-3 py-2 text-center">
                   <div className="text-lg font-bold text-purple-700">{stats.joker}</div>

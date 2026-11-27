@@ -5,7 +5,7 @@
 // ============================================================
 
 import {
-  SUPPORT_TYPES, absenceDayPeriodWeight, gradeHasScore,
+  SUPPORT_TYPES, computeAbsenceHalfDays, formatAbsenceHalfDays, gradeHasScore, absenceDayPeriodWeight,
   type StudentItem, type StudentSupportItem, type ObservationItem,
   type AbsenceItem, type EvaluationItem, type InterviewItem, type TrackingItem,
 } from '@/lib/api';
@@ -155,7 +155,7 @@ export function keyEvaluations(evaluations: EvaluationItem[], studentId: number,
 // (les demi-journées isolées relèvent du détail, pas de la synthèse).
 export function significantAbsences(absences: AbsenceItem[], limit = 10): AbsenceItem[] {
   return absences
-    .filter((a) => absenceDayPeriodWeight(a.day_period) >= 1)
+    .filter((a) => absenceDayPeriodWeight(a.day_period) >= 2)
     .sort((a, b) => (b.absence_date ?? '').localeCompare(a.absence_date ?? ''))
     .slice(0, limit);
 }
@@ -205,10 +205,10 @@ export function buildStudentSummary(input: StudentSynthesisInput): string {
   // Tendances scolaires (YP-52 : seules les notes réelles sont prises en compte).
   sentences.push(...disciplineTrends(evaluations).slice(0, 3));
 
-  // Absentéisme (jours équivalents YP-49).
-  const absDays = absences.reduce((acc, a) => acc + absenceDayPeriodWeight(a.day_period), 0);
-  if (absDays >= 5) {
-    sentences.push(`Absentéisme noté : ${Number.isInteger(absDays) ? absDays : absDays.toFixed(1)} jours sur l'année`);
+  // Absentéisme (demi-journées, règle YP-66).
+  const absHalfDays = computeAbsenceHalfDays(absences);
+  if (absHalfDays >= 10) {
+    sentences.push(`Absentéisme noté : ${formatAbsenceHalfDays(absHalfDays)} sur l'année`);
   }
 
   // Observations marquantes (importantes pour remplacement ou texte long).

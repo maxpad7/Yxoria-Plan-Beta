@@ -11,7 +11,7 @@ import {
 } from 'lucide-react';
 import {
   observationsApi, absencesApi, trackingApi, evaluationsApi,
-  SUPPORT_TYPES, gradeHasScore,
+  SUPPORT_TYPES, gradeHasScore, computeAbsenceHalfDays, formatAbsenceHalfDays,
   type StudentItem, type StudentSupportItem, type InterviewItem, type ClassItem,
 } from '@/lib/api';
 import {
@@ -290,12 +290,12 @@ export default function StudentSynthesisTab({ student, classItem, yearName, scho
           </h3>
           {(() => {
             const sigAbs = significantAbsences(absences);
-            const absDays = absences.reduce((acc, a) => acc + (a.day_period === 'full' ? 1 : 0.5), 0);
+            const absHalfDays = computeAbsenceHalfDays(absences);
             if (sigAbs.length === 0) return <p className="text-xs text-slate-400">Aucune journée complète d'absence.</p>;
             return (
               <div className="space-y-1.5">
                 <p className="text-xs font-medium text-slate-600">
-                  Total : {Number.isInteger(absDays) ? absDays : absDays.toFixed(1)} jour(s) équivalent(s)
+                  Total : {formatAbsenceHalfDays(absHalfDays)}
                 </p>
                 {sigAbs.slice(0, 5).map((a) => (
                   <div key={a.id} className="flex items-center justify-between gap-2 text-xs">

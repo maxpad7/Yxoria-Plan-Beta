@@ -795,13 +795,14 @@ export interface AbsenceItem {
   updated_at: string;
 }
 
-// YP-49 : demi-journées. Type extensible pour de futures périodes/heures.
+// YP-66 : règle officielle de comptabilisation en demi-journées
+// (Matin = 1, Après-midi = 1, Journée complète = 2). Source unique de vérité.
 export type AbsenceDayPeriod = 'full' | 'am' | 'pm';
 
 export const ABSENCE_DAY_PERIODS: { value: AbsenceDayPeriod; label: string; shortLabel: string; weight: number }[] = [
-  { value: 'full', label: 'Journée complète', shortLabel: 'Journée', weight: 1 },
-  { value: 'am', label: 'Matin', shortLabel: 'Matin', weight: 0.5 },
-  { value: 'pm', label: 'Après-midi', shortLabel: 'Après-midi', weight: 0.5 },
+  { value: 'full', label: 'Journée complète', shortLabel: 'Journée', weight: 2 },
+  { value: 'am', label: 'Matin', shortLabel: 'Matin', weight: 1 },
+  { value: 'pm', label: 'Après-midi', shortLabel: 'Après-midi', weight: 1 },
 ];
 
 export function absenceDayPeriodLabel(period?: string): string {
@@ -810,8 +811,20 @@ export function absenceDayPeriodLabel(period?: string): string {
 }
 
 export function absenceDayPeriodWeight(period?: string): number {
-  if (!period || period === 'full') return 1;
-  return ABSENCE_DAY_PERIODS.find((p) => p.value === period)?.weight ?? 1;
+  if (!period || period === 'full') return 2;
+  return ABSENCE_DAY_PERIODS.find((p) => p.value === period)?.weight ?? 2;
+}
+
+// Total d'absences exprimé en demi-journées (YP-66).
+export function computeAbsenceHalfDays(absences: { day_period?: string }[]): number {
+  return absences.reduce((acc, a) => acc + absenceDayPeriodWeight(a.day_period), 0);
+}
+
+// Affichage systématique avec l'unité « demi-journée(s) » (YP-66).
+export function formatAbsenceHalfDays(total: number): string {
+  const rounded = Math.round(total * 2) / 2;
+  const value = Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1).replace('.', ',');
+  return `${value} demi-journée${rounded > 1 ? 's' : ''}`;
 }
 
 export interface AbsenceCreateBody {
