@@ -1679,7 +1679,7 @@ function generateLessonPdfHtml(lesson: LessonWithSchedule, content: LessonConten
   .header h1 { font-size: 22px; color: #2563eb; margin-bottom: 4px; }
   .header .meta { font-size: 13px; color: #64748b; }
   .section { margin-bottom: 20px; page-break-inside: avoid; break-inside: avoid; }
-  .section-title { font-size: 14px; font-weight: 700; color: #2563eb; text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 8px; padding-bottom: 4px; border-bottom: 1px solid #e2e8f0; page-break-after: avoid; break-after: avoid; }
+  .section-title { font-size: 15px; font-weight: 800; color: #0f172a; text-transform: uppercase; letter-spacing: 0.8px; margin-top: 18px; margin-bottom: 10px; padding: 6px 10px; background: #f1f5f9; border-left: 4px solid #1e293b; border-radius: 0 4px 4px 0; page-break-after: avoid; break-after: avoid; }
   .section-content { font-size: 14px; color: #334155; white-space: pre-wrap; line-height: 1.6; }
   .info-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 12px; }
   .info-item { font-size: 13px; }
@@ -1687,7 +1687,8 @@ function generateLessonPdfHtml(lesson: LessonWithSchedule, content: LessonConten
   .info-value { color: #1e293b; font-weight: 500; }
   ul { padding-left: 20px; }
   li { font-size: 13px; color: #334155; margin-bottom: 4px; }
-  .phase-label { font-size: 12px; font-weight: 700; color: #475569; margin-bottom: 2px; page-break-after: avoid; break-after: avoid; }
+  .phase-label { font-size: 13px; font-weight: 800; color: #0f172a; margin-top: 12px; margin-bottom: 4px; page-break-after: avoid; break-after: avoid; }
+  .phase-block { page-break-inside: avoid; break-inside: avoid; }
   ${PDF_PRINT_FOOTER_CSS}
   @media print { ${PDF_PAGE_MARGIN_BOTTOM} }
 </style>
@@ -1714,20 +1715,20 @@ function generateLessonPdfHtml(lesson: LessonWithSchedule, content: LessonConten
   ${phaseLabel || content.opening || content.main_activity || content.transition || content.closing ? `
   <div class="section">
     <div class="section-title">Déroulement de la leçon</div>
-    ${phaseLabel ? `<div class="phase-label">Phase : ${phaseLabel}</div><br>` : ''}
-    ${content.opening ? `<div class="phase-label">Ouverture / Introduction</div><div class="section-content">${content.opening}</div><br>` : ''}
-    ${content.main_activity ? `<div class="phase-label">Partie principale / Déroulement</div><div class="section-content">${content.main_activity}</div><br>` : ''}
-    ${content.closing ? `<div class="phase-label">Fermeture / Conclusion</div><div class="section-content">${content.closing}</div><br>` : ''}
-    ${content.transition ? `<div class="phase-label">Transition</div><div class="section-content">${content.transition}</div>` : ''}
+    ${phaseLabel ? `<div class="phase-block"><div class="phase-label">Phase : ${phaseLabel}</div></div>` : ''}
+    ${content.opening ? `<div class="phase-block"><div class="phase-label">Ouverture / Introduction</div><div class="section-content">${content.opening}</div></div>` : ''}
+    ${content.main_activity ? `<div class="phase-block"><div class="phase-label">Partie principale / Déroulement</div><div class="section-content">${content.main_activity}</div></div>` : ''}
+    ${content.closing ? `<div class="phase-block"><div class="phase-label">Fermeture / Conclusion</div><div class="section-content">${content.closing}</div></div>` : ''}
+    ${content.transition ? `<div class="phase-block"><div class="phase-label">Transition</div><div class="section-content">${content.transition}</div></div>` : ''}
   </div>` : ''}
 
   ${content.has_operational_intervention || content.has_opening_intervention || content.has_main_intervention || content.has_closing_intervention ? `
   <div class="section">
     <div class="section-title">Intervenants</div>
-    ${content.has_operational_intervention && content.intervention_operational ? `<div class="phase-label">Objectif opérationnel</div><div class="section-content">${content.intervention_operational}</div><br>` : ''}
-    ${content.has_opening_intervention && content.intervention_opening ? `<div class="phase-label">Introduction / Ouverture</div><div class="section-content">${content.intervention_opening}</div><br>` : ''}
-    ${content.has_main_intervention && content.intervention_main ? `<div class="phase-label">Déroulement / Partie principale</div><div class="section-content">${content.intervention_main}</div><br>` : ''}
-    ${content.has_closing_intervention && content.intervention_closing ? `<div class="phase-label">Conclusion / Fermeture</div><div class="section-content">${content.intervention_closing}</div>` : ''}
+    ${content.has_operational_intervention && content.intervention_operational ? `<div class="phase-block"><div class="phase-label">Objectif opérationnel</div><div class="section-content">${content.intervention_operational}</div></div>` : ''}
+    ${content.has_opening_intervention && content.intervention_opening ? `<div class="phase-block"><div class="phase-label">Introduction / Ouverture</div><div class="section-content">${content.intervention_opening}</div></div>` : ''}
+    ${content.has_main_intervention && content.intervention_main ? `<div class="phase-block"><div class="phase-label">Déroulement / Partie principale</div><div class="section-content">${content.intervention_main}</div></div>` : ''}
+    ${content.has_closing_intervention && content.intervention_closing ? `<div class="phase-block"><div class="phase-label">Conclusion / Fermeture</div><div class="section-content">${content.intervention_closing}</div></div>` : ''}
   </div>` : ''}
 
   ${absences.length > 0 ? `

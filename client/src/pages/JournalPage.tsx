@@ -647,7 +647,7 @@ function generateDayPdfHtml(day: string, dateStr: string, lessons: LessonWithSch
       { label: 'Fermeture/Conclusion', value: content?.closing, intervention: content?.has_closing_intervention ? content?.intervention_closing : '' },
       { label: 'Transition', value: content?.transition, intervention: '' },
     ].filter((p) => p.value?.trim() || p.intervention?.trim()).map((p) =>
-      `<div class="phase"><div class="phase-label">${p.label}</div>${p.value?.trim() ? `<div class="phase-content">${p.value}</div>` : ''}${p.intervention?.trim() ? `<div style="${interventionStyle}"><div class="phase-label" style="color: #7c3aed;">Commentaires intervenant</div><div class="phase-content">${p.intervention}</div></div>` : ''}</div>`
+      `<div class="phase phase-block"><div class="phase-label">${p.label}</div>${p.value?.trim() ? `<div class="phase-content">${p.value}</div>` : ''}${p.intervention?.trim() ? `<div style="${interventionStyle}"><div class="phase-label" style="color: #7c3aed;">Commentaires intervenant</div><div class="phase-content">${p.intervention}</div></div>` : ''}</div>`
     ).join('');
 
     return `
@@ -689,11 +689,12 @@ function generateDayPdfHtml(day: string, dateStr: string, lessons: LessonWithSch
   .lesson-title { font-size: 17px; font-weight: 700; color: #1e293b; margin-bottom: 6px; }
   .lesson-meta { font-size: 12px; color: #64748b; margin-bottom: 14px; display: flex; gap: 16px; }
   .section { margin-top: 16px; page-break-inside: avoid; break-inside: avoid; }
-  .section-title { font-size: 13px; font-weight: 700; color: #2563eb; margin-bottom: 6px; text-transform: uppercase; letter-spacing: 0.5px; padding-bottom: 4px; border-bottom: 1px solid #e2e8f0; page-break-after: avoid; break-after: avoid; }
+  .section-title { font-size: 15px; font-weight: 800; color: #0f172a; margin-top: 18px; margin-bottom: 10px; padding: 6px 10px; background: #f1f5f9; border-left: 4px solid #1e293b; border-radius: 0 4px 4px 0; page-break-after: avoid; break-after: avoid; }
   .section-content { font-size: 13px; color: #334155; white-space: pre-wrap; line-height: 1.55; }
   .per-obj { font-size: 13px; color: #334155; line-height: 1.55; margin-bottom: 4px; }
   .phase { margin-bottom: 12px; padding-left: 12px; border-left: 3px solid #e2e8f0; page-break-inside: avoid; break-inside: avoid; }
-  .phase-label { font-size: 12px; font-weight: 700; color: #475569; margin-bottom: 2px; page-break-after: avoid; break-after: avoid; }
+  .phase-label { font-size: 13px; font-weight: 800; color: #0f172a; margin-top: 12px; margin-bottom: 4px; page-break-after: avoid; break-after: avoid; }
+  .phase-block { page-break-inside: avoid; break-inside: avoid; }
   .phase-content { font-size: 13px; color: #334155; white-space: pre-wrap; }
   .obs-item { font-size: 12px; color: #334155; margin-bottom: 6px; }
   .obs-student { font-weight: 600; color: #1e293b; }
