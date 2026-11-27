@@ -6,6 +6,7 @@
 
 import {
   SUPPORT_TYPES, computeAbsenceHalfDays, formatAbsenceHalfDays, gradeHasScore, absenceDayPeriodWeight,
+  supportStatusLabel,
   type StudentItem, type StudentSupportItem, type ObservationItem,
   type AbsenceItem, type EvaluationItem, type InterviewItem, type TrackingItem,
 } from '@/lib/api';
@@ -59,7 +60,7 @@ export function buildStudentTimeline(input: StudentSynthesisInput): TimelineEven
         date: start,
         year: start.slice(0, 4),
         label: `Début du suivi : ${label}`,
-        detail: s.status ? `Statut : ${s.status}` : '',
+        detail: s.status ? `Statut : ${supportStatusLabel(s.status)}` : '',
         kind: 'support',
       });
     }
@@ -78,14 +79,18 @@ export function buildStudentTimeline(input: StudentSynthesisInput): TimelineEven
   }
 
   // Entretiens marquants (tous les entretiens sont retenus : acte formel de suivi).
+  // Détail factuel uniquement : participants et décisions enregistrées.
   for (const itv of interviews) {
     const date = itv.interview_date?.slice(0, 10);
     if (!date) continue;
+    const details: string[] = [];
+    if (itv.present_people) details.push(`Participants : ${itv.present_people}`);
+    if (itv.purposes) details.push(`Décisions / objectifs : ${itv.purposes.slice(0, 140)}`);
     events.push({
       date,
       year: date.slice(0, 4),
       label: itv.main_subject || 'Entretien',
-      detail: itv.report ? itv.report.slice(0, 140) : '',
+      detail: details.join(' — ').slice(0, 200),
       kind: 'interview',
     });
   }
@@ -219,9 +224,17 @@ export function buildStudentSummary(input: StudentSynthesisInput): string {
     sentences.push(`Dernière observation notable (${latest.observation_date}) : ${text}${latest.observation_text.length > 100 ? '…' : ''}`);
   }
 
-  // Entretiens.
+  // Entretiens : nombre, date du dernier, éléments marquants (décisions), uniquement
+  // à partir des données réellement enregistrées.
   if (interviews.length > 0) {
-    sentences.push(`${interviews.length} entretien${interviews.length > 1 ? 's' : ''} réalisé${interviews.length > 1 ? 's' : ''} avec la famille`);
+    const withDates = interviews.filter((i) => i.interview_date).sort((a, b) => a.interview_date.localeCompare(b.interview_date));
+    const last = withDates[withDates.length - 1];
+    const since = last ? fmtYear(last.interview_date) : '';
+    sentences.push(`${interviews.length} entretien${interviews.length > 1 ? 's' : ''} réalisé${interviews.length > 1 ? 's' : ''} avec la famille${since ? ` depuis ${since}` : ''}`);
+    const lastWithDecision = [...withDates].reverse().find((i) => i.purposes?.trim());
+    if (lastWithDecision) {
+      sentences.push(`Dernier entretien (${lastWithDecision.interview_date}) — décisions : ${lastWithDecision.purposes.slice(0, 120)}${lastWithDecision.purposes.length > 120 ? '…' : ''}`);
+    }
   }
 
   if (sentences.length === 0) {

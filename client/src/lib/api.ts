@@ -263,6 +263,19 @@ export const COMPENSATION_MEASURES_LIST = [
   { key: 'other', label: 'Autres' },
 ] as const;
 
+// Libellés français des statuts de suivi (MTA) — source unique partagée
+// (page Élèves, synthèse, PDF) pour qu'aucune valeur technique n'apparaisse.
+export const MTA_STATUS_OPTIONS = [
+  { value: '', label: '—' },
+  { value: 'testing', label: 'En test' },
+  { value: 'validated', label: 'Validé' },
+] as const;
+
+export function supportStatusLabel(status?: string | null): string {
+  if (!status) return '';
+  return MTA_STATUS_OPTIONS.find((o) => o.value === status)?.label ?? status;
+}
+
 export interface PlanItemData {
   id: string;
   type: string;

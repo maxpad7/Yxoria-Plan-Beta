@@ -18,7 +18,7 @@ import {
   type PassationFile, type StudentArchiveSummary, type StudentArchiveDetail,
   type PassationDocument,
   type EvaluationItem, type ObservationItem, type AbsenceItem, type CompensationItem,
-  SUPPORT_TYPES, COMPENSATION_MEASURES_LIST,
+  SUPPORT_TYPES, COMPENSATION_MEASURES_LIST, MTA_STATUS_OPTIONS,
 } from '@/lib/api';
 import { useSchoolYear } from '@/lib/school-year-context';
 import { PDF_PRINT_FOOTER_CSS, pdfPrintFooterHtml, PDF_PAGE_MARGIN_BOTTOM } from '@/lib/pdf-footer';
@@ -46,12 +46,6 @@ const RELATIONSHIP_OPTIONS = [
   'Père', 'Mère', 'Tuteur', 'Tutrice', 'Représentant légal',
   'Représentante légale', 'Famille d\'accueil', 'Personne de référence',
   'Autre',
-];
-
-const MTA_STATUS_OPTIONS = [
-  { value: '', label: '—' },
-  { value: 'testing', label: 'En test' },
-  { value: 'validated', label: 'Validé' },
 ];
 
 type DossierTab = 'info' | 'sport' | 'family' | 'supports' | 'archives' | 'notes' | 'entretiens' | 'synthese';
