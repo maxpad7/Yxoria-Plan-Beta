@@ -1699,7 +1699,7 @@ function StudentFormModal({
 // ============================================================
 
 // YP-57 : rubriques exportables, dans l’ordre imposé du PDF.
-type DossierSectionKey = 'identite' | 'parents' | 'sante' | 'suivis' | 'observations' | 'evaluations' | 'bulletin' | 'synthese';
+type DossierSectionKey = 'identite' | 'parents' | 'sante' | 'suivis' | 'observations' | 'evaluations' | 'bulletin' | 'synthese' | 'entretiens';
 
 const DOSSIER_EXPORT_SECTIONS: { key: DossierSectionKey; label: string }[] = [
   { key: 'identite', label: 'Fiche d’identité de l’élève' },
@@ -1710,6 +1710,7 @@ const DOSSIER_EXPORT_SECTIONS: { key: DossierSectionKey; label: string }[] = [
   { key: 'evaluations', label: 'Évaluations détaillées' },
   { key: 'bulletin', label: 'Bulletin de notes' },
   { key: 'synthese', label: 'Synthèse de l’élève' },
+  { key: 'entretiens', label: 'Entretiens' },
 ];
 
 // Libellés de validation des observations (même référence que la page Observations).
@@ -1847,7 +1848,7 @@ function exportDossierPdf(
         const details: string[] = [];
         if (s.reference_person) details.push(`Personne de référence: ${s.reference_person}`);
         if (s.start_date) details.push(`Début: ${fmtDate(s.start_date)}`);
-        if (s.status) details.push(`Statut: ${s.status}`);
+        if (s.status) details.push(`Statut: ${MTA_STATUS_OPTIONS.find((o) => o.value === s.status)?.label ?? s.status}`);
         if (s.remarks) details.push(`Remarques: ${s.remarks}`);
         if (s.support_type === 'compensation') {
           const measures: string[] = [];
@@ -1905,7 +1906,7 @@ function exportDossierPdf(
     const evalsHtml = keyEvals.length === 0 ? '<p class="empty">Aucune évaluation notée pour le moment.</p>' : keyEvals.map((ev) => {
       const grade = ev.grades.find((g) => g.student_id === student.id);
       const adapted = grade?.adapted ? ' <span class="badge">Adapté</span>' : '';
-      const score = grade && gradeHasScore(grade.status) ? `${grade.score}/10` : '—';
+      const score = grade && gradeHasScore(grade.status) ? grade.score.toFixed(1) : '—';
       return `<div class="row"><span class="row-main">${esc(ev.title)}</span><span class="row-meta">${esc(ev.evaluation_date)} · ${esc(ev.custom_discipline || ev.discipline)} · Note : ${score}${adapted}</span></div>`;
     }).join('');
     const sigAbs = significantAbsences(data.absences);
@@ -1952,25 +1953,42 @@ function exportDossierPdf(
     return `<div class="section"><div class="section-title">Observations</div>${rows || '<p class="empty">Aucune observation enregistrée.</p>'}</div>`;
   })() : '';
 
-  // Évaluations détaillées : note de l’élève + pastilles Adapté / Compensation et libellés YP-52.
+  // Évaluations détaillées (YP-64) : présentation bulletin — un tableau par semestre
+  // Date | Discipline | Évaluation | Résultat, note réelle (jamais « /10 »),
+  // pastilles Adapté / Compensation et libellés YP-52.
   const adaptedPill = ' <span style="background:#f5f3ff;border:1px solid #ddd6fe;color:#6d28d9;font-size:11px;font-weight:600;border-radius:999px;padding:1px 8px;">Adapté</span>';
   const compensationPill = (n: number) => ` <span style="background:#eff6ff;border:1px solid #bfdbfe;color:#1d4ed8;font-size:11px;font-weight:600;border-radius:999px;padding:1px 8px;">Compensation (${n})</span>`;
   const evaluationsHtml = has('evaluations') ? (() => {
     const graded = data.evaluations
       .map((ev) => ({ ev, grade: ev.grades.find((g) => g.student_id === student.id) }))
       .filter((x) => x.grade)
-      .sort((a, b) => (b.ev.evaluation_date ?? '').localeCompare(a.ev.evaluation_date ?? ''));
-    const rows = graded.map(({ ev, grade }) => {
-      const g = grade!;
-      const compList = data.compensations.filter((c) => c.evaluation_id === ev.id);
-      const compMeasures = compList.flatMap((c) => compensationSummary(c));
-      const pills = (g.adapted ? adaptedPill : '') + (compMeasures.length > 0 ? compensationPill(compMeasures.length) : '');
-      const statusLabel = gradeHasScore(g.status) ? '' : ` · ${gradeStatusLabel(g.status)}`;
-      const score = gradeHasScore(g.status) ? `${g.score}/10` : '—';
-      const detail = compMeasures.length > 0 ? `<p class="sub">Compensations : ${esc(compMeasures.join(', '))}</p>` : '';
-      return `<div class="row"><span class="row-main">${esc(ev.title)}${pills}</span><span class="row-meta">${esc(ev.custom_discipline || ev.discipline)} · ${esc(ev.evaluation_date)} · Note : ${score}${statusLabel}</span></div>${detail}`;
+      .sort((a, b) => (a.ev.evaluation_date ?? '').localeCompare(b.ev.evaluation_date ?? ''));
+    if (graded.length === 0) {
+      return '<div class="section"><div class="section-title">Évaluations détaillées</div><p class="empty">Aucune évaluation pour cet élève.</p></div>';
+    }
+    const semTables = SEMESTERS.map((sem) => {
+      const rows = graded.filter(({ ev }) => ev.semester === sem).map(({ ev, grade }) => {
+        const g = grade!;
+        const compList = data.compensations.filter((c) => c.evaluation_id === ev.id);
+        const compMeasures = compList.flatMap((c) => compensationSummary(c));
+        const pills = (g.adapted ? adaptedPill : '') + (compMeasures.length > 0 ? compensationPill(compMeasures.length) : '');
+        const result = gradeHasScore(g.status) ? g.score.toFixed(1) : gradeStatusLabel(g.status);
+        const detail = compMeasures.length > 0
+          ? `<tr class="comp-detail"><td colspan="4">Compensation accordée :<br />${compMeasures.map((m) => `– ${esc(m)}`).join('<br />')}</td></tr>`
+          : '';
+        return `<tr><td>${esc(ev.evaluation_date)}</td><td>${esc(ev.custom_discipline || ev.discipline)}</td><td>${esc(ev.title)}${pills}</td><td><b>${esc(result)}</b></td></tr>${detail}`;
+      }).join('');
+      if (!rows) return '';
+      return `
+        <div class="sem-block">
+          <div class="sem-title">${esc(semesterLabel(sem))}</div>
+          <table class="dossier-table">
+            <thead><tr><th>Date</th><th>Discipline</th><th>Évaluation</th><th>Résultat</th></tr></thead>
+            <tbody>${rows}</tbody>
+          </table>
+        </div>`;
     }).join('');
-    return `<div class="section"><div class="section-title">Évaluations détaillées</div>${rows || '<p class="empty">Aucune évaluation pour cet élève.</p>'}</div>`;
+    return `<div class="section"><div class="section-title">Évaluations détaillées</div>${semTables || '<p class="empty">Aucune évaluation pour cet élève.</p>'}</div>`;
   })() : '';
 
   // Bulletin : mêmes calculs que l’application (computeStudentAverages, exclusions YP-52).
@@ -2000,6 +2018,22 @@ function exportDossierPdf(
         </table>
       </div>`;
   })() : '';
+
+  // Entretiens (YP-63) : rubrique exportable — date, titre, participants, contenu, décisions.
+  const interviewsHtml = has('entretiens') ? `
+    <div class="section">
+      <div class="section-title">Entretiens</div>
+      ${interviews.length === 0
+        ? '<p class="empty">Aucun entretien enregistré.</p>'
+        : [...interviews].sort((a, b) => (b.interview_date ?? '').localeCompare(a.interview_date ?? '')).map((itv) => `
+            <div class="contact-card">
+              <p><strong>${esc(itv.main_subject || 'Entretien')}</strong></p>
+              <p class="sub">${esc(fmtDate(itv.interview_date))}${itv.interview_time ? ` · ${esc(itv.interview_time)}` : ''}</p>
+              ${itv.present_people ? `<p class="sub">Participants : ${esc(itv.present_people)}</p>` : ''}
+              ${itv.purposes ? `<p class="sub">Décisions / objectifs : ${esc(itv.purposes)}</p>` : ''}
+              ${itv.report ? `<div class="block">${esc(itv.report)}</div>` : ''}
+            </div>`).join('')}
+    </div>` : '';
 
   const sectionsHtml = [
     has('identite') ? `
@@ -2038,6 +2072,7 @@ function exportDossierPdf(
     evaluationsHtml,
     bulletinHtml,
     synthesisHtml,
+    interviewsHtml,
   ].join('');
 
   const w = window.open('', '_blank');
@@ -2079,6 +2114,9 @@ function exportDossierPdf(
   .dossier-table th, .dossier-table td { border: 1px solid #e2e8f0; padding: 6px 10px; text-align: left; }
   .dossier-table th { background: #eff6ff; color: #1e293b; font-weight: 600; }
   .dossier-table tr.overall td { background: #f8fafc; font-weight: 600; }
+  .dossier-table tr.comp-detail td { background: #f8fafc; font-size: 12px; color: #475569; }
+  .sem-block { margin-bottom: 10px; }
+  .sem-title { font-weight: 700; color: #1e293b; margin: 12px 0 6px; font-size: 14px; }
   @media print { body { padding: 16px; } .header { page-break-after: avoid; } .section { page-break-inside: avoid; } ${PDF_PAGE_MARGIN_BOTTOM} }
   ${PDF_PRINT_FOOTER_CSS}
 </style>

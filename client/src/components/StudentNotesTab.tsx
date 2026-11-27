@@ -1,6 +1,6 @@
 import { useState, useEffect, useMemo } from 'react';
 import {
-  BookOpen, Loader2, FileDown, TrendingUp, GraduationCap,
+  BookOpen, Loader2, FileDown, TrendingUp, GraduationCap, X,
 } from 'lucide-react';
 import {
   evaluationsApi, studentsApi, compensationsApi, hasActiveMeasures, compensationSummary,
@@ -30,6 +30,9 @@ export default function StudentNotesTab({ studentId, classId, yearName, onError 
   const [compensations, setCompensations] = useState<CompensationItem[]>([]);
   const [student, setStudent] = useState<StudentItem | null>(null);
   const [loading, setLoading] = useState(true);
+  // YP-65 : choix du semestre pour l'export PDF ('all' = année complète).
+  const [semModalOpen, setSemModalOpen] = useState(false);
+  const [semChoice, setSemChoice] = useState<1 | 2 | 'all'>('all');
 
   useEffect(() => {
     let cancelled = false;
@@ -102,7 +105,8 @@ export default function StudentNotesTab({ studentId, classId, yearName, onError 
 
   function exportPdf() {
     if (!student) return;
-    const semHtml = SEMESTERS.map((sem) => {
+    const semesters = semChoice === 'all' ? SEMESTERS : [semChoice];
+    const semHtml = semesters.map((sem) => {
       const a = averages[sem];
       if (!a || Object.keys(a.disciplines).length === 0) return '';
       const discRows = Object.entries(a.disciplines).sort(([x], [y]) => x.localeCompare(y)).map(([disc, pair]) => {
@@ -134,9 +138,10 @@ export default function StudentNotesTab({ studentId, classId, yearName, onError 
 
     const w = window.open('', '_blank');
     if (!w) return;
+    const titleSuffix = semChoice === 'all' ? 'Année complète' : semesterLabel(semChoice);
     w.document.write(`<!DOCTYPE html>
 <html lang="fr"><head><meta charset="UTF-8">
-<title>Évaluations - ${student.lastname} ${student.firstname}</title>
+<title>Évaluations - ${titleSuffix}</title>
 <style>
   * { margin: 0; padding: 0; box-sizing: border-box; }
   body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; color: #1e293b; padding: 24px; max-width: 700px; margin: 0 auto; }
@@ -163,7 +168,7 @@ export default function StudentNotesTab({ studentId, classId, yearName, onError 
 </style>
 </head><body>
   <img src="${window.location.origin}/Yxoria_Plan.png" alt="Yxoria Plan" style="width:88px;height:88px;object-fit:contain;display:block;margin-bottom:14px">
-  <h1>Évaluations</h1>
+  <h1>Évaluations — ${titleSuffix}</h1>
   <div class="meta">${student.lastname} ${student.firstname} — Année: ${yearName}</div>
   <div class="export-date">Exporté le ${new Date().toLocaleDateString('fr-FR')} · maxpad.ch</div>
   ${semHtml || '<p style="color:#94a3b8">Aucun résultat enregistré.</p>'}
@@ -200,12 +205,42 @@ export default function StudentNotesTab({ studentId, classId, yearName, onError 
       <div className="flex items-center justify-between">
         <h3 className="text-lg font-bold text-slate-900">Moyennes par semestre</h3>
         <button
-          onClick={exportPdf}
+          onClick={() => setSemModalOpen(true)}
           className="inline-flex items-center gap-2 rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-600 transition hover:bg-slate-50"
         >
           <FileDown className="h-4 w-4" /> PDF Évaluations
         </button>
       </div>
+
+      {semModalOpen && (
+        <div className="fixed inset-0 z-[200] flex items-center justify-center p-4">
+          <div className="absolute inset-0 bg-slate-900/50 backdrop-blur-sm" onClick={() => setSemModalOpen(false)} />
+          <div className="relative w-full max-w-sm rounded-2xl bg-white p-6 shadow-2xl">
+            <div className="mb-4 flex items-center justify-between">
+              <h3 className="text-lg font-semibold text-slate-900">Choisir le semestre</h3>
+              <button onClick={() => setSemModalOpen(false)} className="text-slate-400 hover:text-slate-600"><X className="h-5 w-5" /></button>
+            </div>
+            <div className="space-y-2">
+              {([1, 2, 'all'] as const).map((opt) => (
+                <label key={String(opt)} className="flex cursor-pointer items-center gap-3 rounded-lg px-3 py-2 text-sm transition hover:bg-slate-50">
+                  <input
+                    type="radio"
+                    name="sem-choice"
+                    checked={semChoice === opt}
+                    onChange={() => setSemChoice(opt)}
+                    className="h-4 w-4 border-slate-300 text-primary-600 focus:ring-primary-400"
+                  />
+                  <span className="text-slate-700">{opt === 'all' ? 'Les deux semestres' : semesterLabel(opt)}</span>
+                </label>
+              ))}
+            </div>
+            <div className="mt-5 flex items-center justify-end gap-2">
+              <button onClick={() => setSemModalOpen(false)} className="rounded-lg border border-slate-200 px-4 py-2 text-sm text-slate-600 transition hover:bg-slate-50">Annuler</button>
+              <button onClick={() => { setSemModalOpen(false); exportPdf(); }} className="rounded-lg bg-primary-600 px-4 py-2 text-sm font-medium text-white transition hover:bg-primary-700">Générer le PDF</button>
+            </div>
+          </div>
+        </div>
+      )}
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         {SEMESTERS.map((sem) => {
