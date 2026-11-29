@@ -22,7 +22,8 @@ const EXCEPTION_TYPES = [
   { value: 'training', label: 'Formation continue', color: '#6366f1', icon: '📚' },
   { value: 'pedagogical_leave', label: 'Congé pédagogique', color: '#06b6d4', icon: '📝' },
   { value: 'substitution', label: 'Remplacement', color: '#f97316', icon: '🔄' },
-  { value: 'other', label: 'Autre', color: '#64748b', icon: '✏️' },
+  { value: 'sports_afternoon', label: 'Après-midi sportif', color: '#22c55e', icon: '⚽' },
+  { value: 'other', label: 'Autre (personnalisable)', color: '#64748b', icon: '✏️' },
 ] as const;
 
 const COLOR_PALETTE = [
@@ -394,13 +395,21 @@ export default function ScheduleExceptionsPage() {
                   ))}
                 </div>
                 {form.type === 'other' && (
-                  <input
-                    type="text"
-                    value={form.custom_type}
-                    onChange={(e) => updateForm('custom_type', e.target.value)}
-                    placeholder="Nom du type personnalisé..."
-                    className="mt-2 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-700 focus:border-primary-400 focus:outline-none focus:ring-1 focus:ring-primary-400"
-                  />
+                  <div className="mt-2 rounded-lg border border-slate-200 bg-slate-50 p-3">
+                    <label className="block text-xs font-medium text-slate-600 mb-1.5">
+                      Votre raison personnalisée <span className="text-danger-500">*</span>
+                    </label>
+                    <input
+                      type="text"
+                      value={form.custom_type}
+                      onChange={(e) => updateForm('custom_type', e.target.value)}
+                      placeholder="Saisissez votre raison personnalisée..."
+                      className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700 focus:border-primary-400 focus:outline-none focus:ring-1 focus:ring-primary-400"
+                    />
+                    <p className="mt-1.5 text-xs text-slate-500">
+                      Cette raison remplacera « Autre » dans l'affichage de l'exception.
+                    </p>
+                  </div>
                 )}
               </div>
 
