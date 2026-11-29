@@ -5,6 +5,7 @@ import {
   BookOpen, Users, ArrowLeft, ChevronRight, CheckCircle2, AlertCircle,
   Circle, XCircle, Wand2, Table as TableIcon, List as ListIcon,
   User, UsersRound, CheckSquare, Layers, Folder, ClipboardList,
+  Check, Loader2,
 } from 'lucide-react';
 import AppLayout from '@/components/AppLayout';
 import PerObjectiveSelect from '@/components/PerObjectiveSelect';
@@ -138,6 +139,7 @@ export default function TrackingPage() {
   const [filterTeamMember, setFilterTeamMember] = useState('');
 
   const [includeMissingInPdf, setIncludeMissingInPdf] = useState(true);
+  const [savingHwId, setSavingHwId] = useState<number | null>(null);
 
   const loadClasses = useCallback(async () => {
     try {
@@ -225,6 +227,25 @@ export default function TrackingPage() {
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [searchParams]);
+
+  // YP-69 : validation d'un devoir depuis les Suivis — met à jour le tracking du devoir
+  // (même source de vérité que Devoirs → Suivi des devoirs), sans copie ni cache.
+  async function markMissingDone(hw: MissingHomework) {
+    if (!selectedClassId || !selectedStudentId || savingHwId !== null) return;
+    setSavingHwId(hw.id);
+    try {
+      const weekHws = await homeworkApi.list({ class_id: selectedClassId, week_start: hw.week_start });
+      const target = weekHws.find((h) => h.id === hw.id);
+      if (target) {
+        const newTracking = target.tracking.some((t) => t.student_id === selectedStudentId)
+          ? target.tracking.map((t) => t.student_id === selectedStudentId ? { ...t, status: 'done' as const } : t)
+          : [...target.tracking, { student_id: selectedStudentId, status: 'done' as const }];
+        await homeworkApi.update(hw.id, { tracking: newTracking });
+      }
+      await loadMissingHomeworks();
+    } catch { /* ignore */ }
+    finally { setSavingHwId(null); }
+  }
 
   function handleSelectClass(id: number) {
     setSelectedClassId(id);
@@ -1606,7 +1627,18 @@ ${pdfPrintFooterHtml()}
                                 <div className="text-sm font-medium text-slate-800">{disc}</div>
                                 <div className="text-xs text-slate-500">{hw.content} · Semaine du {hw.week_start}</div>
                               </div>
-                              {renderStatusBadge('not_submitted', '')}
+                              <div className="flex flex-wrap items-center justify-end gap-2">
+                                {renderStatusBadge('not_submitted', '')}
+                                <button
+                                  onClick={() => markMissingDone(hw)}
+                                  disabled={savingHwId === hw.id}
+                                  className="inline-flex items-center gap-1 rounded-full bg-green-100 px-3 py-1 text-xs font-medium text-green-700 transition hover:bg-green-200 disabled:cursor-not-allowed disabled:opacity-60"
+                                  title="Marquer comme rendu — la mise à jour est visible dans Devoirs → Suivi des devoirs"
+                                >
+                                  {savingHwId === hw.id ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Check className="h-3.5 w-3.5" />}
+                                  Marquer comme rendu
+                                </button>
+                              </div>
                             </div>
                           );
                         })}
