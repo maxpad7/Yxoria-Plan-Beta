@@ -236,6 +236,9 @@ export default function HomeworkPage() {
                             <span className="text-[10px] text-slate-400">{hw.day_of_week}</span>
                             <TypeIcon className="h-3.5 w-3.5 text-slate-500" />
                             <span className="text-xs font-semibold text-slate-700 truncate max-w-[90px]">{hw.discipline === 'Autres' && hw.custom_discipline ? hw.custom_discipline : hw.discipline}</span>
+                            {hw.content && hw.content.trim() && (
+                              <span className="text-[11px] font-bold text-slate-900 max-w-[90px] leading-snug whitespace-normal line-clamp-2">{hw.content.trim()}</span>
+                            )}
                             <button onClick={() => toggleAllTracking(hw.id)}
                               className={`mt-0.5 inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-medium transition ${allDone ? 'bg-green-100 text-green-700 hover:bg-green-200' : 'bg-slate-100 text-slate-500 hover:bg-slate-200'}`}
                               title={allDone ? 'Tout décocher' : 'Valider tout le monde'}>
