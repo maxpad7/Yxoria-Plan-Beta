@@ -776,7 +776,7 @@ export function DiffTab(props: DiffTabProps) {
       ? `<div class="missing-section"><div class="missing-title">Devoirs manquants</div>${missingHomeworks.map((hw) => {
           const typeInfo = HOMEWORK_TYPES.find((t) => t.value === hw.homework_type);
           const disc = hw.discipline === OTHER_DISCIPLINE && hw.custom_discipline ? hw.custom_discipline : hw.discipline;
-          return `<div class="missing-item"><div class="missing-disc">${typeInfo?.label ?? ''} — ${disc}</div><div class="missing-week">Semaine du ${formatWeekRangeFromStr(hw.week_start)}</div><div class="missing-status">❌ Non rendu</div></div>`;
+          return `<div class="missing-item"><div class="missing-main"><div class="missing-disc">${typeInfo?.label ?? ''} — ${disc}</div>${hw.content && hw.content.trim() ? `<div class="missing-content">${hw.content.trim().replace(/</g, '&lt;')}</div>` : ''}</div><div class="missing-week">Semaine du ${formatWeekRangeFromStr(hw.week_start)}</div><div class="missing-status">❌ Non rendu</div></div>`;
         }).join('')}</div>`
       : '';
 
@@ -792,7 +792,7 @@ export function DiffTab(props: DiffTabProps) {
     if (studentOptions.parent_signature) studentOptionsHtml += signatureLineHtml('Signature des parents :');
 
     const html = `<!DOCTYPE html><html lang="fr"><head><meta charset="UTF-8"><title>Devoirs - ${selectedStudent.firstname} ${selectedStudent.lastname}</title>
-<style>${PDF_CSS}.missing-section{margin-top:16px;padding:12px;border:1px solid #fbbf24;border-radius:8px;background:#fffbeb}.missing-title{font-size:14px;font-weight:700;color:#92400e;margin-bottom:8px}.missing-item{display:flex;justify-content:space-between;align-items:center;padding:6px 0;border-bottom:1px solid #fef3c7}.missing-item:last-child{border-bottom:none}.missing-disc{font-size:13px;font-weight:600;color:#334155}.missing-week{font-size:11px;color:#64748b}.missing-status{font-size:11px;font-weight:600;color:#dc2626}</style></head><body><img src="${window.location.origin}/Yxoria_Plan.png" alt="Yxoria Plan" style="width:88px;height:88px;object-fit:contain;display:block;margin-bottom:14px"><div class="header"><h1>Devoirs de ${selectedStudent.firstname} ${selectedStudent.lastname}</h1><div class="meta">${selectedClassName} | ${activeYearName} | ${formatWeekRange(weekStart)}</div></div>${daysHtml}${missingHtml}${remarksHtml}${studentOptionsHtml}${pdfPrintFooterHtml()}</body></html>`;
+<style>${PDF_CSS}.missing-section{margin-top:16px;padding:12px;border:1px solid #fbbf24;border-radius:8px;background:#fffbeb}.missing-title{font-size:14px;font-weight:700;color:#92400e;margin-bottom:8px}.missing-item{display:flex;justify-content:space-between;align-items:center;padding:6px 0;border-bottom:1px solid #fef3c7}.missing-item:last-child{border-bottom:none}.missing-main{min-width:0}.missing-disc{font-size:13px;font-weight:600;color:#334155}.missing-content{font-size:12.5px;font-weight:700;color:#0f172a;margin-top:1px}.missing-week{font-size:11px;color:#64748b}.missing-status{font-size:11px;font-weight:600;color:#dc2626}</style></head><body><img src="${window.location.origin}/Yxoria_Plan.png" alt="Yxoria Plan" style="width:88px;height:88px;object-fit:contain;display:block;margin-bottom:14px"><div class="header"><h1>Devoirs de ${selectedStudent.firstname} ${selectedStudent.lastname}</h1><div class="meta">${selectedClassName} | ${activeYearName} | ${formatWeekRange(weekStart)}</div></div>${daysHtml}${missingHtml}${remarksHtml}${studentOptionsHtml}${pdfPrintFooterHtml()}</body></html>`;
     openPrintWindow(html);
   }
 
@@ -854,8 +854,10 @@ export function DiffTab(props: DiffTabProps) {
                   <div className="flex items-center gap-2">
                     <TypeIcon className="h-4 w-4 text-slate-500" />
                     <div>
-                      <div className="text-sm font-medium text-slate-800">{disc}</div>
-                      <div className="text-xs text-slate-500">{hw.content}</div>
+                      <div className="text-sm font-medium text-slate-800">{[typeInfo?.label, disc].filter(Boolean).join(' — ')}</div>
+                      {hw.content && hw.content.trim() && (
+                        <div className="text-sm font-semibold text-slate-900">{hw.content.trim()}</div>
+                      )}
                     </div>
                   </div>
                   <div className="text-right">
