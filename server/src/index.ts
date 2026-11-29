@@ -37,6 +37,7 @@ import userPreferenceRoutes from './routes/user-preferences.js';
 import userAliasRoutes from './routes/user-aliases.js';
 import replacementReportRoutes from './routes/replacement-reports.js';
 import userBackupRoutes from './routes/user-backup.js';
+import studentCapabilityRoutes from './routes/student-capabilities.js';
 import prisma from './lib/prisma.js';
 import { startAutoBackupScheduler } from './lib/backup-scheduler.js';
 import { startUserAutoBackupScheduler } from './lib/user-backup-scheduler.js';
@@ -88,6 +89,7 @@ app.use('/api/user-preferences', userPreferenceRoutes);
 app.use('/api/user-aliases', userAliasRoutes);
 app.use('/api/replacement-reports', replacementReportRoutes);
 app.use('/api/user-backup', userBackupRoutes);
+app.use('/api/student-capabilities', studentCapabilityRoutes);
 
 // Serve React static files in production (single-service deploy)
 if (isProduction) {

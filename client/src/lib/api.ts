@@ -543,6 +543,56 @@ export const studentSupportsApi = {
     request<ApiResponse>(`/student-supports/${id}`, { method: 'DELETE' }),
 };
 
+// YP-68 : bilans des capacités transversales du dossier élève
+export interface StudentCapabilityReportItem {
+  id: number;
+  user_id: number;
+  school_year_id: number | null;
+  student_id: number;
+  semester: number;
+  report_date: string;
+  author: string;
+  communication: string;
+  collaboration: string;
+  critical_thinking: string;
+  reflective_approach: string;
+  learning_strategies: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface StudentCapabilityReportBody {
+  school_year_id?: number | null;
+  student_id: number;
+  semester?: number;
+  report_date: string;
+  author?: string;
+  communication?: string;
+  collaboration?: string;
+  critical_thinking?: string;
+  reflective_approach?: string;
+  learning_strategies?: string;
+}
+
+export const studentCapabilitiesApi = {
+  list: (params?: { student_id?: number; school_year_id?: number }) => {
+    const qs = new URLSearchParams();
+    if (params?.student_id) qs.set('student_id', String(params.student_id));
+    if (params?.school_year_id) qs.set('school_year_id', String(params.school_year_id));
+    const query = qs.toString();
+    return request<StudentCapabilityReportItem[]>(`/student-capabilities${query ? `?${query}` : ''}`);
+  },
+
+  create: (body: StudentCapabilityReportBody) =>
+    request<StudentCapabilityReportItem>('/student-capabilities', { method: 'POST', body: JSON.stringify(body) }),
+
+  update: (id: number, body: Partial<StudentCapabilityReportBody>) =>
+    request<StudentCapabilityReportItem>(`/student-capabilities/${id}`, { method: 'PUT', body: JSON.stringify(body) }),
+
+  delete: (id: number) =>
+    request<ApiResponse>(`/student-capabilities/${id}`, { method: 'DELETE' }),
+};
+
 export const plansApi = {
   list: (classId?: number) =>
     request<ClassPlanItem[]>(classId ? `/plans?class_id=${classId}` : '/plans'),

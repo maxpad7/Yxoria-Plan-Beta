@@ -13,6 +13,7 @@ import {
   classesApi, studentsApi, studentContactsApi, studentSupportsApi,
   passationApi, interviewsApi, evaluationsApi, observationsApi, absencesApi,
   compensationsApi, hasActiveMeasures, compensationSummary, gradeHasScore, gradeStatusLabel,
+  studentCapabilitiesApi, type StudentCapabilityReportItem, schoolYearsApi, type SchoolYearItem,
   type ClassItem, type StudentItem, type StudentContactItem, type StudentContactBody,
   type StudentSupportItem, type StudentSupportBody, type InterviewItem,
   type PassationFile, type StudentArchiveSummary, type StudentArchiveDetail,
@@ -29,6 +30,7 @@ import {
 } from '@/lib/student-synthesis';
 import { ArchivesTab, ImportPassationModal } from '@/components/PassationComponents';
 import StudentNotesTab from '@/components/StudentNotesTab';
+import CapacitesTab from '@/components/CapacitesTab';
 import StudentSynthesisTab from '@/components/StudentSynthesisTab';
 import ClassListModal from '@/components/ClassListModal';
 import TrombinoscopeModal from '@/components/TrombinoscopeModal';
@@ -48,7 +50,7 @@ const RELATIONSHIP_OPTIONS = [
   'Autre',
 ];
 
-type DossierTab = 'info' | 'sport' | 'family' | 'supports' | 'archives' | 'notes' | 'entretiens' | 'synthese';
+type DossierTab = 'info' | 'sport' | 'family' | 'supports' | 'archives' | 'notes' | 'entretiens' | 'synthese' | 'capacites';
 
 const SWIMMING_LEVELS = ['Non-nageur', 'Faible', 'Moyen', 'Avancé'];
 const SKI_LEVELS = ['Non-skieur', 'Faible', 'Moyen', 'Avancé', 'Snowboard'];
@@ -497,7 +499,8 @@ function StudentDossier({
       const needEvaluations = keys.includes('evaluations') || keys.includes('bulletin') || keys.includes('synthese');
       const needObservations = keys.includes('observations') || keys.includes('synthese');
       const needAbsences = keys.includes('synthese');
-      const [evs, obs, abs, comps] = await Promise.all([
+      const needCapacites = keys.includes('capacites');
+      const [evs, obs, abs, comps, caps, years] = await Promise.all([
         needEvaluations
           ? evaluationsApi.list(schoolYearId ? { school_year_id: schoolYearId } : undefined).catch(() => [])
           : Promise.resolve([]),
@@ -510,6 +513,12 @@ function StudentDossier({
         keys.includes('evaluations')
           ? compensationsApi.list({ student_id: student.id }).catch(() => [])
           : Promise.resolve([]),
+        needCapacites
+          ? studentCapabilitiesApi.list({ student_id: student.id }).catch(() => [])
+          : Promise.resolve([]),
+        needCapacites
+          ? schoolYearsApi.list().catch(() => [])
+          : Promise.resolve([]),
       ]);
       exportDossierPdf(
         infoForm, contacts, supports, interviews, classItem, yearName, keys,
@@ -518,6 +527,8 @@ function StudentDossier({
           observations: obs as ObservationItem[],
           absences: abs as AbsenceItem[],
           compensations: (comps as CompensationItem[]).filter(hasActiveMeasures),
+          capabilityReports: caps as StudentCapabilityReportItem[],
+          schoolYears: years as SchoolYearItem[],
         },
       );
       setExportModalOpen(false);
@@ -608,6 +619,7 @@ function StudentDossier({
         <TabButton active={tab === 'supports'} onClick={() => setTab('supports')} icon={<Shield className="h-4 w-4" />} label="Suivis" badge={supports.filter((s) => s.enabled).length} />
         <TabButton active={tab === 'notes'} onClick={() => setTab('notes')} icon={<GraduationCap className="h-4 w-4" />} label="Évaluations" />
         <TabButton active={tab === 'entretiens'} onClick={() => setTab('entretiens')} icon={<Handshake className="h-4 w-4" />} label="Entretiens" badge={interviews.length} />
+        <TabButton active={tab === 'capacites'} onClick={() => setTab('capacites')} icon={<Sparkles className="h-4 w-4" />} label="Capacités transversales" />
         <TabButton active={tab === 'archives'} onClick={() => setTab('archives')} icon={<Archive className="h-4 w-4" />} label="Archives" />
       </div>
 
@@ -663,6 +675,9 @@ function StudentDossier({
               contacts={contacts}
               onError={onError}
             />
+          )}
+          {tab === 'capacites' && (
+            <CapacitesTab studentId={student.id} schoolYearId={schoolYearId} onError={onError} />
           )}
         </>
       )}
@@ -1693,7 +1708,7 @@ function StudentFormModal({
 // ============================================================
 
 // YP-57 : rubriques exportables, dans l’ordre imposé du PDF.
-type DossierSectionKey = 'identite' | 'parents' | 'sante' | 'suivis' | 'observations' | 'evaluations' | 'bulletin' | 'synthese' | 'entretiens';
+type DossierSectionKey = 'identite' | 'parents' | 'sante' | 'suivis' | 'observations' | 'evaluations' | 'bulletin' | 'synthese' | 'entretiens' | 'capacites';
 
 const DOSSIER_EXPORT_SECTIONS: { key: DossierSectionKey; label: string }[] = [
   { key: 'identite', label: 'Fiche d’identité de l’élève' },
@@ -1705,6 +1720,7 @@ const DOSSIER_EXPORT_SECTIONS: { key: DossierSectionKey; label: string }[] = [
   { key: 'bulletin', label: 'Bulletin de notes' },
   { key: 'synthese', label: 'Synthèse de l’élève' },
   { key: 'entretiens', label: 'Entretiens' },
+  { key: 'capacites', label: 'Capacités transversales' },
 ];
 
 // Libellés de validation des observations (même référence que la page Observations).
@@ -1793,6 +1809,8 @@ interface DossierExportData {
   observations: ObservationItem[];
   absences: AbsenceItem[];
   compensations: CompensationItem[];
+  capabilityReports: StudentCapabilityReportItem[];
+  schoolYears: SchoolYearItem[];
 }
 
 function exportDossierPdf(
@@ -2029,6 +2047,39 @@ function exportDossierPdf(
             </div>`).join('')}
     </div>` : '';
 
+  // YP-68 : bilans des capacités transversales (un bloc par bilan, du plus récent au plus ancien).
+  const capacitesHtml = has('capacites') ? (() => {
+    const yearNameOf = (id: number | null) => {
+      if (!id) return yearName;
+      return data.schoolYears.find((y) => y.id === id)?.name ?? yearName;
+    };
+    const capLabels: [string, string][] = [
+      ['communication', 'Communication'],
+      ['collaboration', 'Collaboration'],
+      ['critical_thinking', 'Pensée critique'],
+      ['reflective_approach', 'Démarche réflexive'],
+      ['learning_strategies', 'Stratégies d’apprentissage'],
+    ];
+    const sortedCaps = [...data.capabilityReports].sort((a, b) =>
+      (b.report_date ?? '').localeCompare(a.report_date ?? '') || b.id - a.id);
+    return `
+      <div class="section">
+        <div class="section-title">Capacités transversales</div>
+        ${sortedCaps.length === 0
+          ? '<p class="empty">Aucun bilan enregistré.</p>'
+          : sortedCaps.map((rep) => `
+              <div class="contact-card" style="page-break-inside: avoid;">
+                <p><strong>Année scolaire ${esc(yearNameOf(rep.school_year_id))} — Semestre ${rep.semester === 2 ? 2 : 1}</strong></p>
+                <p class="sub">${esc(fmtDate(rep.report_date))}${rep.author ? ` · ${esc(rep.author)}` : ''}</p>
+                ${capLabels.map(([key, label]) => `
+                  <div style="margin-top:8px;">
+                    <p style="font-weight:700;font-size:12px;color:#475569;text-transform:uppercase;">${esc(label)}</p>
+                    <div class="block">${esc((rep as unknown as Record<string, string>)[key] || '—')}</div>
+                  </div>`).join('')}
+              </div>`).join('')}
+      </div>`;
+  })() : '';
+
   const sectionsHtml = [
     has('identite') ? `
   <div class="section">
@@ -2067,6 +2118,7 @@ function exportDossierPdf(
     bulletinHtml,
     synthesisHtml,
     interviewsHtml,
+    capacitesHtml,
   ].join('');
 
   const w = window.open('', '_blank');

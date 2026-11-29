@@ -53,6 +53,7 @@ interface PassationFile {
   evaluations: any[];
   absences: any[];
   documents: any[];
+  capability_reports: any[];
   notes?: any[];
   summary: {
     observations: number;
@@ -160,7 +161,7 @@ router.get('/:studentId/export', async (req: AuthedRequest, res: Response) => {
       return res.status(403).json({ error: 'Accès non autorisé' });
     }
 
-    const [contacts, supports, observations, trackings, evaluations, absences, documents, compensations] = await Promise.all([
+    const [contacts, supports, observations, trackings, evaluations, absences, documents, compensations, capabilityReports] = await Promise.all([
       prisma.studentContact.findMany({ where: { student_id: studentId } }),
       prisma.studentSupport.findMany({ where: { student_id: studentId } }),
       prisma.observation.findMany({ where: { student_id: studentId } }),
@@ -169,6 +170,7 @@ router.get('/:studentId/export', async (req: AuthedRequest, res: Response) => {
       prisma.absence.findMany({ where: { student_id: studentId } }),
       (prisma as any).studentDocument.findMany({ where: { student_id: studentId, archive_id: null } }),
       prisma.compensation.findMany({ where: { student_id: studentId } }),
+      prisma.studentCapabilityReport.findMany({ where: { student_id: studentId } }),
     ]);
 
     // Fetch grades for each evaluation
@@ -232,6 +234,7 @@ router.get('/:studentId/export', async (req: AuthedRequest, res: Response) => {
       notes: computeNotesAverages(evalsWithGrades, studentId),
       absences: absences.map((a: any) => ({ ...a, created_at: serializeDate(a.created_at), updated_at: serializeDate(a.updated_at) })),
       documents: documents.map((d: any) => ({ ...d, created_at: serializeDate(d.created_at), updated_at: serializeDate(d.updated_at) })),
+      capability_reports: capabilityReports.map((r: any) => ({ ...r, created_at: serializeDate(r.created_at), updated_at: serializeDate(r.updated_at) })),
       summary: {
         observations: observations.length,
         trackings: trackings.length,
@@ -360,7 +363,26 @@ router.post('/import', async (req: AuthedRequest, res: Response) => {
       });
     }
 
-    // 4. Create the archive with all historical pedagogical data
+    // 5. Import capability reports (historique complet des bilans)
+    for (const rep of passation.capability_reports ?? []) {
+      await prisma.studentCapabilityReport.create({
+        data: {
+          user_id: req.user!.userId,
+          school_year_id: cls.school_year_id ?? null,
+          student_id: newStudent.id,
+          semester: rep.semester === 2 ? 2 : 1,
+          report_date: rep.report_date ?? '',
+          author: rep.author ?? '',
+          communication: rep.communication ?? '',
+          collaboration: rep.collaboration ?? '',
+          critical_thinking: rep.critical_thinking ?? '',
+          reflective_approach: rep.reflective_approach ?? '',
+          learning_strategies: rep.learning_strategies ?? '',
+        },
+      });
+    }
+
+    // 6. Create the archive with all historical pedagogical data
     const archiveData = {
       observations: passation.observations ?? [],
       trackings: passation.trackings ?? [],
@@ -368,6 +390,7 @@ router.post('/import', async (req: AuthedRequest, res: Response) => {
       absences: passation.absences ?? [],
       compensations: passation.compensations ?? [],
       supports: (passation.supports ?? []).filter((x: any) => !x.enabled),
+      capability_reports: passation.capability_reports ?? [],
       notes: passation.notes ?? [],
     };
 

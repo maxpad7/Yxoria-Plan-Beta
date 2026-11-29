@@ -1930,6 +1930,77 @@ class MemoryStudentSupportModel {
   }
 }
 
+// YP-68 : bilans des capacités transversales (stockage en mémoire, dev sans base)
+export interface StudentCapabilityReportRecord {
+  id: number;
+  user_id: number;
+  school_year_id: number | null;
+  student_id: number;
+  semester: number;
+  report_date: string;
+  author: string;
+  communication: string;
+  collaboration: string;
+  critical_thinking: string;
+  reflective_approach: string;
+  learning_strategies: string;
+  created_at: Date;
+  updated_at: Date;
+}
+
+class MemoryStudentCapabilityReportModel {
+  private records: Map<number, StudentCapabilityReportRecord> = new Map();
+  private nextId = 1;
+
+  async findMany(args?: {
+    where?: { user_id?: number; student_id?: number; school_year_id?: number };
+  }): Promise<StudentCapabilityReportRecord[]> {
+    let results = Array.from(this.records.values());
+    if (args?.where?.user_id !== undefined) results = results.filter((r) => r.user_id === args.where!.user_id);
+    if (args?.where?.student_id !== undefined) results = results.filter((r) => r.student_id === args.where!.student_id);
+    if (args?.where?.school_year_id !== undefined) results = results.filter((r) => r.school_year_id === args.where!.school_year_id);
+    return results;
+  }
+
+  async findUnique({ where }: { where: { id?: number } }): Promise<StudentCapabilityReportRecord | null> {
+    if (where.id !== undefined) return this.records.get(where.id) ?? null;
+    return null;
+  }
+
+  async create({ data }: { data: Omit<StudentCapabilityReportRecord, 'id' | 'created_at' | 'updated_at'> }): Promise<StudentCapabilityReportRecord> {
+    const id = this.nextId++;
+    const now = new Date();
+    const record: StudentCapabilityReportRecord = { id, ...data, created_at: now, updated_at: now };
+    this.records.set(id, record);
+    return record;
+  }
+
+  async update({ where, data }: { where: { id: number }; data: Partial<Omit<StudentCapabilityReportRecord, 'id' | 'created_at' | 'updated_at'>> }): Promise<StudentCapabilityReportRecord> {
+    const record = this.records.get(where.id);
+    if (!record) throw new Error('Record not found');
+    const updated: StudentCapabilityReportRecord = { ...record, ...data, updated_at: new Date() };
+    this.records.set(record.id, updated);
+    return updated;
+  }
+
+  async delete({ where }: { where: { id: number } }): Promise<StudentCapabilityReportRecord> {
+    const record = this.records.get(where.id);
+    if (!record) throw new Error('Record not found');
+    this.records.delete(record.id);
+    return record;
+  }
+
+  async deleteMany({ where }: { where: { student_id?: number } }): Promise<{ count: number }> {
+    let count = 0;
+    if (where.student_id !== undefined) {
+      for (const [id, record] of this.records) {
+        if (record.student_id === where.student_id) { this.records.delete(id); count++; }
+      }
+    }
+    return { count };
+  }
+}
+
 export interface CompensationRecord {
   id: number;
   user_id: number;
@@ -3395,6 +3466,7 @@ export interface MemoryPrismaClient {
   userAlias: MemoryUserAliasModel;
   aliasLoginLog: MemoryAliasLoginLogModel;
   replacementReport: MemoryReplacementReportModel;
+  studentCapabilityReport: MemoryStudentCapabilityReportModel;
 }
 
 export function createMemoryClient(): MemoryPrismaClient {
@@ -3438,6 +3510,7 @@ export function createMemoryClient(): MemoryPrismaClient {
     userAlias: withGenericCrud(new MemoryUserAliasModel()),
     aliasLoginLog: withGenericCrud(new MemoryAliasLoginLogModel()),
     replacementReport: withGenericCrud(new MemoryReplacementReportModel()),
+    studentCapabilityReport: withGenericCrud(new MemoryStudentCapabilityReportModel()),
     $connect: async () => {},
     $disconnect: async () => {},
   };
