@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import {
-  Calendar, Clock, Loader2, X, Users, Printer, FileDown, Plus, Handshake,
+  Calendar, Clock, Loader2, X, Users, FileDown, Plus, Handshake,
   LayoutGrid, CalendarDays, Filter, CalendarClock,
 } from 'lucide-react';
 import AppLayout from '@/components/AppLayout';
@@ -175,10 +175,6 @@ export default function SchedulePage() {
     }));
   }
 
-  function handlePrint() {
-    window.print();
-  }
-
   function handleExportPDF() {
     openSchedulePdf({
       title: 'Mon emploi du temps',
@@ -260,13 +256,6 @@ export default function SchedulePage() {
           >
             <Plus className="h-4 w-4" />
             Nouvel horaire
-          </button>
-          <button
-            onClick={handlePrint}
-            className="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-4 py-2.5 text-sm font-medium text-slate-700 shadow-sm transition hover:bg-slate-50"
-          >
-            <Printer className="h-4 w-4" />
-            Imprimer
           </button>
           <button
             onClick={handleExportPDF}
