@@ -1938,6 +1938,7 @@ export interface StudentCapabilityReportRecord {
   student_id: number;
   semester: number;
   report_date: string;
+  title: string;
   author: string;
   communication: string;
   collaboration: string;

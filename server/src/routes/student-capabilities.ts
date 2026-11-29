@@ -12,6 +12,7 @@ interface CapabilityReportBody {
   student_id?: number;
   semester?: number;
   report_date?: string;
+  title?: string;
   author?: string;
   communication?: string;
   collaboration?: string;
@@ -85,6 +86,7 @@ router.post('/', async (req: AuthedRequest, res: Response) => {
         student_id: body.student_id,
         semester,
         report_date: body.report_date,
+        title: body.title ?? '',
         author: body.author ?? '',
         communication: body.communication ?? '',
         collaboration: body.collaboration ?? '',
@@ -117,6 +119,7 @@ router.put('/:id', async (req: AuthedRequest, res: Response) => {
       data: {
         ...(body.semester !== undefined && { semester: body.semester === 2 ? 2 : 1 }),
         ...(body.report_date !== undefined && { report_date: body.report_date }),
+        ...(body.title !== undefined && { title: body.title }),
         ...(body.author !== undefined && { author: body.author }),
         ...(body.communication !== undefined && { communication: body.communication }),
         ...(body.collaboration !== undefined && { collaboration: body.collaboration }),

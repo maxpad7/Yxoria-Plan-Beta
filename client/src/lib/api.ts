@@ -551,6 +551,7 @@ export interface StudentCapabilityReportItem {
   student_id: number;
   semester: number;
   report_date: string;
+  title: string;
   author: string;
   communication: string;
   collaboration: string;
@@ -566,6 +567,7 @@ export interface StudentCapabilityReportBody {
   student_id: number;
   semester?: number;
   report_date: string;
+  title?: string;
   author?: string;
   communication?: string;
   collaboration?: string;

@@ -372,6 +372,7 @@ router.post('/import', async (req: AuthedRequest, res: Response) => {
           student_id: newStudent.id,
           semester: rep.semester === 2 ? 2 : 1,
           report_date: rep.report_date ?? '',
+          title: rep.title ?? '',
           author: rep.author ?? '',
           communication: rep.communication ?? '',
           collaboration: rep.collaboration ?? '',

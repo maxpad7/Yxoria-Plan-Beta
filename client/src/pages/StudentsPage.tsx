@@ -677,7 +677,7 @@ function StudentDossier({
             />
           )}
           {tab === 'capacites' && (
-            <CapacitesTab studentId={student.id} schoolYearId={schoolYearId} onError={onError} />
+            <CapacitesTab studentId={student.id} schoolYearId={schoolYearId} studentName={`${student.lastname} ${student.firstname}`} onError={onError} />
           )}
         </>
       )}
@@ -2070,6 +2070,7 @@ function exportDossierPdf(
           : sortedCaps.map((rep) => `
               <div class="contact-card" style="page-break-inside: avoid;">
                 <p><strong>Année scolaire ${esc(yearNameOf(rep.school_year_id))} — Semestre ${rep.semester === 2 ? 2 : 1}</strong></p>
+                ${rep.title ? `<p><strong>${esc(rep.title)}</strong></p>` : ''}
                 <p class="sub">${esc(fmtDate(rep.report_date))}${rep.author ? ` · ${esc(rep.author)}` : ''}</p>
                 ${capLabels.map(([key, label]) => `
                   <div style="margin-top:8px;">

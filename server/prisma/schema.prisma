@@ -850,6 +850,7 @@ model StudentCapabilityReport {
   student_id     Int
   semester       Int      @default(1)
   report_date    String   @db.VarChar(20)
+  title          String   @default("") @db.VarChar(255)
   author         String   @default("") @db.VarChar(150)
   communication  String   @default("") @db.Text
   collaboration  String   @default("") @db.Text
