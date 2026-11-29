@@ -329,18 +329,28 @@ export default function JournalPage() {
     }
   }
 
+  const [orientationModal, setOrientationModal] = useState<{ day: string; lessons: LessonWithSchedule[] } | null>(null);
+  const [orientation, setOrientation] = useState<JournalOrientation>('landscape');
+
   function exportDayPdf(day: string, lessons: LessonWithSchedule[]) {
+    setOrientationModal({ day, lessons });
+  }
+
+  function generateDayPdf() {
+    if (!orientationModal) return;
+    const { day, lessons } = orientationModal;
     const dayIndex = GRID_DAYS.indexOf(day as typeof GRID_DAYS[number]);
     const dateStr = formatDateLabel(dates[dayIndex]);
 
     const w = window.open('', '_blank');
     if (!w) return;
 
-    const html = generateDayPdfHtml(day, dateStr, lessons, perObjectives);
+    const html = generateDayPdfHtml(day, dateStr, lessons, perObjectives, orientation);
     w.document.write(html);
     w.document.close();
     w.focus();
     setTimeout(() => { w.print(); }, 300);
+    setOrientationModal(null);
   }
 
   const hours: number[] = [];
@@ -607,11 +617,54 @@ export default function JournalPage() {
           }}
         />
       )}
+
+      {orientationModal && (
+        <div className="fixed inset-0 z-[200] flex items-center justify-center p-4">
+          <div className="absolute inset-0 bg-slate-900/50 backdrop-blur-sm" onClick={() => setOrientationModal(null)} />
+          <div className="relative w-full max-w-sm rounded-2xl bg-white shadow-2xl ring-1 ring-black/5">
+            <div className="flex items-center justify-between border-b border-slate-100 px-6 py-4">
+              <h2 className="text-lg font-semibold text-slate-900">Exporter la journée</h2>
+              <button onClick={() => setOrientationModal(null)} className="text-slate-400 transition hover:text-slate-600">
+                ×
+              </button>
+            </div>
+            <div className="px-6 py-5">
+              <label className="block text-xs font-medium text-slate-600 mb-2">Orientation</label>
+              <div className="space-y-2">
+                {(['portrait', 'landscape'] as const).map((o) => (
+                  <label key={o} className="flex items-center gap-2 cursor-pointer text-sm text-slate-700">
+                    <input
+                      type="radio"
+                      name="journal-orientation"
+                      checked={orientation === o}
+                      onChange={() => setOrientation(o)}
+                      className="h-4 w-4 text-primary-600 focus:ring-primary-400"
+                    />
+                    {o === 'portrait' ? 'Portrait' : 'Paysage'}
+                  </label>
+                ))}
+              </div>
+            </div>
+            <div className="flex items-center justify-end gap-3 border-t border-slate-100 px-6 py-4">
+              <button onClick={() => setOrientationModal(null)} className="rounded-lg border border-slate-200 px-4 py-2 text-sm font-medium text-slate-600 transition hover:bg-slate-50">
+                Annuler
+              </button>
+              <button onClick={generateDayPdf} className="btn btn-md btn-primary">
+                Générer le PDF
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </AppLayout>
   );
 }
 
-function generateDayPdfHtml(day: string, dateStr: string, lessons: LessonWithSchedule[], perObjectives: PerObjectiveItem[]): string {
+type View = 'classes' | 'students' | 'student-detail';
+
+type JournalOrientation = 'portrait' | 'landscape';
+
+function generateDayPdfHtml(day: string, dateStr: string, lessons: LessonWithSchedule[], perObjectives: PerObjectiveItem[], orientation: JournalOrientation): string {
   const lessonsHtml = lessons.map((lesson) => {
     const content = lesson.journalEntry?.content as LessonContent | undefined;
     const dispName = displayDiscipline(lesson.discipline, lesson.custom_discipline);
@@ -703,7 +756,7 @@ function generateDayPdfHtml(day: string, dateStr: string, lessons: LessonWithSch
   ${PDF_PRINT_FOOTER_CSS}
   @media print {
     body { padding: 0; }
-    @page { size: A4 landscape; }
+    @page { size: A4 ${orientation}; }
     ${PDF_PAGE_MARGIN_BOTTOM}
   }
 </style>
