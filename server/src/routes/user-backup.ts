@@ -34,6 +34,7 @@ const USER_SCOPED_TABLES = [
   ['student_documents', 'studentDocument'],
   ['interviews', 'interview'],
   ['interview_comments', 'interviewComment'],
+  ['student_capability_reports', 'studentCapabilityReport'],
   ['carnet_notes', 'carnetNote'],
   ['day_summaries', 'daySummary'],
   ['reminders', 'reminder'],
@@ -157,6 +158,7 @@ function summarize(payload: YxoriaPayload) {
       evaluations: count('evaluations'),
       trackings: count('trackings'),
       interviews: count('interviews'),
+      capability_reports: count('student_capability_reports'),
     },
   };
 }
@@ -171,6 +173,7 @@ async function deleteUserScope(db: any, userId: number) {
   await db.studentDocument.deleteMany({ where: { user_id: userId } });
   await db.studentArchive.deleteMany({ where: { user_id: userId } });
   await db.studentSupport.deleteMany({ where: { user_id: userId } });
+  await db.studentCapabilityReport.deleteMany({ where: { user_id: userId } });
   await db.studentContact.deleteMany({ where: { user_id: userId } });
   await db.compensation.deleteMany({ where: { user_id: userId } });
   await db.perObjective.deleteMany({ where: { user_id: userId } });
@@ -201,7 +204,7 @@ async function deleteUserScope(db: any, userId: number) {
 // Ordre d'insertion respectant les clés étrangères.
 async function insertUserScope(db: any, _userId: number, payload: YxoriaPayload) {
   const order = [
-    'school_years', 'classes', 'students', 'student_contacts', 'student_supports',
+    'school_years', 'classes', 'students', 'student_capability_reports', 'student_contacts', 'student_supports',
     'class_plans', 'schedules', 'schedule_exceptions', 'journals', 'homeworks',
     'homework_overrides', 'homework_fiche_options', 'homework_student_weeks',
     'observations', 'absences', 'trackings', 'evaluations', 'grades',

@@ -357,6 +357,9 @@ function RestoreSection() {
                 <span>{summary.counts.evaluations} évaluations</span>
                 <span>{summary.counts.trackings} suivis</span>
                 <span>{summary.counts.interviews} entretiens</span>
+                {summary.counts.capability_reports > 0 && (
+                  <span>{summary.counts.capability_reports} bilans de capacités</span>
+                )}
               </div>
               <button onClick={() => setConfirmOpen(true)} disabled={restoring} className="btn btn-md btn-primary mt-4 disabled:opacity-50">
                 {restoring ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle className="h-4 w-4" />}

@@ -2106,6 +2106,7 @@ export interface BackupSummary {
     evaluations: number;
     trackings: number;
     interviews: number;
+    capability_reports: number;
   };
 }
 
