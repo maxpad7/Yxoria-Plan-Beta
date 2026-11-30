@@ -1,5 +1,6 @@
 import { OTHER_DISCIPLINE } from '@/lib/schedule-types';
 import { countsTowardsAverage, gradeHasScore, type EvaluationItem } from '@/lib/api';
+import { roundOfficial, semesterIsNumeric } from '@/lib/grading-system';
 
 export function roundHalf(n: number): number {
   return Math.round(n * 2) / 2;
@@ -44,9 +45,13 @@ export type StudentAverages = Record<number, Record<number, SemesterAverage>>;
 
 export const SEMESTERS = [1, 2] as const;
 
+// YP-70 : le grading_system de la classe pilote l'arrondi officiel (roundOfficial)
+// et l'exclusion des semestres en mode appréciations (semesterIsNumeric).
+// gradingSystem omis → défaut notes_1_6 (comportement historique inchangé).
 export function computeStudentAverages(
   evaluations: EvaluationItem[],
   studentId: number,
+  gradingSystem?: string | null,
 ): Record<number, SemesterAverage> {
   const map: Record<number, {
     byDiscipline: Record<string, { sum: number; weightSum: number }>;
@@ -61,6 +66,7 @@ export function computeStudentAverages(
     for (const g of (ev.grades ?? [])) {
       if (g.student_id !== studentId) continue;
       if (!gradeHasScore(g.status)) continue; // YP-52 : non évalué / pas d'exigences → hors moyennes
+      if (!semesterIsNumeric(gradingSystem, sem)) continue; // YP-70 : semestre en appréciations → pas de moyenne
       if (!map[sem]) map[sem] = { byDiscipline: {}, overall: { sum: 0, weightSum: 0, summativeCount: 0, certificativeCount: 0 } };
       const semData = map[sem];
       if (!semData.byDiscipline[disc]) semData.byDiscipline[disc] = { sum: 0, weightSum: 0 };
@@ -82,11 +88,11 @@ export function computeStudentAverages(
     for (const [disc, d] of Object.entries(data.byDiscipline)) {
       if (d.weightSum > 0) {
         const raw = d.sum / d.weightSum;
-        disciplines[disc] = { official: roundHalf(raw), real: roundHundredth(raw) };
+        disciplines[disc] = { official: roundOfficial(raw, gradingSystem), real: roundHundredth(raw) };
       }
     }
     const overall = data.overall.weightSum > 0
-      ? (() => { const raw = data.overall.sum / data.overall.weightSum; return { official: roundHalf(raw), real: roundHundredth(raw) }; })()
+      ? (() => { const raw = data.overall.sum / data.overall.weightSum; return { official: roundOfficial(raw, gradingSystem), real: roundHundredth(raw) }; })()
       : null;
     result[Number(sem)] = {
       disciplines,

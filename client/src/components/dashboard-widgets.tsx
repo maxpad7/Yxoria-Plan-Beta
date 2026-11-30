@@ -19,6 +19,8 @@ import {
 } from '@/lib/api';
 import ConfirmDialog from '@/components/ConfirmDialog';
 import { readableTextColor } from '@/lib/schedule-types';
+// YP-70 : systèmes d'évaluation — source unique
+import { normalizeGradingSystem, semesterIsNumeric, roundOfficial, formatOfficial, appreciationLabel } from '@/lib/grading-system';
 
 // ============================================================
 // Shared widget shell
@@ -761,7 +763,13 @@ export function NotesWidget({ onDelete, activeYearId, classes }: WidgetProps) {
           {evaluations.map((ev) => {
             const scored = ev.grades.filter((g) => gradeHasScore(g.status));
             const missing = ev.grades.length === 0;
-            const avg = scored.length > 0 ? (scored.reduce((s, g) => s + g.score, 0) / scored.length).toFixed(2) : '—';
+            // YP-70 : le système de la classe pilote l'affichage — moyenne arrondie roundOfficial
+            // si numérique ; « Appréciations » sinon. Défaut notes_1_6 si classe non résoluble.
+            const system = normalizeGradingSystem(classes?.find((c) => c.id === ev.class_id)?.grading_system);
+            const numeric = semesterIsNumeric(system, ev.semester ?? 1);
+            const avg = numeric && scored.length > 0
+              ? formatOfficial(scored.reduce((s, g) => s + g.score, 0) / scored.length, system)
+              : numeric ? '—' : 'Appréciations';
             return (
               <li key={ev.id} className="rounded-lg border border-slate-100 px-3 py-2">
                 <Link to={`/notes?eval=${ev.id}`} className="block group/ev">
@@ -2015,15 +2023,25 @@ export function RecentEvaluationsWidget({ onDelete, activeYearId, classes }: Wid
       {loading ? <p className="py-6 text-center text-sm text-slate-400">Chargement...</p> :
         evaluations.length === 0 ? <p className="py-6 text-center text-sm text-slate-400">Aucune évaluation</p> : (
         <ul className="space-y-2">
-          {evaluations.map((e) => (
-            <li key={e.id} className="flex items-center gap-2 rounded-lg border border-slate-100 px-3 py-2">
-              <div className="flex-1 min-w-0">
-                <p className="text-sm font-medium text-slate-900 truncate">{e.title || '—'}</p>
-                <p className="text-xs text-slate-400 truncate">{e.evaluation_date} · {classes?.find((c) => c.id === e.class_id)?.name ?? '—'}</p>
-              </div>
-              <Link to="/notes" className="text-xs font-medium text-primary-600 hover:text-primary-700 flex-shrink-0">Ouvrir</Link>
-            </li>
-          ))}
+          {evaluations.map((e) => {
+            // YP-70 : affichage selon le système — score arrondi si numérique, appréciation sinon
+            const system = normalizeGradingSystem(classes?.find((c) => c.id === e.class_id)?.grading_system);
+            const numeric = semesterIsNumeric(system, e.semester ?? 1);
+            const lastGrade = e.grades.find((g) => gradeHasScore(g.status));
+            const resultLabel = numeric
+              ? lastGrade ? formatOfficial(lastGrade.score, system) : '—'
+              : lastGrade ? appreciationLabel(lastGrade.appreciation ?? '') : '—';
+            return (
+              <li key={e.id} className="flex items-center gap-2 rounded-lg border border-slate-100 px-3 py-2">
+                <div className="flex-1 min-w-0">
+                  <p className="text-sm font-medium text-slate-900 truncate">{e.title || '—'}</p>
+                  <p className="text-xs text-slate-400 truncate">{e.evaluation_date} · {classes?.find((c) => c.id === e.class_id)?.name ?? '—'}</p>
+                </div>
+                <span className="text-xs font-medium text-slate-500 flex-shrink-0">{resultLabel}</span>
+                <Link to="/notes" className="text-xs font-medium text-primary-600 hover:text-primary-700 flex-shrink-0">Ouvrir</Link>
+              </li>
+            );
+          })}
         </ul>
       )}
     </WidgetShell>

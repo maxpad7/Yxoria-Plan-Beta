@@ -20,7 +20,8 @@ import {
 import AppLayout from '@/components/AppLayout';
 import ClassScheduleEditor from '@/components/ClassScheduleEditor';
 import ClassCardActions from '@/components/ClassCardActions';
-import { classesApi, CLASS_TEAM_ROLES, type ClassItem, type ClassTeamMemberData, type SharedClass } from '@/lib/api';
+import { classesApi, evaluationsApi, CLASS_TEAM_ROLES, type ClassItem, type ClassTeamMemberData, type SharedClass } from '@/lib/api';
+import { GRADING_SYSTEMS, gradingSystemDef, normalizeGradingSystem } from '@/lib/grading-system';
 import { useSchoolYear } from '@/lib/school-year-context';
 import { useNavigate } from 'react-router-dom';
 import { useRefreshOnFocus } from '@/lib/use-refresh-on-focus';
@@ -31,6 +32,7 @@ interface ClassFormData {
   cycle: string;
   school_year: string;
   description: string;
+  grading_system: string;
   team: ClassTeamMemberData[];
 }
 
@@ -40,6 +42,7 @@ const EMPTY_FORM: ClassFormData = {
   cycle: '',
   school_year: '',
   description: '',
+  grading_system: 'notes_1_6',
   team: [],
 };
 
@@ -64,6 +67,8 @@ export default function ClassesPage() {
   const [error, setError] = useState<string | null>(null);
   const [deleteConfirm, setDeleteConfirm] = useState<number | null>(null);
   const [scheduleClass, setScheduleClass] = useState<{ id: number; name: string; canEdit: boolean } | null>(null);
+  // YP-70 : classes ayant déjà des évaluations → système d'évaluation verrouillé
+  const [classIdsWithEvaluations, setClassIdsWithEvaluations] = useState<Set<number>>(new Set());
 
   const navigate = useNavigate();
   const { activeYearId, activeYear } = useSchoolYear();
@@ -74,6 +79,10 @@ export default function ClassesPage() {
     try {
       const data = await classesApi.list(activeYearId ?? undefined);
       setAllClasses(data);
+      try {
+        const evs = await evaluationsApi.list(activeYearId ? { school_year_id: activeYearId } : undefined);
+        setClassIdsWithEvaluations(new Set(evs.map((e) => e.class_id)));
+      } catch { /* le verrouillage côté serveur reste garanti */ }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Erreur lors du chargement');
     } finally {
@@ -128,6 +137,7 @@ export default function ClassesPage() {
       cycle: cls.cycle ?? '',
       school_year: cls.school_year,
       description: cls.description,
+      grading_system: normalizeGradingSystem(cls.grading_system),
       team: (cls.team ?? []).map((m) => ({ role: m.role, name: m.name, email: m.email ?? '' })),
     });
     setEditingId(cls.id);
@@ -153,8 +163,7 @@ export default function ClassesPage() {
         await classesApi.update(editingId, form);
       } else {
         await classesApi.create({ ...form, school_year_id: activeYearId });
-      }
-      setModalOpen(false);
+      }      setModalOpen(false);
       await loadClasses();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Erreur lors de la sauvegarde');
@@ -441,6 +450,32 @@ export default function ClassesPage() {
                     <option key={c} value={c}>{c}</option>
                   ))}
                 </select>
+              </div>
+
+              {/* YP-70 : système d'évaluation de la classe */}
+              <div>
+                <label className="block text-sm font-medium text-slate-700 mb-1.5">
+                  Système d'évaluation
+                </label>
+                {editingId !== null && classIdsWithEvaluations.has(editingId) ? (
+                  <div className="space-y-1">
+                    <div className="w-full rounded-lg border border-slate-200 bg-slate-100 px-3 py-2.5 text-sm text-slate-600">
+                      {gradingSystemDef(form.grading_system).label}
+                    </div>
+                    <p className="text-xs text-slate-400">Verrouillé : cette classe possède déjà des évaluations. Le système ne peut plus être modifié pour garder des historiques cohérents.</p>
+                  </div>
+                ) : (
+                  <select
+                    value={form.grading_system}
+                    onChange={(e) => setForm({ ...form, grading_system: e.target.value })}
+                    className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-700 focus:border-primary-400 focus:outline-none focus:ring-1 focus:ring-primary-400"
+                  >
+                    {GRADING_SYSTEMS.map((g) => (
+                      <option key={g.value} value={g.value}>{g.label}</option>
+                    ))}
+                  </select>
+                )}
+                <p className="mt-1 text-xs text-slate-400">{gradingSystemDef(form.grading_system).description}</p>
               </div>
 
               <div>

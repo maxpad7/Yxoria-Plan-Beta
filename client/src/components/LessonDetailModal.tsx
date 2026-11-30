@@ -14,6 +14,8 @@ import { DEFAULT_DISCIPLINES, OTHER_DISCIPLINE } from '@/lib/schedule-types';
 import { EMPTY_LESSON_CONTENT, PHASE_TYPES, LessonContent, LessonStatus, PhaseType, LESSON_BG_COLORS, LESSON_BORDER_COLORS } from '@/lib/journal-types';
 import { perObjectivesApi, type PerObjectiveItem } from '@/lib/api';
 import { plansApi, studentsApi, observationsApi, absencesApi, trackingApi, evaluationsApi, EVALUATION_TYPES, evaluationTypeLabel, countsTowardsAverage, gradeHasScore, absenceDayPeriodLabel, type ClassItem, type ClassPlanItem, type StudentItem, type ClassScheduleSlot, type AbsenceItem, type TrackingCreateBody, type TrackingItem, type EvaluationItem, type JournalEntry as ApiJournalEntry, remindersApi } from '@/lib/api';
+// YP-70 : source unique des systèmes d'évaluation
+import { gradingSystemDef, normalizeGradingSystem, semesterIsNumeric, roundOfficial, APPRECIATION_OPTIONS } from '@/lib/grading-system';
 import { useSchoolYear } from '@/lib/school-year-context';
 import { PDF_PRINT_FOOTER_CSS, pdfPrintFooterHtml, PDF_PAGE_MARGIN_BOTTOM } from '@/lib/pdf-footer';
 import {
@@ -88,7 +90,8 @@ export default function LessonDetailModal({ lesson, classes, onClose, onSave }: 
   const [lessonEvaluations, setLessonEvaluations] = useState<EvaluationItem[]>([]);
   const [showEvalModal, setShowEvalModal] = useState(false);
   const [gradeEntryEval, setGradeEntryEval] = useState<EvaluationItem | null>(null);
-  const [gradeDraft, setGradeDraft] = useState<Record<number, number | undefined>>({});
+  // YP-70 : brouillon adapté au système — score numérique OU appréciation
+  const [gradeDraft, setGradeDraft] = useState<Record<number, { score?: number; appreciation?: string }>>({});
   const [savingGrades, setSavingGrades] = useState(false);
 
   // Lesson clipboard (copy/paste)
@@ -101,6 +104,8 @@ export default function LessonDetailModal({ lesson, classes, onClose, onSave }: 
   const dispDiscipline = displayDiscipline(primaryDiscipline, lesson.custom_discipline);
   const cls = classes.find((c) => c.id === lesson.classId);
   const classCycle = cls?.cycle ?? '';
+  // YP-70 : système d'évaluation de la classe (défaut notes_1_6, historique préservé)
+  const gradingSystem = normalizeGradingSystem(cls?.grading_system);
 
   function toggleStudentSelection(id: number) {
     setSelectedStudentIds((prev) => prev.includes(id) ? prev.filter((sid) => sid !== id) : [...prev, id]);
@@ -354,8 +359,12 @@ export default function LessonDetailModal({ lesson, classes, onClose, onSave }: 
     setSavingGrades(true);
     try {
       const grades = Object.entries(gradeDraft)
-        .filter(([, score]) => score !== undefined)
-        .map(([sid, score]) => ({ student_id: Number(sid), score: score as number }));
+        .filter(([, entry]) => entry.score !== undefined || entry.appreciation)
+        .map(([sid, entry]) => ({
+          student_id: Number(sid),
+          score: entry.score ?? 0,
+          appreciation: entry.appreciation ?? '',
+        }));
       await evaluationsApi.saveGrades(gradeEntryEval.id, grades);
       setGradeEntryEval(null);
       setGradeDraft({});
@@ -948,7 +957,10 @@ export default function LessonDetailModal({ lesson, classes, onClose, onSave }: 
                   const grades = ev.grades ?? [];
       const scored = grades.filter((g) => gradeHasScore(g.status));
       const scores = scored.map((g) => g.score);
-      const evAvg = scores.length > 0 ? Math.round(scores.reduce((a, b) => a + b, 0) / scores.length * 2) / 2 : null;
+      // YP-70 : moyenne uniquement si le semestre est numérique, arrondie roundOfficial
+      const evAvg = semesterIsNumeric(gradingSystem, ev.semester ?? 1) && scores.length > 0
+        ? roundOfficial(scores.reduce((a, b) => a + b, 0) / scores.length, gradingSystem)
+        : null;
       const missing = students.length - grades.length;
       const evTypeLabel = ev.evaluation_type === 'formative' ? 'Formative'
         : ev.evaluation_type === 'certificative' ? 'Certificative'
@@ -967,8 +979,8 @@ export default function LessonDetailModal({ lesson, classes, onClose, onSave }: 
                         <button
                           onClick={() => {
                             setGradeEntryEval(ev);
-                            const draft: Record<number, number | undefined> = {};
-                            for (const g of (ev.grades ?? [])) { draft[g.student_id] = g.score; }
+                            const draft: Record<number, { score?: number; appreciation?: string }> = {};
+                            for (const g of (ev.grades ?? [])) { draft[g.student_id] = { score: g.score, appreciation: g.appreciation ?? '' }; }
                             setGradeDraft(draft);
                           }}
                           className="inline-flex items-center gap-1 rounded-md border border-primary-200 bg-primary-50 px-2.5 py-1.5 text-xs font-medium text-primary-700 transition hover:bg-primary-100"
@@ -1292,20 +1304,35 @@ export default function LessonDetailModal({ lesson, classes, onClose, onSave }: 
                   <tbody>
                     {students.map((stu) => {
                       const current = gradeDraft[stu.id];
+                      // YP-70 : boutons adaptés au système — valeurs numériques ou appréciations
+                      const numeric = semesterIsNumeric(gradingSystem, gradeEntryEval.semester ?? 1);
+                      const scoreOptions = gradingSystemDef(gradingSystem).values;
+                      const setDraft = (v: { score?: number; appreciation?: string }) =>
+                        setGradeDraft((prev) => ({ ...prev, [stu.id]: v }));
                       return (
                         <tr key={stu.id} className="border-b border-slate-100">
                           <td className="px-4 py-2.5 font-medium text-slate-800">{stu.firstname} {stu.lastname}</td>
                           <td className="px-4 py-2.5">
                             <div className="flex items-center justify-center gap-1 flex-wrap">
-                              {[1, 1.5, 2, 2.5, 3, 3.5, 4, 4.5, 5, 5.5, 6].map((score) => (
+                              {numeric ? scoreOptions.map((score) => (
                                 <button
                                   key={score}
-                                  onClick={() => setGradeDraft((prev) => ({ ...prev, [stu.id]: score }))}
+                                  onClick={() => setDraft({ score, appreciation: '' })}
                                   className={`h-7 w-9 rounded-lg text-xs font-bold border-2 transition ${
-                                    current === score ? 'bg-primary-500 text-white border-primary-500' : 'bg-white text-slate-600 border-slate-200 hover:border-primary-300 hover:bg-primary-50'
+                                    current?.score === score ? 'bg-primary-500 text-white border-primary-500' : 'bg-white text-slate-600 border-slate-200 hover:border-primary-300 hover:bg-primary-50'
                                   }`}
                                 >
                                   {score}
+                                </button>
+                              )) : APPRECIATION_OPTIONS.map((label) => (
+                                <button
+                                  key={label}
+                                  onClick={() => setDraft({ appreciation: label })}
+                                  className={`rounded-lg px-2.5 py-1 text-xs font-medium border-2 transition ${
+                                    current?.appreciation === label ? 'bg-primary-500 text-white border-primary-500' : 'bg-white text-slate-600 border-slate-200 hover:border-primary-300 hover:bg-primary-50'
+                                  }`}
+                                >
+                                  {label}
                                 </button>
                               ))}
                               <button

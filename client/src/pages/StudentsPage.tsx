@@ -662,7 +662,7 @@ function StudentDossier({
             <InterviewsHistoryTab interviews={interviews} classItem={classItem} />
           )}
           {tab === 'notes' && (
-            <StudentNotesTab studentId={student.id} classId={student.class_id} yearName={yearName} onError={onError} />
+            <StudentNotesTab studentId={student.id} classId={student.class_id} yearName={yearName} onError={onError} gradingSystem={classItem?.grading_system} />
           )}
           {tab === 'synthese' && (
             <StudentSynthesisTab

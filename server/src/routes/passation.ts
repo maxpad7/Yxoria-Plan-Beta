@@ -55,6 +55,9 @@ interface PassationFile {
   documents: any[];
   capability_reports: any[];
   notes?: any[];
+  // YP-70 : système d'évaluation de la classe source (optionnel : compatibilité
+  // avec les passations exportées avant YP-70, défaut = notes_1_6 historique)
+  grading_system?: string;
   summary: {
     observations: number;
     trackings: number;
@@ -74,17 +77,35 @@ function serializeDate(d: Date | string | undefined): string {
 function roundHalf(n: number): number { return Math.round(n * 2) / 2; }
 function roundHundredth(n: number): number { return Math.round(n * 100) / 100; }
 
+// YP-70 : arrondi officiel selon le système de la classe (mêmes règles que client/src/lib/grading-system.ts)
+function roundOfficial(raw: number, system: string | null | undefined): number {
+  if (system === 'notes_0_20') return Math.round(raw);
+  if (system === 'notes_1_6_dixiemes') return Math.round(raw * 10) / 10;
+  return Math.round(raw * 2) / 2;
+}
+
+// YP-70 : le semestre utilise-t-il les notes numériques ? ('appreciations' → jamais ;
+// 'mixte' → S2 seulement ; autres → oui). Défaut = notes_1_6 (historique).
+function semesterIsNumeric(system: string | null | undefined, semester: number): boolean {
+  if (system === 'appreciations') return false;
+  if (system === 'mixte') return semester >= 2;
+  return true;
+}
+
 function countsTowardsAverage(type: string): boolean {
   return type === 'summative' || type === 'certificative';
 }
 
-function computeNotesAverages(evaluations: any[], studentId: number): any[] {
+// YP-70 : les appréciations (statuts 'not_evaluated' / 'no_requirements' / adapted) restent
+// exclues comme avant ; un semestre en mode appréciations ne produit pas de moyenne.
+function computeNotesAverages(evaluations: any[], studentId: number, gradingSystem?: string | null): any[] {
   const map: Record<number, {
     byDiscipline: Record<string, { sum: number; weightSum: number }>;
     overall: { sum: number; weightSum: number };
   }> = {};
   for (const ev of evaluations) {
     const sem = ev.semester ?? 1;
+    if (!semesterIsNumeric(gradingSystem, sem)) continue; // YP-70 : appréciations → pas de moyenne
     const disc = ev.custom_discipline && ev.discipline === 'OTHER' ? ev.custom_discipline : (ev.discipline ?? '—');
     const evType = ev.evaluation_type ?? 'summative';
     if (!countsTowardsAverage(evType)) continue;
@@ -110,11 +131,11 @@ function computeNotesAverages(evaluations: any[], studentId: number): any[] {
     for (const [disc, d] of Object.entries(data.byDiscipline)) {
       if (d.weightSum > 0) {
         const raw = d.sum / d.weightSum;
-        disciplines[disc] = { official: roundHalf(raw), real: roundHundredth(raw) };
+        disciplines[disc] = { official: roundOfficial(raw, gradingSystem), real: roundHundredth(raw) };
       }
     }
     const overall = data.overall.weightSum > 0
-      ? { official: roundHalf(data.overall.sum / data.overall.weightSum), real: roundHundredth(data.overall.sum / data.overall.weightSum) }
+      ? { official: roundOfficial(data.overall.sum / data.overall.weightSum, gradingSystem), real: roundHundredth(data.overall.sum / data.overall.weightSum) }
       : null;
     result.push({ semester: sem, disciplines, overall });
   }
@@ -220,6 +241,10 @@ router.get('/:studentId/export', async (req: AuthedRequest, res: Response) => {
       exported_at: new Date().toISOString(),
       source_school_year: sourceYear,
       student: studentData,
+      // YP-70 : système d'évaluation de la classe source (les appréciations des notes
+      // sont déjà incluses dans grades via le spread — champ additif, sans effet sur
+      // les passations exportées avant YP-70)
+      grading_system: (cls as any).grading_system ?? 'notes_1_6',
       contacts: contacts.map((c: any) => ({ ...c, created_at: serializeDate(c.created_at), updated_at: serializeDate(c.updated_at) })),
       supports: supports.map((s: any) => ({ ...s, created_at: serializeDate(s.created_at), updated_at: serializeDate(s.updated_at) })),
       compensations: compensations.map((c: any) => ({ ...c, created_at: serializeDate(c.created_at), updated_at: serializeDate(c.updated_at) })),
@@ -231,7 +256,7 @@ router.get('/:studentId/export', async (req: AuthedRequest, res: Response) => {
         updated_at: serializeDate(e.updated_at),
         grades: e.grades.map((g: any) => ({ ...g, created_at: serializeDate(g.created_at), updated_at: serializeDate(g.updated_at) })),
       })),
-      notes: computeNotesAverages(evalsWithGrades, studentId),
+      notes: computeNotesAverages(evalsWithGrades, studentId, (cls as any).grading_system),
       absences: absences.map((a: any) => ({ ...a, created_at: serializeDate(a.created_at), updated_at: serializeDate(a.updated_at) })),
       documents: documents.map((d: any) => ({ ...d, created_at: serializeDate(d.created_at), updated_at: serializeDate(d.updated_at) })),
       capability_reports: capabilityReports.map((r: any) => ({ ...r, created_at: serializeDate(r.created_at), updated_at: serializeDate(r.updated_at) })),
@@ -393,6 +418,10 @@ router.post('/import', async (req: AuthedRequest, res: Response) => {
       supports: (passation.supports ?? []).filter((x: any) => !x.enabled),
       capability_reports: passation.capability_reports ?? [],
       notes: passation.notes ?? [],
+      // YP-70 : restauration additive du système d'évaluation source et des appréciations
+      // (grands spread déjà inclus dans evaluations[].grades[]). Défauts = notes_1_6 /
+      // '' pour les passations exportées avant YP-70 (aucune rupture de compatibilité).
+      grading_system: passation.grading_system ?? 'notes_1_6',
     };
 
     const archive = await (prisma as any).studentArchive.create({

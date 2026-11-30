@@ -25,17 +25,17 @@ import { useNotesPref } from '@/lib/notes-preferences';
 import StudentAvatar from '@/components/StudentAvatar';
 import { OTHER_DISCIPLINE, DEFAULT_DISCIPLINES } from '@/lib/schedule-types';
 import { useRefreshOnFocus } from '@/lib/use-refresh-on-focus';
+import {
+  APPRECIATION_OPTIONS, DEFAULT_GRADING_SYSTEM, GRADING_SYSTEMS,
+  gradingMode, gradingSystemBadgeClass, gradingSystemDef,
+  gradeValueColor, normalizeGradingSystem, roundOfficial, semesterIsNumeric, appreciationLabel,
+} from '@/lib/grading-system';
 
-const SCORE_OPTIONS = [1, 1.5, 2, 2.5, 3, 3.5, 4, 4.5, 5, 5.5, 6];
 const COEFFICIENT_PRESETS = [0.5, 1, 1.5, 2, 2.5, 3, 4, 5];
 const SEMESTERS = [1, 2] as const;
 
 function semesterLabel(s: number): string {
   return s === 1 ? 'Semestre 1' : s === 2 ? 'Semestre 2' : `Semestre ${s}`;
-}
-
-function roundHalf(n: number): number {
-  return Math.round(n * 2) / 2;
 }
 
 function roundHundredth(n: number): number {
@@ -48,13 +48,6 @@ function formatHundredth(n: number): string {
 
 function displayDiscipline(d: string, custom: string): string {
   return d === OTHER_DISCIPLINE && custom ? custom : d;
-}
-
-function scoreColor(score: number): string {
-  if (score >= 5) return 'bg-green-100 text-green-700';
-  if (score >= 4) return 'bg-primary-100 text-primary-700';
-  if (score >= 3) return 'bg-amber-100 text-amber-700';
-  return 'bg-orange-100 text-orange-700';
 }
 
 function typeBadgeClass(type: string): string {
@@ -73,6 +66,7 @@ type StudentView = 'students' | 'detail';
 
 interface GradeDraftEntry {
   score: number | undefined;
+  appreciation: string;
   remark: string;
   status: GradeStatus;
   adapted: boolean;
@@ -85,7 +79,7 @@ interface GradeDraft {
 export type { GradeDraftEntry };
 
 function emptyDraftEntry(): GradeDraftEntry {
-  return { score: undefined, remark: '', status: 'graded', adapted: false };
+  return { score: undefined, appreciation: '', remark: '', status: 'graded', adapted: false };
 }
 
 interface DisciplineAveragePair {
@@ -147,6 +141,11 @@ export default function NotesPage() {
   const [deleteConfirm, setDeleteConfirm] = useState<number | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
 
+  // YP-70 : configuration du système d'évaluation de la classe sélectionnée
+  const [gradingModalOpen, setGradingModalOpen] = useState(false);
+  const [gradingValue, setGradingValue] = useState<string>(DEFAULT_GRADING_SYSTEM);
+  const [savingGrading, setSavingGrading] = useState(false);
+
   const [searchParams, setSearchParams] = useSearchParams();
 
   const loadClasses = useCallback(async () => {
@@ -204,6 +203,9 @@ export default function NotesPage() {
 
   const selectedClass = classes.find((c) => c.id === selectedClassId) ?? null;
 
+  // YP-70 : le système d'évaluation de la classe pilote saisie, moyennes et PDF.
+  const classGradingSystem = normalizeGradingSystem(selectedClass?.grading_system);
+
   const classEvaluations = useMemo(() => {
     if (!selectedClassId) return [];
     return evaluations
@@ -259,7 +261,8 @@ export default function NotesPage() {
         else if (evType === 'certificative') d.certificativeCount++;
         else if (evType === 'self') d.selfCount++;
 
-        if (counts && gradeHasScore(g.status)) { // YP-52 : non évalué / pas d'exigences → hors moyennes
+        // YP-52 : non évalué / pas d'exigences → hors moyennes ; YP-70 : semestre en appréciations → pas de moyenne
+        if (counts && gradeHasScore(g.status) && semesterIsNumeric(classGradingSystem, sem)) {
           d.sum += g.score * ev.coefficient;
           d.weightSum += ev.coefficient;
           semData.overall.sum += g.score * ev.coefficient;
@@ -277,11 +280,11 @@ export default function NotesPage() {
         for (const [disc, d] of Object.entries(data.byDiscipline)) {
           if (d.weightSum > 0) {
             const raw = d.sum / d.weightSum;
-            disciplines[disc] = { official: roundHalf(raw), real: roundHundredth(raw) };
+            disciplines[disc] = { official: roundOfficial(raw, classGradingSystem), real: roundHundredth(raw) };
           }
         }
         const overall = data.overall.weightSum > 0
-          ? (() => { const raw = data.overall.sum / data.overall.weightSum; return { official: roundHalf(raw), real: roundHundredth(raw) }; })()
+          ? (() => { const raw = data.overall.sum / data.overall.weightSum; return { official: roundOfficial(raw, classGradingSystem), real: roundHundredth(raw) }; })()
           : null;
         result[Number(sid)][Number(sem)] = {
           disciplines,
@@ -292,7 +295,7 @@ export default function NotesPage() {
       }
     }
     return result;
-  }, [classEvaluations]);
+  }, [classEvaluations, classGradingSystem]);
 
   const selectedStudent = classStudents.find((s) => s.id === selectedStudentId) ?? null;
 
@@ -339,7 +342,7 @@ export default function NotesPage() {
     setSelectedEvaluationId(ev.id);
     const draft: GradeDraft = {};
     for (const g of (ev.grades ?? [])) {
-      draft[g.student_id] = { score: g.score, remark: g.remark ?? '', status: (g.status as GradeStatus) ?? 'graded', adapted: g.adapted ?? false };
+      draft[g.student_id] = { score: g.score, appreciation: g.appreciation ?? '', remark: g.remark ?? '', status: (g.status as GradeStatus) ?? 'graded', adapted: g.adapted ?? false };
     }
     setGradeDraft(draft);
     setExpandedComp(null);
@@ -358,10 +361,11 @@ export default function NotesPage() {
     setError(null);
     try {
       const grades: GradeSaveBody[] = Object.entries(gradeDraft)
-        .filter(([, entry]) => entry.status !== 'graded' || entry.score !== undefined)
+        .filter(([, entry]) => entry.status !== 'graded' || entry.score !== undefined || entry.appreciation)
         .map(([sid, entry]) => ({
           student_id: Number(sid),
           score: entry.score ?? 0,
+          appreciation: entry.appreciation ?? '',
           remark: entry.remark ?? '',
           status: entry.status,
           adapted: entry.adapted,
@@ -375,6 +379,21 @@ export default function NotesPage() {
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Erreur lors de la sauvegarde');
     } finally { setSaving(false); }
+  }
+
+  // YP-70 : changement du système d'évaluation (uniquement si la classe n'a pas d'évaluations —
+  // le serveur refuse de toute façon avec 409 si des évaluations existent).
+  async function handleSaveGradingSystem() {
+    if (!selectedClassId) return;
+    setSavingGrading(true);
+    setError(null);
+    try {
+      await classesApi.update(selectedClassId, { grading_system: gradingValue });
+      await loadClasses();
+      setGradingModalOpen(false);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Erreur lors du changement de système');
+    } finally { setSavingGrading(false); }
   }
 
   function toggleCompMeasure(studentId: number, measure: string, value: boolean) {
@@ -519,14 +538,14 @@ export default function NotesPage() {
       } catch { /* ignore */ }
     }
 
-    const byDiscipline: Record<string, { evals: { title: string; date: string; score: number; coef: number; type: string; comp: CompensationItem | null; remarks: string; semester: number; status?: string; adapted?: boolean }[] }> = {};
+    const byDiscipline: Record<string, { evals: { title: string; date: string; score: number; coef: number; type: string; comp: CompensationItem | null; remarks: string; semester: number; status?: string; adapted?: boolean; appreciation: string }[] }> = {};
     for (const ev of stuEvs) {
       const disc = displayDiscipline(ev.discipline, ev.custom_discipline);
       const grade = (ev.grades ?? []).find((g) => g.student_id === studentId);
       if (!grade) continue;
       if (!byDiscipline[disc]) byDiscipline[disc] = { evals: [] };
       const comp = allComps[ev.id]?.find((c) => c.student_id === studentId) ?? null;
-      byDiscipline[disc].evals.push({ title: ev.title, date: ev.evaluation_date, score: grade.score, coef: ev.coefficient, type: ev.evaluation_type ?? 'summative', comp, remarks: ev.remarks ?? '', semester: ev.semester ?? 1, status: grade.status, adapted: grade.adapted });
+      byDiscipline[disc].evals.push({ title: ev.title, date: ev.evaluation_date, score: grade.score, coef: ev.coefficient, type: ev.evaluation_type ?? 'summative', comp, remarks: ev.remarks ?? '', semester: ev.semester ?? 1, status: grade.status, adapted: grade.adapted, appreciation: grade.appreciation ?? '' });
     }
 
     const discHtml = Object.entries(byDiscipline).sort(([a], [b]) => a.localeCompare(b)).map(([disc, data]) => {
@@ -542,17 +561,20 @@ export default function NotesPage() {
           <td>${e.date}</td>
           <td class="center">${semesterLabel(e.semester)}</td>
           <td class="center">${e.coef}</td>
-          <td class="center score">${e.status && e.status !== 'graded' ? gradeStatusLabel(e.status) : e.score}${e.adapted && (e.status ?? 'graded') === 'graded' ? ' · Adapté' : ''}</td>
+          <td class="center score">${e.status && e.status !== 'graded' ? gradeStatusLabel(e.status) : semesterIsNumeric(classGradingSystem, e.semester) ? e.score : appreciationLabel(e.appreciation)}${e.adapted && (e.status ?? 'graded') === 'graded' ? ' · Adapté' : ''}</td>
           <td class="center">${countsTowardsAverage(e.type) && gradeHasScore(e.status) ? '✓' : '—'}</td>
           <td class="comp">${perCodes || '—'}</td>
           <td class="comp">${compText || '—'}</td>
         </tr>`;}).join('');
       const semAvgLines = SEMESTERS.map((sem) => {
+        if (!semesterIsNumeric(classGradingSystem, sem)) {
+          return `<div><strong>${semesterLabel(sem)} :</strong> Appréciations</div>`;
+        }
         const semCounted = counted.filter((e) => (e.semester) === sem);
         const sum = semCounted.reduce((a, e) => a + e.score * e.coef, 0);
         const wSum = semCounted.reduce((a, e) => a + e.coef, 0);
         if (wSum > 0) {
-          const official = roundHalf(sum / wSum);
+          const official = roundOfficial(sum / wSum, classGradingSystem);
           const real = roundHundredth(sum / wSum);
           return `<div><strong>${semesterLabel(sem)} :</strong> Officielle ${official}${notesPref.showDetailedAverages ? ` · Réelle ${formatHundredth(real)}` : ''}</div>`;
         }
@@ -571,6 +593,9 @@ export default function NotesPage() {
     }).join('');
 
     const overallLines = SEMESTERS.map((sem) => {
+      if (!semesterIsNumeric(classGradingSystem, sem)) {
+        return `<div class="sem-overall"><span class="sem-label">${semesterLabel(sem)}</span><span class="sem-value">Appréciations</span></div>`;
+      }
       const a = stuAvgs[sem];
       const v = a?.overall;
       if (!v) return `<div class="sem-overall"><span class="sem-label">${semesterLabel(sem)}</span><span class="sem-value">—</span></div>`;
@@ -646,6 +671,7 @@ export default function NotesPage() {
         const grade = (ev.grades ?? []).find((g) => g.student_id === s.id);
         if (!grade) return `<td class="center score">—</td>`;
         if (grade.status && grade.status !== 'graded') return `<td class="center score">${gradeStatusLabel(grade.status)}</td>`;
+        if (!semesterIsNumeric(classGradingSystem, ev.semester ?? 1)) return `<td class="center score">${appreciationLabel(grade.appreciation ?? '')}</td>`;
         return `<td class="center score">${grade.score}${grade.adapted ? ' · Adapté' : ''}</td>`;
       }).join('');
       const compParts: string[] = [];
@@ -657,6 +683,7 @@ export default function NotesPage() {
       }
       const compCell = compParts.length > 0 ? compParts.join('') : '—';
       const semAvgCells = SEMESTERS.map((sem) => {
+        if (!semesterIsNumeric(classGradingSystem, sem)) return `<td class="center score">—</td>`;
         const counted = discEvs.filter((e) => countsTowardsAverage(e.evaluation_type ?? 'summative') && (e.semester ?? 1) === sem);
         const stuGrades = counted.flatMap((ev) =>
           (ev.grades ?? []).filter((g) => g.student_id === s.id && gradeHasScore(g.status)).map((g) => ({ score: g.score, coef: ev.coefficient }))
@@ -664,7 +691,7 @@ export default function NotesPage() {
         const sum = stuGrades.reduce((a, g) => a + g.score * g.coef, 0);
         const wSum = stuGrades.reduce((a, g) => a + g.coef, 0);
         if (wSum > 0) {
-          const official = roundHalf(sum / wSum);
+          const official = roundOfficial(sum / wSum, classGradingSystem);
           const real = roundHundredth(sum / wSum);
           return `<td class="center score"><strong>${official}</strong>${notesPref.showDetailedAverages ? `<div class="sub-score">${formatHundredth(real)}</div>` : ''}</td>`;
         }
@@ -781,6 +808,14 @@ export default function NotesPage() {
                 <h2 className="text-lg font-bold text-slate-900">{selectedClass?.name}</h2>
                 <p className="text-xs text-slate-400">{selectedClass?.level}</p>
               </div>
+              <button
+                onClick={() => { setGradingValue(classGradingSystem); setGradingModalOpen(true); }}
+                className={gradingSystemBadgeClass() + ' cursor-pointer transition hover:bg-slate-200'}
+                title="Configurer le système d'évaluation"
+              >
+                <ClipboardList className="h-3 w-3" />
+                {gradingSystemDef(classGradingSystem).label}
+              </button>
             </div>
           </div>
 
@@ -805,6 +840,7 @@ export default function NotesPage() {
 
           {mode === 'discipline' && disciplineView === 'evaluations' && selectedDiscipline && (
             <EvaluationListView
+              gradingSystem={classGradingSystem}
               discipline={selectedDiscipline}
               evaluations={evaluationsByDiscipline}
               students={classStudents}
@@ -825,22 +861,29 @@ export default function NotesPage() {
               evaluation={selectedEvaluation}
               students={classStudents}
               gradeDraft={gradeDraft}
+              gradingSystem={classGradingSystem}
+              scoreOptions={gradingSystemDef(classGradingSystem).values}
+              appreciationMode={gradingMode(classGradingSystem, selectedEvaluation.semester ?? 1) === 'appreciations'}
+              onAppreciationChange={(sid, value) => setGradeDraft((prev) => {
+                const entry = prev[sid] ?? emptyDraftEntry();
+                return { ...prev, [sid]: { ...entry, appreciation: value, status: 'graded' as GradeStatus } };
+              })}
               onGradeChange={(sid, score) => setGradeDraft((prev) => {
-                const entry = prev[sid] ?? { score: undefined, remark: '', status: 'graded' as GradeStatus, adapted: false };
+                const entry = prev[sid] ?? emptyDraftEntry();
                 if (score < 0) return { ...prev, [sid]: { ...entry, score: undefined } };
                 return { ...prev, [sid]: { ...entry, score, status: 'graded' as GradeStatus } };
               })}
               onStatusChange={(sid, status) => setGradeDraft((prev) => {
-                const entry = prev[sid] ?? { score: undefined, remark: '', status: 'graded' as GradeStatus, adapted: false };
+                const entry = prev[sid] ?? emptyDraftEntry();
                 if (status === 'graded') return { ...prev, [sid]: { ...entry, status } };
                 return { ...prev, [sid]: { ...entry, status, score: undefined } };
               })}
               onAdaptedChange={(sid, adapted) => setGradeDraft((prev) => {
-                const entry = prev[sid] ?? { score: undefined, remark: '', status: 'graded' as GradeStatus, adapted: false };
+                const entry = prev[sid] ?? emptyDraftEntry();
                 return { ...prev, [sid]: { ...entry, adapted } };
               })}
               onRemarkChange={(sid, remark) => setGradeDraft((prev) => {
-                const entry = prev[sid] ?? { score: undefined, remark: '', status: 'graded' as GradeStatus, adapted: false };
+                const entry = prev[sid] ?? emptyDraftEntry();
                 return { ...prev, [sid]: { ...entry, remark } };
               })}
               onSave={handleSaveGrades}
@@ -863,6 +906,7 @@ export default function NotesPage() {
           {mode === 'student' && studentView === 'students' && (
             <StudentListView
               classItem={selectedClass}
+              gradingSystem={classGradingSystem}
               students={classStudents}
               studentAverages={studentAverages}
               onStudentClick={handleSelectStudent}
@@ -874,6 +918,7 @@ export default function NotesPage() {
             <StudentDetailView
               student={selectedStudent}
               classItem={selectedClass}
+              gradingSystem={classGradingSystem}
               yearName={activeYear?.name ?? '—'}
               evaluations={studentEvaluations}
               avgData={studentAverages[selectedStudent.id] ?? {}}
@@ -918,6 +963,53 @@ export default function NotesPage() {
                 <Trash2 className="h-4 w-4" /> Supprimer définitivement
               </button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {gradingModalOpen && (
+        <div className="fixed inset-0 z-[200] flex items-center justify-center p-4">
+          <div className="absolute inset-0 bg-slate-900/50 backdrop-blur-sm" onClick={() => setGradingModalOpen(false)} />
+          <div className="relative w-full max-w-md rounded-2xl bg-white shadow-2xl p-6">
+            <div className="flex items-center justify-between mb-5">
+              <div className="flex items-center gap-2">
+                <Settings className="h-5 w-5 text-slate-600" />
+                <h2 className="text-lg font-semibold text-slate-900">Système d'évaluation</h2>
+              </div>
+              <button onClick={() => setGradingModalOpen(false)} className="text-slate-400 transition hover:text-slate-600">
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+            {classEvaluations.length > 0 ? (
+              <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">
+                Cette classe possède déjà des évaluations : le système d'évaluation ne peut plus être modifié, afin de conserver des historiques cohérents.
+              </div>
+            ) : (
+              <>
+                <label className="block text-sm font-medium text-slate-700 mb-1.5">
+                  Système de la classe {selectedClass ? `« ${selectedClass.name} »` : ''}
+                </label>
+                <select
+                  value={gradingValue}
+                  onChange={(e) => setGradingValue(e.target.value)}
+                  className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-700 focus:border-primary-400 focus:outline-none focus:ring-1 focus:ring-primary-400"
+                >
+                  {GRADING_SYSTEMS.map((g) => <option key={g.value} value={g.value}>{g.label}</option>)}
+                </select>
+                <p className="mt-2 text-xs text-slate-500">{GRADING_SYSTEMS.find((g) => g.value === gradingValue)?.description}</p>
+                <div className="mt-5 flex justify-end gap-2">
+                  <button onClick={() => setGradingModalOpen(false)} className="rounded-lg border border-slate-200 px-4 py-2 text-sm font-medium text-slate-600 transition hover:bg-slate-50">Annuler</button>
+                  <button
+                    onClick={handleSaveGradingSystem}
+                    disabled={savingGrading || gradingValue === classGradingSystem}
+                    className="btn btn-md btn-primary"
+                  >
+                    {savingGrading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
+                    Enregistrer
+                  </button>
+                </div>
+              </>
+            )}
           </div>
         </div>
       )}
@@ -1144,10 +1236,11 @@ function DisciplineListView({
 }
 
 function EvaluationListView({
-  discipline, evaluations, students, filterType, onFilterTypeChange,
+  gradingSystem, discipline, evaluations, students, filterType, onFilterTypeChange,
   filterSemester, onFilterSemesterChange,
   onBack, onOpenEvaluation, onEditEval, onDeleteEval, onExportPdf,
 }: {
+  gradingSystem: string;
   discipline: string;
   evaluations: EvaluationItem[];
   students: StudentItem[];
@@ -1209,13 +1302,14 @@ function EvaluationListView({
         <div className="space-y-3">
           {evaluations.map((ev) => {
             const grades = ev.grades ?? [];
-            const scoredGrades = grades.filter((g) => gradeHasScore(g.status));
-            const scores = scoredGrades.map((g) => g.score);
-            const avg = scores.length > 0 ? roundHalf(scores.reduce((a, b) => a + b, 0) / scores.length) : null;
-            const best = scores.length > 0 ? Math.max(...scores) : null;
-            const worst = scores.length > 0 ? Math.min(...scores) : null;
             const evType = ev.evaluation_type ?? 'summative';
             const sem = ev.semester ?? 1;
+            const numeric = semesterIsNumeric(gradingSystem, sem);
+            const scoredGrades = numeric ? grades.filter((g) => gradeHasScore(g.status)) : [];
+            const scores = scoredGrades.map((g) => g.score);
+            const avg = scores.length > 0 ? roundOfficial(scores.reduce((a, b) => a + b, 0) / scores.length, gradingSystem) : null;
+            const best = scores.length > 0 ? Math.max(...scores) : null;
+            const worst = scores.length > 0 ? Math.min(...scores) : null;
             return (
               <div
                 key={ev.id}
@@ -1301,13 +1395,18 @@ function EvaluationListView({
 }
 
 function GradeEntryView({
-  evaluation, students, gradeDraft, onGradeChange, onStatusChange, onAdaptedChange, onRemarkChange, onSave, onCancel, saving,
+  evaluation, students, gradeDraft, gradingSystem, scoreOptions, appreciationMode, onAppreciationChange,
+  onGradeChange, onStatusChange, onAdaptedChange, onRemarkChange, onSave, onCancel, saving,
   compensations, compDraft, expandedComp, onToggleExpand, onToggleMeasure,
   onUpdateCompField, onSaveCompensation, onDeleteCompensation, getEffectiveComp, savingComp,
 }: {
   evaluation: EvaluationItem;
   students: StudentItem[];
   gradeDraft: GradeDraft;
+  gradingSystem: string;
+  scoreOptions: number[];
+  appreciationMode: boolean;
+  onAppreciationChange: (studentId: number, value: string) => void;
   onGradeChange: (studentId: number, score: number) => void;
   onStatusChange: (studentId: number, status: GradeStatus) => void;
   onAdaptedChange: (studentId: number, adapted: boolean) => void;
@@ -1330,7 +1429,7 @@ function GradeEntryView({
     .filter((e) => e.status === 'graded' && e.score !== undefined)
     .map((e) => e.score as number);
   const rawAvg = validScores.length > 0 ? validScores.reduce((a, b) => a + b, 0) / validScores.length : null;
-  const avgOfficial = rawAvg !== null ? roundHalf(rawAvg) : null;
+  const avgOfficial = !appreciationMode && rawAvg !== null ? roundOfficial(rawAvg, gradingSystem) : null;
   const avgReal = rawAvg !== null ? roundHundredth(rawAvg) : null;
   const evType = evaluation.evaluation_type ?? 'summative';
   const sem = evaluation.semester ?? 1;
@@ -1380,8 +1479,9 @@ function GradeEntryView({
           </div>
         ) : (
           students.map((stu) => {
-            const entry = gradeDraft[stu.id] ?? { score: undefined, remark: '', status: 'graded' as GradeStatus, adapted: false };
+            const entry = gradeDraft[stu.id] ?? emptyDraftEntry();
             const currentScore = entry.score;
+            const currentAppreciation = entry.appreciation ?? '';
             const noScore = entry.status !== 'graded';
             const effComp = getEffectiveComp(stu.id);
             const hasComp = hasActiveMeasures(effComp);
@@ -1406,33 +1506,58 @@ function GradeEntryView({
                   {/* Note + statut + Remarque */}
                   <div className="flex-1 p-4 space-y-3">
                     <div>
-                      <label className="block text-xs font-medium text-slate-600 mb-1.5">Note</label>
+                      <label className="block text-xs font-medium text-slate-600 mb-1.5">
+                        {appreciationMode ? 'Appréciation' : 'Note'}
+                      </label>
                       <div className="flex items-center gap-1 flex-wrap">
-                        {SCORE_OPTIONS.map((score) => (
-                          <button
-                            key={score}
-                            onClick={() => onGradeChange(stu.id, score)}
-                            disabled={noScore}
-                            className={`h-8 w-10 rounded-lg text-xs font-bold border-2 transition disabled:opacity-40 disabled:cursor-not-allowed ${
-                              !noScore && currentScore === score
-                                ? 'bg-primary-500 text-white border-primary-500'
-                                : 'bg-white text-slate-600 border-slate-200 hover:border-primary-300 hover:bg-primary-50'
-                            }`}
-                          >
-                            {score}
-                          </button>
-                        ))}
+                        {appreciationMode ? (
+                          APPRECIATION_OPTIONS.map((opt) => (
+                            <button
+                              key={opt}
+                              type="button"
+                              onClick={() => onAppreciationChange(stu.id, currentAppreciation === opt ? '' : opt)}
+                              disabled={noScore}
+                              className={`rounded-lg px-2.5 py-1.5 text-xs font-medium border-2 transition disabled:opacity-40 disabled:cursor-not-allowed ${
+                                !noScore && currentAppreciation === opt
+                                  ? 'bg-primary-500 text-white border-primary-500'
+                                  : 'bg-white text-slate-600 border-slate-200 hover:border-primary-300 hover:bg-primary-50'
+                              }`}
+                            >
+                              {opt}
+                            </button>
+                          ))
+                        ) : (
+                          scoreOptions.map((score) => (
+                            <button
+                              key={score}
+                              onClick={() => onGradeChange(stu.id, score)}
+                              disabled={noScore}
+                              className={`h-8 min-w-10 rounded-lg px-1 text-xs font-bold border-2 transition disabled:opacity-40 disabled:cursor-not-allowed ${
+                                !noScore && currentScore === score
+                                  ? 'bg-primary-500 text-white border-primary-500'
+                                  : 'bg-white text-slate-600 border-slate-200 hover:border-primary-300 hover:bg-primary-50'
+                              }`}
+                            >
+                              {score}
+                            </button>
+                          ))
+                        )}
                         <button
-                          onClick={() => onGradeChange(stu.id, -1)}
+                          onClick={() => (appreciationMode ? onAppreciationChange(stu.id, '') : onGradeChange(stu.id, -1))}
                           disabled={noScore}
                           className="h-8 w-8 rounded-lg text-xs border-2 border-slate-200 text-slate-400 hover:border-rose-300 hover:text-danger-500 transition disabled:opacity-40 disabled:cursor-not-allowed"
                           title="Effacer le résultat"
                         >
                           <X className="h-3.5 w-3.5 mx-auto" />
                         </button>
-                        {!noScore && currentScore !== undefined && (
-                          <span className={`ml-2 inline-block rounded px-2 py-0.5 text-sm font-bold ${scoreColor(currentScore)}`}>
+                        {!appreciationMode && !noScore && currentScore !== undefined && (
+                          <span className={`ml-2 inline-block rounded px-2 py-0.5 text-sm font-bold ${gradeValueColor(currentScore, gradingSystem)}`}>
                             {currentScore}
+                          </span>
+                        )}
+                        {appreciationMode && currentAppreciation && (
+                          <span className="ml-2 inline-block rounded bg-primary-50 border border-primary-200 px-2 py-0.5 text-sm font-bold text-primary-700">
+                            {currentAppreciation}
                           </span>
                         )}
                         {entry.adapted && (
@@ -1673,20 +1798,23 @@ function CompensationPanel({
 // ============= STUDENT MODE VIEWS =============
 
 function StudentListView({
-  classItem, students, studentAverages, onStudentClick, showDetailed,
+  classItem, gradingSystem, students, studentAverages, onStudentClick, showDetailed,
 }: {
   classItem: ClassItem | null;
+  gradingSystem: string;
   students: StudentItem[];
   studentAverages: StudentAverages;
   onStudentClick: (id: number) => void;
   showDetailed: boolean;
 }) {
   function overallDisplay(sid: number): string {
+    if (!semesterIsNumeric(gradingSystem, 1) && !semesterIsNumeric(gradingSystem, 2)) return 'Dossier d\'évaluations';
     const semMap = studentAverages[sid];
     if (!semMap) return 'Aucun résultat';
     const vals = SEMESTERS.map((s) => semMap[s]?.overall).filter((v): v is DisciplineAveragePair => v !== null && v !== undefined);
     if (vals.length === 0) return 'Aucun résultat';
     return `Moyennes : ${SEMESTERS.map((s) => {
+      if (!semesterIsNumeric(gradingSystem, s)) return `${semesterLabel(s)} Appréciations`;
       const o = semMap[s]?.overall;
       if (!o) return `${semesterLabel(s)} —`;
       return `${semesterLabel(s)} ${o.official}${showDetailed ? ` (${formatHundredth(o.real)})` : ''}`;
@@ -1733,10 +1861,11 @@ function StudentListView({
 }
 
 function StudentDetailView({
-  student, classItem, yearName, evaluations, avgData, onBack, onExportPdf, showDetailed,
+  student, classItem, gradingSystem, yearName, evaluations, avgData, onBack, onExportPdf, showDetailed,
 }: {
   student: StudentItem;
   classItem: ClassItem | null;
+  gradingSystem: string;
   yearName: string;
   evaluations: EvaluationItem[];
   avgData: Record<number, SemesterAverage>;
@@ -1745,7 +1874,7 @@ function StudentDetailView({
   showDetailed: boolean;
 }) {
   const byDisciplineSem = useMemo(() => {
-    const map: Record<number, Record<string, { title: string; date: string; score: number; coef: number; type: string; remarks: string; status?: string; adapted?: boolean }[]>> = {};
+    const map: Record<number, Record<string, { title: string; date: string; score: number; coef: number; type: string; remarks: string; status?: string; adapted?: boolean; appreciation: string }[]>> = {};
     for (const ev of evaluations) {
       const sem = ev.semester ?? 1;
       const disc = displayDiscipline(ev.discipline, ev.custom_discipline);
@@ -1753,7 +1882,7 @@ function StudentDetailView({
       if (!grade) continue;
       if (!map[sem]) map[sem] = {};
       if (!map[sem][disc]) map[sem][disc] = [];
-      map[sem][disc].push({ title: ev.title, date: ev.evaluation_date, score: grade.score, coef: ev.coefficient, type: ev.evaluation_type ?? 'summative', remarks: ev.remarks ?? '', status: grade.status, adapted: grade.adapted });
+      map[sem][disc].push({ title: ev.title, date: ev.evaluation_date, score: grade.score, coef: ev.coefficient, type: ev.evaluation_type ?? 'summative', remarks: ev.remarks ?? '', status: grade.status, adapted: grade.adapted, appreciation: grade.appreciation ?? '' });
     }
     return map;
   }, [evaluations, student.id]);
@@ -1797,7 +1926,7 @@ function StudentDetailView({
                   <span className="text-sm font-semibold text-slate-700">{semesterLabel(sem)}</span>
                   {overall !== null && (
                     <div className="flex items-baseline gap-2">
-                      <span className={`text-2xl font-bold rounded-lg px-2.5 py-0.5 ${scoreColor(overall.official)}`}>
+                      <span className={`text-2xl font-bold rounded-lg px-2.5 py-0.5 ${gradeValueColor(overall.official, gradingSystem)}`}>
                         {overall.official}
                       </span>
                       {showDetailed && (
@@ -1807,7 +1936,9 @@ function StudentDetailView({
                   )}
                 </div>
                 <p className="text-xs text-slate-400 mt-1">
-                  {overall !== null
+                  {!semesterIsNumeric(gradingSystem, sem)
+                    ? 'Appréciations (pas de moyenne)'
+                    : overall !== null
                     ? `${summCount} sommative(s) · ${certCount} certificative(s)`
                     : 'Aucun résultat comptabilisé'}
                 </p>
@@ -1844,8 +1975,9 @@ function StudentDetailView({
                     const counted = evals.filter((e) => countsTowardsAverage(e.type) && gradeHasScore(e.status));
                     const sum = counted.reduce((a, e) => a + e.score * e.coef, 0);
                     const wSum = counted.reduce((a, e) => a + e.coef, 0);
-                    const avgOfficial = wSum > 0 ? roundHalf(sum / wSum) : null;
-                    const avgReal = wSum > 0 ? roundHundredth(sum / wSum) : null;
+                    const numericSem = semesterIsNumeric(gradingSystem, sem);
+                    const avgOfficial = numericSem && wSum > 0 ? roundOfficial(sum / wSum, gradingSystem) : null;
+                    const avgReal = numericSem && wSum > 0 ? roundHundredth(sum / wSum) : null;
                     const discAvg = semAvg?.disciplines[disc];
                     const displayOfficial = discAvg?.official ?? avgOfficial;
                     return (
@@ -1857,7 +1989,7 @@ function StudentDetailView({
                           </div>
                           {displayOfficial !== null && (
                             <div className="flex items-baseline gap-2">
-                              <span className={`inline-flex items-center gap-1 rounded-full px-3 py-1 text-sm font-bold ${scoreColor(displayOfficial)}`}>
+                              <span className={`inline-flex items-center gap-1 rounded-full px-3 py-1 text-sm font-bold ${gradeValueColor(displayOfficial, gradingSystem)}`}>
                                 <TrendingUp className="h-3.5 w-3.5" /> Moy. officielle: {displayOfficial}
                               </span>
                               {showDetailed && avgReal !== null && (
@@ -1889,8 +2021,10 @@ function StudentDetailView({
                               </div>
                               {e.status && e.status !== 'graded' ? (
                                 <span className={gradeStatusBadgeClass(e.status)}>{gradeStatusLabel(e.status)}</span>
+                              ) : !numericSem ? (
+                                <span className="text-sm font-medium text-slate-700">{appreciationLabel(e.appreciation)}</span>
                               ) : (
-                                <span className={`text-sm font-bold rounded px-2 py-0.5 ${scoreColor(e.score)}`}>
+                                <span className={`text-sm font-bold rounded px-2 py-0.5 ${gradeValueColor(e.score, gradingSystem)}`}>
                                   {e.score}
                                   {e.adapted ? ' · Adapté' : ''}
                                 </span>

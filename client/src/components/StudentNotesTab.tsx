@@ -4,7 +4,7 @@ import {
 } from 'lucide-react';
 import {
   evaluationsApi, studentsApi, compensationsApi, hasActiveMeasures, compensationSummary,
-  type EvaluationItem, type StudentItem, type CompensationItem,
+  type EvaluationItem, type StudentItem, type CompensationItem, type ClassItem,
 } from '@/lib/api';
 import { CompensationBadge } from '@/components/CompensationBadge';
 import { useSchoolYear } from '@/lib/school-year-context';
@@ -15,15 +15,20 @@ import {
   SEMESTERS,
 } from '@/lib/notes-averages';
 import { gradeHasScore, gradeStatusBadgeClass, gradeAdaptedBadgeClass } from '@/lib/api';
+// YP-70 : source unique des systèmes d'évaluation
+import {
+  normalizeGradingSystem, semesterIsNumeric, appreciationLabel, roundOfficial,
+} from '@/lib/grading-system';
 
 interface StudentNotesTabProps {
   studentId: number;
   classId: number;
   yearName: string;
   onError: (msg: string) => void;
+  gradingSystem?: string | null; // YP-70 : grading_system de la classe
 }
 
-export default function StudentNotesTab({ studentId, classId, yearName, onError }: StudentNotesTabProps) {
+export default function StudentNotesTab({ studentId, classId, yearName, onError, gradingSystem: gradingSystemProp }: StudentNotesTabProps) {
   const { activeYearId } = useSchoolYear();
   const { pref } = useNotesPref();
   const [evaluations, setEvaluations] = useState<EvaluationItem[]>([]);
@@ -61,7 +66,25 @@ export default function StudentNotesTab({ studentId, classId, yearName, onError 
     return () => { cancelled = true; };
   }, [studentId, classId, activeYearId, onError]);
 
-  const averages = useMemo(() => computeStudentAverages(evaluations, studentId), [evaluations, studentId]);
+  // YP-70 : système d'évaluation de la classe (défaut notes_1_6, historique préservé)
+  const gradingSystem = normalizeGradingSystem(gradingSystemProp);
+  const averages = useMemo(() => computeStudentAverages(evaluations, studentId, gradingSystem), [evaluations, studentId, gradingSystem]);
+
+  // YP-70 : par semestre en mode appréciations, on affiche les appréciations (pas de moyenne)
+  const appreciationRows = useMemo(() => {
+    const map: Record<number, { title: string; date: string; appreciation: string }[]> = {};
+    if (semesterIsNumeric(gradingSystem, 1) && semesterIsNumeric(gradingSystem, 2)) return map;
+    for (const ev of evaluations) {
+      const sem = ev.semester ?? 1;
+      if (semesterIsNumeric(gradingSystem, sem)) continue;
+      for (const g of (ev.grades ?? [])) {
+        if (g.student_id !== studentId) continue;
+        if (!map[sem]) map[sem] = [];
+        map[sem].push({ title: ev.title, date: ev.evaluation_date, appreciation: appreciationLabel(g.appreciation ?? '') });
+      }
+    }
+    return map;
+  }, [evaluations, studentId, gradingSystem]);
 
   // YP-45 : compensations actives par évaluation (les évaluations chargées sont déjà filtrées élève)
   const compensationsByEval = useMemo(() => {
@@ -99,6 +122,8 @@ export default function StudentNotesTab({ studentId, classId, yearName, onError 
   }, [evaluations]);
 
   const hasAnyAverages = SEMESTERS.some((sem) => {
+    // YP-70 : un semestre en mode appréciations est « affichable » dès qu'il a des appréciations
+    if (!semesterIsNumeric(gradingSystem, sem)) return (appreciationRows[sem] ?? []).length > 0;
     const a = averages[sem];
     return a && Object.keys(a.disciplines).length > 0;
   });
@@ -107,6 +132,19 @@ export default function StudentNotesTab({ studentId, classId, yearName, onError 
     if (!student) return;
     const semesters = semChoice === 'all' ? SEMESTERS : [semChoice];
     const semHtml = semesters.map((sem) => {
+      // YP-70 : semestre en appréciations → liste des appréciations, pas de moyennes
+      if (!semesterIsNumeric(gradingSystem, sem)) {
+        const rows = (appreciationRows[sem] ?? []).map((r) =>
+          `<div class="disc-row"><span class="disc-name">${r.title} <span class="real">${r.date}</span></span><span class="disc-official" style="font-size:13px;font-weight:600">${r.appreciation}</span></div>`,
+        ).join('');
+        if (!rows) return '';
+        return `
+        <div class="semester">
+          <div class="sem-title">${semesterLabel(sem)}</div>
+          ${rows}
+        </div>
+      `;
+      }
       const a = averages[sem];
       if (!a || Object.keys(a.disciplines).length === 0) return '';
       const discRows = Object.entries(a.disciplines).sort(([x], [y]) => x.localeCompare(y)).map(([disc, pair]) => {
@@ -244,6 +282,33 @@ export default function StudentNotesTab({ studentId, classId, yearName, onError 
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         {SEMESTERS.map((sem) => {
+          // YP-70 : rendu adapté au mode du semestre (appréciations ≠ moyennes)
+          if (!semesterIsNumeric(gradingSystem, sem)) {
+            const rows = appreciationRows[sem] ?? [];
+            return (
+              <div key={sem} className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+                <h4 className="font-semibold text-slate-900 mb-4 flex items-center gap-2">
+                  <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-emerald-100 text-xs font-bold text-emerald-700">{sem}</span>
+                  {semesterLabel(sem)} — Appréciations
+                </h4>
+                {rows.length === 0 ? (
+                  <p className="text-sm text-slate-400">Aucune appréciation enregistrée</p>
+                ) : (
+                  <div className="space-y-2.5">
+                    {rows.map((r, i) => (
+                      <div key={i} className="flex items-center justify-between gap-3 py-1.5 border-b border-slate-50 last:border-0">
+                        <span className="flex items-center gap-2 text-sm text-slate-600">
+                          <BookOpen className="h-3.5 w-3.5 text-slate-400" />
+                          {r.title}
+                        </span>
+                        <span className="text-sm font-semibold text-slate-700">{r.appreciation}</span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            );
+          }
           const a = averages[sem];
           if (!a || Object.keys(a.disciplines).length === 0) {
             return (

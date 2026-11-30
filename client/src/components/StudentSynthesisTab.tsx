@@ -19,6 +19,8 @@ import {
   type StudentSynthesisInput, type TimelineEvent,
 } from '@/lib/student-synthesis';
 import { pdfPrintFooterHtml } from '@/lib/pdf-footer';
+// YP-70 : affichage du résultat adapté au système d'évaluation de la classe
+import { normalizeGradingSystem, semesterIsNumeric, appreciationLabel } from '@/lib/grading-system';
 
 const KIND_STYLES: Record<TimelineEvent['kind'], { icon: typeof Flag; classes: string; label: string }> = {
   milestone: { icon: Flag, classes: 'bg-blue-100 text-blue-700', label: 'Étape clé' },
@@ -81,6 +83,18 @@ export default function StudentSynthesisTab({ student, classItem, yearName, scho
   const summary = useMemo(() => buildStudentSummary(input), [input]);
   const timeline = useMemo(() => buildStudentTimeline(input), [input]);
 
+  // YP-70 : système d'évaluation de la classe de l'élève (défaut notes_1_6)
+  const gradingSystem = normalizeGradingSystem(classItem?.grading_system);
+
+  // YP-70 : résultat lisible selon le système — score nu si numérique,
+  // libellé d'appréciation sinon.
+  const gradeDisplay = (grade: { score: number; appreciation?: string; status?: string } | undefined | null): string => {
+    if (!grade || !gradeHasScore(grade.status)) return '—';
+    const sem = 1; // la synthèse ne filtre pas par semestre : score nu si numérique
+    if (!semesterIsNumeric(gradingSystem, sem)) return appreciationLabel(grade.appreciation ?? '');
+    return String(grade.score);
+  };
+
   const timelineByYear = useMemo(() => {
     const map = new Map<string, TimelineEvent[]>();
     for (const ev of timeline) {
@@ -112,8 +126,8 @@ export default function StudentSynthesisTab({ student, classItem, yearName, scho
     const evalsHtml = keyEvals.length === 0 ? '<p class="empty">Aucune évaluation notée pour le moment.</p>' : keyEvals.map((ev) => {
       const grade = ev.grades.find((g) => g.student_id === student.id);
       const adapted = grade?.adapted ? ' <span class="badge">Adapté</span>' : '';
-      const score = grade && gradeHasScore(grade.status) ? `${grade.score}/10` : '—';
-      return `<div class="row"><span class="row-main">${esc(ev.title)}</span><span class="row-meta">${esc(ev.evaluation_date)} · ${esc(ev.custom_discipline || ev.discipline)} · Note : ${score}${adapted}</span></div>`;
+      const score = gradeDisplay(grade);
+      return `<div class="row"><span class="row-main">${esc(ev.title)}</span><span class="row-meta">${esc(ev.evaluation_date)} · ${esc(ev.custom_discipline || ev.discipline)} · Note : ${esc(score)}${adapted}</span></div>`;
     }).join('');
 
     const activeSupports = supports.filter((s) => s.enabled);
@@ -273,7 +287,7 @@ export default function StudentSynthesisTab({ student, classItem, yearName, scho
                     <div key={ev.id} className="flex items-center justify-between gap-2 text-xs">
                       <span className="truncate font-medium text-slate-700">{ev.title}</span>
                       <span className="flex-shrink-0 text-slate-400">
-                        {ev.evaluation_date} · {grade && gradeHasScore(grade.status) ? `${grade.score}/10` : '—'}{grade?.adapted ? ' · Adapté' : ''}
+                        {ev.evaluation_date} · {gradeDisplay(grade)}{grade?.adapted ? ' · Adapté' : ''}
                       </span>
                     </div>
                   );

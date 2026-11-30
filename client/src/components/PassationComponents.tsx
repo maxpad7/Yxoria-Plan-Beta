@@ -14,6 +14,8 @@ import {
 } from '@/lib/api';
 import { useNotesPref } from '@/lib/notes-preferences';
 import { semesterLabel, scoreColor, formatHundredth } from '@/lib/notes-averages';
+// YP-70 : systèmes d'évaluation — source unique
+import { normalizeGradingSystem, semesterIsNumeric, roundOfficial, formatOfficial, appreciationLabel } from '@/lib/grading-system';
 import { absenceDayPeriodLabel } from '@/lib/api';
 
 type ArchiveRubric = 'observations' | 'trackings' | 'evaluations' | 'absences' | 'documents' | 'notes';
@@ -399,7 +401,7 @@ function RubricDetail({ archive, rubric, studentId, onBack, onPrint, onError }: 
       ) : rubric === 'trackings' ? (
         <div className="space-y-3"><TrackingsDetail items={filteredItems} /></div>
       ) : rubric === 'evaluations' ? (
-        <div className="space-y-3"><EvaluationsDetail items={filteredItems} /></div>
+        <div className="space-y-3"><EvaluationsDetail items={filteredItems} gradingSystem={(data as any).grading_system} /></div>
       ) : rubric === 'absences' ? (
         <div className="space-y-3"><AbsencesDetail items={filteredItems} /></div>
       ) : (
@@ -653,14 +655,23 @@ function TrackingsDetail({ items }: { items: any[] }) {
   );
 }
 
-function EvaluationsDetail({ items }: { items: any[] }) {
+function EvaluationsDetail({ items, gradingSystem }: { items: any[]; gradingSystem?: string | null }) {
+  // YP-70 : défaut notes_1_6 si le système n'est pas connu (passations antérieures)
+  const system = normalizeGradingSystem(gradingSystem);
   return (
     <>
       {items.map((e, i) => {
         const grades = e.grades ?? [];
         const studentGrade = grades.find((g: any) => g.student_id !== undefined) ?? grades[0];
-        const allScores = grades.filter((g: any) => (g.status ?? 'graded') === 'graded').map((g: any) => parseFloat(g.score)).filter((n: number) => !isNaN(n));
-        const average = allScores.length > 0 ? (allScores.reduce((a: number, b: number) => a + b, 0) / allScores.length).toFixed(2) : null;
+        const numeric = semesterIsNumeric(system, e.semester ?? 1);
+        const allScores = numeric ? grades.filter((g: any) => (g.status ?? 'graded') === 'graded').map((g: any) => parseFloat(g.score)).filter((n: number) => !isNaN(n)) : [];
+        const average = allScores.length > 0 ? formatOfficial(allScores.reduce((a: number, b: number) => a + b, 0) / allScores.length, system) : null;
+        // YP-70 : rendu d'un résultat — statut > appréciation > score (selon le système)
+        const gradeResult = (g: any) => {
+          if (g.status && g.status !== 'graded') return g.status === 'not_evaluated' ? 'Non évalué' : "Pas d'exigences scolaires";
+          if (!numeric) return appreciationLabel(g.appreciation ?? '');
+          return <>{g.score}{g.adapted && <span className={gradeAdaptedBadgeClass()}>Adapté</span>}</>;
+        };
         return (
           <FullItemCard key={i}>
             <div className="flex items-start justify-between gap-3 mb-4">
@@ -675,9 +686,11 @@ function EvaluationsDetail({ items }: { items: any[] }) {
               </div>
               <div className="flex items-center gap-2">
                 <TagBadge text={e.evaluation_type === 'summative' ? 'Sommatif' : e.evaluation_type === 'formative' ? 'Formatif' : e.evaluation_type} color="bg-slate-100 text-slate-600" />
-                {studentGrade && ((studentGrade.status && studentGrade.status !== 'graded')
+                {studentGrade && (studentGrade.status && studentGrade.status !== 'graded')
                   ? <span className="text-sm font-medium text-slate-500">{studentGrade.status === 'not_evaluated' ? 'Non évalué' : "Pas d'exigences scolaires"}</span>
-                  : <span className="inline-flex items-center gap-1.5"><span className="text-xl font-bold text-primary-700">{studentGrade.score}</span>{studentGrade.adapted && <span className={gradeAdaptedBadgeClass()}>Adapté</span>}</span>)}
+                  : studentGrade && !numeric
+                    ? <span className="inline-flex items-center gap-1.5"><span className="text-base font-bold text-primary-700">{appreciationLabel(studentGrade.appreciation ?? '')}</span>{studentGrade.adapted && <span className={gradeAdaptedBadgeClass()}>Adapté</span>}</span>
+                    : <span className="inline-flex items-center gap-1.5"><span className="text-xl font-bold text-primary-700">{studentGrade?.score}</span>{studentGrade?.adapted && <span className={gradeAdaptedBadgeClass()}>Adapté</span>}</span>}
               </div>
             </div>
             <div className="space-y-2 border-t border-slate-100 pt-4">
@@ -690,10 +703,13 @@ function EvaluationsDetail({ items }: { items: any[] }) {
                 <DetailField label="Résultats" value={
                   <div className="flex flex-wrap gap-2">
                     {grades.map((g: any, j: number) => (
-                      <span key={j} className="inline-flex items-center gap-1 rounded-lg bg-slate-100 px-2 py-1 text-sm font-medium text-slate-700">{(g.status && g.status !== 'graded') ? (g.status === 'not_evaluated' ? 'Non évalué' : "Pas d'exigences scolaires") : <>{g.score}{g.adapted && <span className={gradeAdaptedBadgeClass()}>Adapté</span>}</>}</span>
+                      <span key={j} className="inline-flex items-center gap-1 rounded-lg bg-slate-100 px-2 py-1 text-sm font-medium text-slate-700">{gradeResult(g)}</span>
                     ))}
                   </div>
-                } />
+                } />)
+              }
+              {!numeric && (
+                <DetailField label="Mode" value="Appréciations" />
               )}
               {average && (
                 <DetailField label="Moyenne" value={<span className="inline-flex items-center gap-1 font-semibold text-primary-700"><TrendingUp className="h-4 w-4" /> {average}</span>} />
@@ -799,6 +815,13 @@ function printFullArchive(archive: StudentArchiveDetail) {
   const data = archive.data;
   const esc = (s: string) => (s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
   const fmtDate = (d: string) => d || '—';
+  // YP-70 : rendu d'un résultat selon le système (appréciation si non numérique, score sinon)
+  const gSystem = normalizeGradingSystem((data as any).grading_system);
+  const gradeText = (g: any) => {
+    if (g.status && g.status !== 'graded') return g.status === 'not_evaluated' ? 'Non évalué' : "Pas d'exigences scolaires";
+    if (!semesterIsNumeric(gSystem, g.semester ?? 1) && !semesterIsNumeric(gSystem, 1)) return g.appreciation || esc(g.score);
+    return `${g.score}${g.adapted ? ADAPTED_PILL_HTML : ''}`;
+  };
   w.document.write(`<!DOCTYPE html><html lang="fr"><head><meta charset="utf-8"><link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&display=swap" rel="stylesheet">
     <title>Archive ${esc(archive.school_year_name)}</title>
     <style>
@@ -823,7 +846,7 @@ function printFullArchive(archive: StudentArchiveDetail) {
     <h2>Suivis (${data.trackings.length})</h2>
     ${data.trackings.map((t: any) => `<div class="card"><div class="t">${esc(t.title || '—')} — ${fmtDate(t.tracking_date)}</div><div class="d">Statut: ${esc(t.status)}</div><div class="f">${t.operational_objectives ? `<b>Objectifs op.:</b> ${esc(t.operational_objectives)}<br>` : ''}${t.description ? `<div class="block">${esc(t.description)}</div>` : ''}</div></div>`).join('') || '<p class="d">Aucun</p>'}
     <h2>Évaluations (${data.evaluations.length})</h2>
-    ${data.evaluations.map((e: any) => `<div class="card"><div class="t">${esc(e.title || '—')} — ${fmtDate(e.evaluation_date)}</div><div class="d">${esc(displayDiscipline(e.discipline, e.custom_discipline))} · Coeff. ${e.coefficient ?? 1}</div><div class="f">Résultats: ${(e.grades || []).map((g: any) => (g.status && g.status !== 'graded') ? (g.status === 'not_evaluated' ? 'Non évalué' : "Pas d'exigences scolaires") : `${g.score}${g.adapted ? ADAPTED_PILL_HTML : ''}`).join(', ') || '—'}${e.remarks ? `<div class="block">${esc(e.remarks)}</div>` : ''}</div></div>`).join('') || '<p class="d">Aucune</p>'}
+    ${data.evaluations.map((e: any) => `<div class="card"><div class="t">${esc(e.title || '—')} — ${fmtDate(e.evaluation_date)}</div><div class="d">${esc(displayDiscipline(e.discipline, e.custom_discipline))} · Coeff. ${e.coefficient ?? 1}</div><div class="f">Résultats: ${(e.grades || []).map((g: any) => gradeText(g)).join(', ') || '—'}${e.remarks ? `<div class="block">${esc(e.remarks)}</div>` : ''}</div></div>`).join('') || '<p class="d">Aucune</p>'}
     <h2>Absences (${data.absences.length})</h2>
     ${data.absences.map((a: any) => `<div class="card"><div class="t">${fmtDate(a.absence_date)} · ${esc(absenceDayPeriodLabel(a.day_period))}</div><div class="d">Motif: ${esc(displayReason(a.reason, a.custom_reason))}</div>${a.remarks ? `<div class="block">${esc(a.remarks)}</div>` : ''}</div>`).join('') || '<p class="d">Aucune</p>'}
     <h2>Moyennes</h2>
@@ -851,7 +874,13 @@ function printRubric(archive: StudentArchiveDetail, rubric: ArchiveRubric) {
     html = data.trackings.map((t: any) => `<div class="card"><div class="t">${esc(t.title || '—')} — ${fmtDate(t.tracking_date)}</div><div class="d">Statut: ${esc(t.status)}</div><div class="f">${t.description ? `<div class="block">${esc(t.description)}</div>` : ''}</div></div>`).join('');
   } else if (rubric === 'evaluations') {
     title = 'Évaluations';
-    html = data.evaluations.map((e: any) => `<div class="card"><div class="t">${esc(e.title || '—')} — ${fmtDate(e.evaluation_date)}</div><div class="d">Coeff. ${e.coefficient ?? 1}</div><div class="f">Résultats: ${(e.grades || []).map((g: any) => (g.status && g.status !== 'graded') ? (g.status === 'not_evaluated' ? 'Non évalué' : "Pas d'exigences scolaires") : `${g.score}${g.adapted ? ADAPTED_PILL_HTML : ''}`).join(', ') || '—'}${e.remarks ? `<div class="block">${esc(e.remarks)}</div>` : ''}</div></div>`).join('');
+    const gSystem = normalizeGradingSystem((data as any).grading_system);
+    const gradeText = (g: any) => {
+      if (g.status && g.status !== 'graded') return g.status === 'not_evaluated' ? 'Non évalué' : "Pas d'exigences scolaires";
+      if (!semesterIsNumeric(gSystem, 1) && !semesterIsNumeric(gSystem, 2)) return esc(g.appreciation || g.score);
+      return `${g.score}${g.adapted ? ADAPTED_PILL_HTML : ''}`;
+    };
+    html = data.evaluations.map((e: any) => `<div class="card"><div class="t">${esc(e.title || '—')} — ${fmtDate(e.evaluation_date)}</div><div class="d">Coeff. ${e.coefficient ?? 1}</div><div class="f">Résultats: ${(e.grades || []).map((g: any) => gradeText(g)).join(', ') || '—'}${e.remarks ? `<div class="block">${esc(e.remarks)}</div>` : ''}</div></div>`).join('');
   } else if (rubric === 'absences') {
     title = 'Absences';
     html = data.absences.map((a: any) => `<div class="card"><div class="t">${fmtDate(a.absence_date)} · ${esc(absenceDayPeriodLabel(a.day_period))}</div><div class="d">Motif: ${esc(displayReason(a.reason, a.custom_reason))}</div>${a.remarks ? `<div class="block">${esc(a.remarks)}</div>` : ''}</div>`).join('');

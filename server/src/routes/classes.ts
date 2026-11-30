@@ -17,6 +17,7 @@ interface ClassBody {
   description?: string;
   archived?: boolean;
   is_primary?: boolean;
+  grading_system?: string;
   team?: { role: string; name: string; email?: string }[];
 }
 
@@ -108,7 +109,7 @@ router.post('/', async (req: AuthedRequest, res: Response) => {
     if (req.aliasAccess) {
       return res.status(403).json({ error: 'Action non autorisée pour un compte Alias' });
     }
-    const { name, level, cycle, school_year, school_year_id, description, team } = req.body as ClassBody;
+    const { name, level, cycle, school_year, school_year_id, description, grading_system, team } = req.body as ClassBody;
 
     if (!name || !level || !school_year) {
       return res.status(400).json({ error: 'Nom, niveau et année scolaire sont obligatoires' });
@@ -124,6 +125,7 @@ router.post('/', async (req: AuthedRequest, res: Response) => {
         school_year,
         description: description || '',
         archived: false,
+        grading_system: grading_system || 'notes_1_6',
       },
     });
 
@@ -174,7 +176,16 @@ router.put('/:id', async (req: AuthedRequest, res: Response) => {
       return res.status(404).json({ error: 'Classe introuvable' });
     }
 
-    const { name, level, cycle, school_year, school_year_id, description, archived, is_primary, team } = req.body as ClassBody;
+    const { name, level, cycle, school_year, school_year_id, description, archived, is_primary, grading_system, team } = req.body as ClassBody;
+
+    // YP-70 : le système d'évaluation est verrouillé si la classe a déjà des
+    // évaluations — on garantit des historiques et moyennes cohérents.
+    if (grading_system !== undefined && grading_system !== existing.grading_system) {
+      const evalCount = await prisma.evaluation.count({ where: { class_id: id } } as never);
+      if (evalCount > 0) {
+        return res.status(409).json({ error: "Le système d'évaluation ne peut plus être modifié : cette classe possède déjà des évaluations." });
+      }
+    }
 
     // Une seule classe principale par utilisateur : on retire l'étoile des autres avant de la poser.
     if (is_primary === true) {
@@ -195,6 +206,7 @@ router.put('/:id', async (req: AuthedRequest, res: Response) => {
         ...(description !== undefined && { description }),
         ...(archived !== undefined && { archived }),
         ...(is_primary !== undefined && { is_primary }),
+        ...(grading_system !== undefined && { grading_system }),
       },
     });
 

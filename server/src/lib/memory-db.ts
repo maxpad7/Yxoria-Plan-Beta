@@ -21,6 +21,7 @@ export interface ClassRecord {
   description: string;
   archived: boolean;
   is_primary: boolean;
+  grading_system: string;
   created_at: Date;
   updated_at: Date;
 }
@@ -117,6 +118,7 @@ interface ClassCreateData {
   description: string;
   archived: boolean;
   is_primary?: boolean;
+  grading_system?: string;
 }
 
 interface ClassUpdateData {
@@ -127,6 +129,7 @@ interface ClassUpdateData {
   description?: string;
   archived?: boolean;
   is_primary?: boolean;
+  grading_system?: string;
 }
 
 interface ClassWhereFilter {
@@ -186,6 +189,7 @@ class MemoryClassModel {
       id,
       school_year_id: data.school_year_id ?? null,
       is_primary: data.is_primary ?? false,
+      grading_system: data.grading_system ?? 'notes_1_6',
       cycle: data.cycle ?? null,
       ...data,
       created_at: now,
@@ -1668,6 +1672,12 @@ class MemoryEvaluationModel {
     return null;
   }
 
+  async count(args?: { where?: { class_id?: number } }): Promise<number> {
+    let results = Array.from(this.records.values());
+    if (args?.where?.class_id !== undefined) results = results.filter((r) => r.class_id === args.where!.class_id);
+    return results.length;
+  }
+
   async create({ data }: { data: Omit<EvaluationRecord, 'id' | 'created_at' | 'updated_at'> }): Promise<EvaluationRecord> {
     const id = this.nextId++;
     const now = new Date();
@@ -1697,6 +1707,7 @@ export interface GradeRecord {
   evaluation_id: number;
   student_id: number;
   score: number;
+  appreciation: string;
   remark: string;
   status: string;
   adapted: boolean;
@@ -1726,10 +1737,10 @@ class MemoryGradeModel {
     return null;
   }
 
-  async create({ data }: { data: Omit<GradeRecord, 'id' | 'created_at' | 'updated_at'> & { status?: string; adapted?: boolean } }): Promise<GradeRecord> {
+  async create({ data }: { data: Omit<GradeRecord, 'id' | 'created_at' | 'updated_at'> & { status?: string; adapted?: boolean; appreciation?: string } }): Promise<GradeRecord> {
     const id = this.nextId++;
     const now = new Date();
-    const record: GradeRecord = { ...data, id, status: data.status ?? 'graded', adapted: data.adapted ?? false, created_at: now, updated_at: now };
+    const record: GradeRecord = { ...data, id, status: data.status ?? 'graded', adapted: data.adapted ?? false, appreciation: data.appreciation ?? '', created_at: now, updated_at: now };
     this.records.set(id, record);
     return record;
   }

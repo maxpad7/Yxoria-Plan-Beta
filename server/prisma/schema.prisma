@@ -134,6 +134,8 @@ model Class {
   description     String   @db.Text
   archived        Boolean  @default(false)
   is_primary      Boolean  @default(false)
+  // YP-70 : système d'évaluation de la classe (voir lib/grading-system.ts)
+  grading_system  String   @default("notes_1_6") @db.VarChar(30)
   created_at      DateTime @default(now())
   updated_at      DateTime @updatedAt
 
@@ -531,6 +533,8 @@ model Grade {
   evaluation_id Int
   student_id    Int
   score         Float
+  // YP-70 : appréciation officielle (modes à appréciations) ; score reste pour les notes numériques
+  appreciation  String   @default("") @db.VarChar(50)
   remark        String   @default("") @db.VarChar(500)
   status        String   @default("graded")
   adapted       Boolean  @default(false)
