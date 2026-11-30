@@ -52,7 +52,9 @@ export default function LessonDetailModal({ lesson, classes, onClose, onSave }: 
     ...(existingContent ?? {}),
     bg_color: lesson.bg_color || EMPTY_LESSON_CONTENT.bg_color,
     border_color: lesson.border_color || EMPTY_LESSON_CONTENT.border_color,
-    specifics: lesson.recurring_specifics?.trim() || '',
+    specifics: existingContent
+      ? (existingContent.specifics ?? '')
+      : (lesson.recurring_specifics?.trim() || ''),
   });
   const [, setStatus] = useState<LessonStatus>(existingStatus ?? 'draft');
   const [plans, setPlans] = useState<ClassPlanItem[]>([]);
