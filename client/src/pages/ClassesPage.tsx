@@ -66,7 +66,6 @@ export default function ClassesPage() {
   const [modalOpen, setModalOpen] = useState(false);
   const [editingId, setEditingId] = useState<number | null>(null);
   const [form, setForm] = useState<ClassFormData>(EMPTY_FORM);
-  const [newTeam, setNewTeam] = useState<ClassTeamMemberData[]>([]);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [deleteConfirm, setDeleteConfirm] = useState<number | null>(null);
@@ -131,7 +130,6 @@ export default function ClassesPage() {
 
   function openCreate() {
     setForm({ ...EMPTY_FORM, school_year: activeYear?.name ?? CURRENT_YEAR });
-    setNewTeam([]);
     setEditingId(null);
     setError(null);
     setModalOpen(true);
@@ -147,7 +145,6 @@ export default function ClassesPage() {
       grading_system: normalizeGradingSystem(cls.grading_system),
       team: (cls.team ?? []).map((m) => ({ role: m.role, name: m.name, email: m.email ?? '' })),
     });
-    setNewTeam([]);
     setEditingId(cls.id);
     setError(null);
     setModalOpen(true);
@@ -167,11 +164,10 @@ export default function ClassesPage() {
     setSaving(true);
     setError(null);
     try {
-      const payload = editingId !== null ? { ...form, team: [...form.team, ...newTeam] } : form;
       if (editingId !== null) {
-        await classesApi.update(editingId, payload);
+        await classesApi.update(editingId, form);
       } else {
-        await classesApi.create({ ...payload, school_year_id: activeYearId });
+        await classesApi.create({ ...form, school_year_id: activeYearId });
       }      setModalOpen(false);
       await loadClasses();
     } catch (err) {
@@ -506,62 +502,35 @@ export default function ClassesPage() {
                 />
               </div>
 
-              {/* Équipe de classe (YP-34 Phase 1, YP-75 ergonomie) */}
+              {/* Équipe de classe (YP-34 Phase 1, YP-75/YP-75b ergonomie) */}
               <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-4">
-                <label className="mb-3 block text-sm font-semibold text-slate-700">Équipe de classe</label>
-
-                {editingId !== null && (
-                  <>
-                    <p className="mb-2 text-xs font-medium uppercase tracking-wide text-slate-400">Enseignants actuels</p>
-                    {form.team.length === 0 ? (
-                      <p className="mb-3 text-xs text-slate-400">Aucun professionnel rattaché à cette classe pour le moment.</p>
-                    ) : (
-                      <ul className="mb-4 space-y-1.5">
-                        {form.team.map((member, idx) => (
-                          <li key={idx} className="flex items-center justify-between gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2">
-                            <span className="flex min-w-0 items-center gap-2">
-                              <Check className="h-4 w-4 flex-shrink-0 text-emerald-600" />
-                              <span className="truncate text-sm text-slate-700">{member.name || '—'}</span>
-                              {member.role && <span className="flex-shrink-0 text-xs text-slate-400">· {member.role}</span>}
-                            </span>
-                            <button
-                              type="button"
-                              onClick={() => setForm({ ...form, team: form.team.filter((_, i) => i !== idx) })}
-                              className="flex-shrink-0 rounded-lg p-1.5 text-slate-400 transition hover:bg-danger-50 hover:text-danger-600"
-                              title="Retirer ce membre"
-                            >
-                              <Trash2 className="h-4 w-4" />
-                            </button>
-                          </li>
-                        ))}
-                      </ul>
-                    )}
-                  </>
-                )}
-
-                {editingId !== null && (
-                  <p className="mb-2 text-xs font-medium uppercase tracking-wide text-slate-400">Ajouter d'autres enseignants</p>
-                )}
-                {newTeam.length === 0 ? (
+                <div className="mb-3 flex items-center justify-between">
+                  <label className="block text-sm font-semibold text-slate-700">
+                    {editingId !== null ? 'Équipe de classe — enseignants actuels et à ajouter' : 'Équipe de classe'}
+                  </label>
                   <button
                     type="button"
-                    onClick={() => setNewTeam([...newTeam, { role: 'Titulaire', name: '', email: '' }])}
+                    onClick={() => setForm({ ...form, team: [...form.team, { role: 'Titulaire', name: '', email: '' }] })}
                     className="btn btn-sm btn-secondary"
                   >
                     <Plus className="h-3.5 w-3.5" />
                     Ajouter un membre
                   </button>
+                </div>
+                {form.team.length === 0 ? (
+                  <p className="text-xs text-slate-400">Aucun membre pour le moment. Ajoutez le titulaire, l'AVS, le logopédiste... Saisissez l'email de son compte pour lui donner accès aux entretiens de la classe.</p>
                 ) : (
                   <div className="space-y-2">
-                    {newTeam.map((member, idx) => (
+                    {form.team.map((member, idx) => (
                       <div key={idx} className="space-y-1 rounded-lg border border-slate-200 bg-white px-2.5 py-2">
                         <div className="flex items-center gap-2">
+                        <Check className="h-4 w-4 flex-shrink-0 text-emerald-600" />
                         <select
                           value={member.role}
                           onChange={(e) => {
-                            const team = [...newTeam];
+                            const team = [...form.team];
                             team[idx] = { ...team[idx], role: e.target.value };
-                            setNewTeam(team);
+                            setForm({ ...form, team });
                           }}
                           className="w-44 flex-shrink-0 rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-sm text-slate-700 focus:border-primary-400 focus:outline-none focus:ring-1 focus:ring-primary-400"
                         >
@@ -573,16 +542,16 @@ export default function ClassesPage() {
                           type="text"
                           value={member.name}
                           onChange={(e) => {
-                            const team = [...newTeam];
+                            const team = [...form.team];
                             team[idx] = { ...team[idx], name: e.target.value };
-                            setNewTeam(team);
+                            setForm({ ...form, team });
                           }}
                           placeholder="Nom de la personne"
                           className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-700 placeholder:text-slate-400 focus:border-primary-400 focus:outline-none focus:ring-1 focus:ring-primary-400"
                         />
                         <button
                           type="button"
-                          onClick={() => setNewTeam(newTeam.filter((_, i) => i !== idx))}
+                          onClick={() => setForm({ ...form, team: form.team.filter((_, i) => i !== idx) })}
                           className="flex-shrink-0 rounded-lg p-1.5 text-slate-400 transition hover:bg-danger-50 hover:text-danger-600"
                           title="Retirer ce membre"
                         >
@@ -593,9 +562,9 @@ export default function ClassesPage() {
                           type="email"
                           value={member.email ?? ''}
                           onChange={(e) => {
-                            const team = [...newTeam];
+                            const team = [...form.team];
                             team[idx] = { ...team[idx], email: e.target.value };
-                            setNewTeam(team);
+                            setForm({ ...form, team });
                           }}
                           placeholder="Email du compte (accès aux entretiens) — optionnel"
                           className="w-full rounded-lg border border-slate-200 px-3 py-1.5 text-xs text-slate-600 placeholder:text-slate-400 focus:border-primary-400 focus:outline-none focus:ring-1 focus:ring-primary-400"
@@ -603,9 +572,6 @@ export default function ClassesPage() {
                       </div>
                     ))}
                   </div>
-                )}
-                {editingId === null && form.team.length === 0 && (
-                  <p className="mt-2 text-xs text-slate-400">Ajoutez le titulaire, l'AVS, le logopédiste... Saisissez l'email de son compte pour lui donner accès aux entretiens de la classe.</p>
                 )}
               </div>
 
