@@ -16,10 +16,12 @@ import {
   Eye,
   EyeOff,
   Star,
+  Check,
 } from 'lucide-react';
 import AppLayout from '@/components/AppLayout';
 import ClassScheduleEditor from '@/components/ClassScheduleEditor';
 import ClassCardActions from '@/components/ClassCardActions';
+import ClassSummaryModal from '@/components/ClassSummaryModal';
 import { classesApi, evaluationsApi, CLASS_TEAM_ROLES, type ClassItem, type ClassTeamMemberData, type SharedClass } from '@/lib/api';
 import { GRADING_SYSTEMS, gradingSystemDef, normalizeGradingSystem } from '@/lib/grading-system';
 import { useSchoolYear } from '@/lib/school-year-context';
@@ -36,6 +38,7 @@ interface ClassFormData {
   team: ClassTeamMemberData[];
 }
 
+// YP-75 — membres ajoutés en cours d'édition, distincts des membres actuels
 const EMPTY_FORM: ClassFormData = {
   name: '',
   level: '',
@@ -63,10 +66,13 @@ export default function ClassesPage() {
   const [modalOpen, setModalOpen] = useState(false);
   const [editingId, setEditingId] = useState<number | null>(null);
   const [form, setForm] = useState<ClassFormData>(EMPTY_FORM);
+  const [newTeam, setNewTeam] = useState<ClassTeamMemberData[]>([]);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [deleteConfirm, setDeleteConfirm] = useState<number | null>(null);
   const [scheduleClass, setScheduleClass] = useState<{ id: number; name: string; canEdit: boolean } | null>(null);
+  // YP-75 — fiche récapitulative de classe
+  const [summaryClass, setSummaryClass] = useState<ClassItem | SharedClass | null>(null);
   // YP-70 : classes ayant déjà des évaluations → système d'évaluation verrouillé
   const [classIdsWithEvaluations, setClassIdsWithEvaluations] = useState<Set<number>>(new Set());
 
@@ -125,6 +131,7 @@ export default function ClassesPage() {
 
   function openCreate() {
     setForm({ ...EMPTY_FORM, school_year: activeYear?.name ?? CURRENT_YEAR });
+    setNewTeam([]);
     setEditingId(null);
     setError(null);
     setModalOpen(true);
@@ -140,6 +147,7 @@ export default function ClassesPage() {
       grading_system: normalizeGradingSystem(cls.grading_system),
       team: (cls.team ?? []).map((m) => ({ role: m.role, name: m.name, email: m.email ?? '' })),
     });
+    setNewTeam([]);
     setEditingId(cls.id);
     setError(null);
     setModalOpen(true);
@@ -159,10 +167,11 @@ export default function ClassesPage() {
     setSaving(true);
     setError(null);
     try {
+      const payload = editingId !== null ? { ...form, team: [...form.team, ...newTeam] } : form;
       if (editingId !== null) {
-        await classesApi.update(editingId, form);
+        await classesApi.update(editingId, payload);
       } else {
-        await classesApi.create({ ...form, school_year_id: activeYearId });
+        await classesApi.create({ ...payload, school_year_id: activeYearId });
       }      setModalOpen(false);
       await loadClasses();
     } catch (err) {
@@ -273,7 +282,8 @@ export default function ClassesPage() {
             return (
               <div
                 key={cls.id}
-                className={`card card-hover p-5 ${
+                onClick={() => setSummaryClass(cls)}
+                className={`card card-hover p-5 cursor-pointer ${
                   shared
                     ? 'border-primary-200 bg-primary-50/30'
                     : cls.archived
@@ -281,7 +291,7 @@ export default function ClassesPage() {
                     : ''
                 }`}
               >
-                <div className="flex items-start justify-between">
+                <div className="flex items-start justify-between" onClick={(e) => e.stopPropagation()}>
                   <div className="flex items-center gap-3">
                     <div className={`flex h-11 w-11 items-center justify-center rounded-xl ${
                       shared ? 'bg-primary-100' : cls.archived ? 'bg-slate-100' : 'bg-primary-50'
@@ -349,14 +359,19 @@ export default function ClassesPage() {
                   )}
                 </div>
 
-                <div className="mt-4 flex items-center justify-between gap-2 border-t border-slate-100 pt-3">
+                <div className="mt-4 flex items-center justify-between gap-2 border-t border-slate-100 pt-3" onClick={(e) => e.stopPropagation()}>
                   {shared ? (
                     <span className="inline-flex items-center gap-1.5 text-xs font-medium text-primary-700">
                       <Users className="h-3.5 w-3.5" />
                       Classe partagée
                     </span>
                   ) : (
-                    <span className="text-xs text-slate-400">{cls.archived ? 'Archivée' : 'Active'}</span>
+                    <button
+                      onClick={() => setSummaryClass(cls)}
+                      className="text-xs font-medium text-primary-600 transition hover:text-primary-700"
+                    >
+                      Voir la fiche
+                    </button>
                   )}
                   <ClassCardActions
                     archived={!shared && cls.archived}
@@ -491,32 +506,62 @@ export default function ClassesPage() {
                 />
               </div>
 
-              {/* Équipe de classe (YP-34 Phase 1) */}
+              {/* Équipe de classe (YP-34 Phase 1, YP-75 ergonomie) */}
               <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-4">
-                <div className="mb-3 flex items-center justify-between">
-                  <label className="block text-sm font-semibold text-slate-700">Équipe de classe</label>
+                <label className="mb-3 block text-sm font-semibold text-slate-700">Équipe de classe</label>
+
+                {editingId !== null && (
+                  <>
+                    <p className="mb-2 text-xs font-medium uppercase tracking-wide text-slate-400">Enseignants actuels</p>
+                    {form.team.length === 0 ? (
+                      <p className="mb-3 text-xs text-slate-400">Aucun professionnel rattaché à cette classe pour le moment.</p>
+                    ) : (
+                      <ul className="mb-4 space-y-1.5">
+                        {form.team.map((member, idx) => (
+                          <li key={idx} className="flex items-center justify-between gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2">
+                            <span className="flex min-w-0 items-center gap-2">
+                              <Check className="h-4 w-4 flex-shrink-0 text-emerald-600" />
+                              <span className="truncate text-sm text-slate-700">{member.name || '—'}</span>
+                              {member.role && <span className="flex-shrink-0 text-xs text-slate-400">· {member.role}</span>}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => setForm({ ...form, team: form.team.filter((_, i) => i !== idx) })}
+                              className="flex-shrink-0 rounded-lg p-1.5 text-slate-400 transition hover:bg-danger-50 hover:text-danger-600"
+                              title="Retirer ce membre"
+                            >
+                              <Trash2 className="h-4 w-4" />
+                            </button>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </>
+                )}
+
+                {editingId !== null && (
+                  <p className="mb-2 text-xs font-medium uppercase tracking-wide text-slate-400">Ajouter d'autres enseignants</p>
+                )}
+                {newTeam.length === 0 ? (
                   <button
                     type="button"
-                    onClick={() => setForm({ ...form, team: [...form.team, { role: 'Titulaire', name: '', email: '' }] })}
+                    onClick={() => setNewTeam([...newTeam, { role: 'Titulaire', name: '', email: '' }])}
                     className="btn btn-sm btn-secondary"
                   >
                     <Plus className="h-3.5 w-3.5" />
                     Ajouter un membre
                   </button>
-                </div>
-                {form.team.length === 0 ? (
-                  <p className="text-xs text-slate-400">Aucun membre pour le moment. Ajoutez le titulaire, l'AVS, le logopédiste... Saisissez l'email de son compte pour lui donner accès aux entretiens de la classe.</p>
                 ) : (
                   <div className="space-y-2">
-                    {form.team.map((member, idx) => (
+                    {newTeam.map((member, idx) => (
                       <div key={idx} className="space-y-1 rounded-lg border border-slate-200 bg-white px-2.5 py-2">
                         <div className="flex items-center gap-2">
                         <select
                           value={member.role}
                           onChange={(e) => {
-                            const team = [...form.team];
+                            const team = [...newTeam];
                             team[idx] = { ...team[idx], role: e.target.value };
-                            setForm({ ...form, team });
+                            setNewTeam(team);
                           }}
                           className="w-44 flex-shrink-0 rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-sm text-slate-700 focus:border-primary-400 focus:outline-none focus:ring-1 focus:ring-primary-400"
                         >
@@ -528,16 +573,16 @@ export default function ClassesPage() {
                           type="text"
                           value={member.name}
                           onChange={(e) => {
-                            const team = [...form.team];
+                            const team = [...newTeam];
                             team[idx] = { ...team[idx], name: e.target.value };
-                            setForm({ ...form, team });
+                            setNewTeam(team);
                           }}
                           placeholder="Nom de la personne"
                           className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-700 placeholder:text-slate-400 focus:border-primary-400 focus:outline-none focus:ring-1 focus:ring-primary-400"
                         />
                         <button
                           type="button"
-                          onClick={() => setForm({ ...form, team: form.team.filter((_, i) => i !== idx) })}
+                          onClick={() => setNewTeam(newTeam.filter((_, i) => i !== idx))}
                           className="flex-shrink-0 rounded-lg p-1.5 text-slate-400 transition hover:bg-danger-50 hover:text-danger-600"
                           title="Retirer ce membre"
                         >
@@ -548,9 +593,9 @@ export default function ClassesPage() {
                           type="email"
                           value={member.email ?? ''}
                           onChange={(e) => {
-                            const team = [...form.team];
+                            const team = [...newTeam];
                             team[idx] = { ...team[idx], email: e.target.value };
-                            setForm({ ...form, team });
+                            setNewTeam(team);
                           }}
                           placeholder="Email du compte (accès aux entretiens) — optionnel"
                           className="w-full rounded-lg border border-slate-200 px-3 py-1.5 text-xs text-slate-600 placeholder:text-slate-400 focus:border-primary-400 focus:outline-none focus:ring-1 focus:ring-primary-400"
@@ -558,6 +603,9 @@ export default function ClassesPage() {
                       </div>
                     ))}
                   </div>
+                )}
+                {editingId === null && form.team.length === 0 && (
+                  <p className="mt-2 text-xs text-slate-400">Ajoutez le titulaire, l'AVS, le logopédiste... Saisissez l'email de son compte pour lui donner accès aux entretiens de la classe.</p>
                 )}
               </div>
 
@@ -620,6 +668,16 @@ export default function ClassesPage() {
             </div>
           </div>
         </div>
+      )}
+      {summaryClass && (
+        <ClassSummaryModal
+          classId={summaryClass.id}
+          className={summaryClass.name}
+          level={summaryClass.level}
+          cycle={summaryClass.cycle ?? undefined}
+          team={summaryClass.team ?? []}
+          onClose={() => setSummaryClass(null)}
+        />
       )}
       {scheduleClass && (
         <ClassScheduleEditor
