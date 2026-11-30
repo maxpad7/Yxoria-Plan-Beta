@@ -333,7 +333,7 @@ function RestoreSection() {
 
           <input
             type="file"
-            accept=".yxoria"
+            accept=".yxoria,.json,application/json,text/plain"
             onChange={handleFileSelect}
             className="input-base mt-4 text-sm"
           />
