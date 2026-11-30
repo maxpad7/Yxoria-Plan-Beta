@@ -228,7 +228,7 @@ async function insertUserScope(db: any, _userId: number, payload: YxoriaPayload)
 // YX-BACKUP-02 : export JSON des données de l'utilisateur connecté (lecture seule).
 router.get('/export', async (req: AuthedRequest, res: Response) => {
   try {
-    const userId = (req.user as any)?.id;
+    const userId = req.user?.userId;
     if (!userId) return res.status(401).json({ error: 'Non authentifié' });
 
     const payload = await buildUserBackupPayload(prisma as any, userId);
@@ -246,7 +246,7 @@ router.get('/export', async (req: AuthedRequest, res: Response) => {
 // YX-BACKUP-03 : analyse d'un fichier .yxoria (aucune écriture).
 router.post('/analyze', async (req: AuthedRequest, res: Response) => {
   try {
-    const userId = (req.user as any)?.id;
+    const userId = req.user?.userId;
     if (!userId) return res.status(401).json({ error: 'Non authentifié' });
 
     const { base64 } = req.body as { base64?: string };
@@ -265,7 +265,7 @@ router.post('/analyze', async (req: AuthedRequest, res: Response) => {
 // YX-BACKUP-03 : restauration avec sauvegarde de sécurité préalable.
 router.post('/restore', async (req: AuthedRequest, res: Response) => {
   try {
-    const userId = (req.user as any)?.id;
+    const userId = req.user?.userId;
     if (!userId) return res.status(401).json({ error: 'Non authentifié' });
 
     const { base64 } = req.body as { base64?: string };
