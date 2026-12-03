@@ -13,6 +13,7 @@ import {
   classesApi, studentsApi, studentContactsApi, studentSupportsApi,
   passationApi, interviewsApi, evaluationsApi, observationsApi, absencesApi,
   compensationsApi, hasActiveMeasures, compensationSummary, gradeHasScore, gradeStatusLabel,
+  absenceDayPeriodLabel,
   studentCapabilitiesApi, type StudentCapabilityReportItem, schoolYearsApi, type SchoolYearItem,
   type ClassItem, type StudentItem, type StudentContactItem, type StudentContactBody,
   type StudentSupportItem, type StudentSupportBody, type InterviewItem,
@@ -498,7 +499,7 @@ function StudentDossier({
     try {
       const needEvaluations = keys.includes('evaluations') || keys.includes('bulletin') || keys.includes('synthese');
       const needObservations = keys.includes('observations') || keys.includes('synthese');
-      const needAbsences = keys.includes('synthese');
+      const needAbsences = keys.includes('synthese') || keys.includes('absences');
       const needCapacites = keys.includes('capacites');
       const [evs, obs, abs, comps, caps, years] = await Promise.all([
         needEvaluations
@@ -1708,13 +1709,14 @@ function StudentFormModal({
 // ============================================================
 
 // YP-57 : rubriques exportables, dans l’ordre imposé du PDF.
-type DossierSectionKey = 'identite' | 'parents' | 'sante' | 'suivis' | 'observations' | 'evaluations' | 'bulletin' | 'synthese' | 'entretiens' | 'capacites';
+type DossierSectionKey = 'identite' | 'parents' | 'sante' | 'suivis' | 'absences' | 'observations' | 'evaluations' | 'bulletin' | 'synthese' | 'entretiens' | 'capacites';
 
 const DOSSIER_EXPORT_SECTIONS: { key: DossierSectionKey; label: string }[] = [
   { key: 'identite', label: 'Fiche d’identité de l’élève' },
   { key: 'parents', label: 'Coordonnées parents' },
   { key: 'sante', label: 'Santé et sport' },
   { key: 'suivis', label: 'Suivis de l’élève' },
+  { key: 'absences', label: 'Absences' },
   { key: 'observations', label: 'Observations' },
   { key: 'evaluations', label: 'Évaluations détaillées' },
   { key: 'bulletin', label: 'Bulletin de notes' },
@@ -1952,6 +1954,27 @@ function exportDossierPdf(
       <div class="section"><div class="section-title">Synthèse — Observations importantes</div>${obsHtml}</div>`;
   })() : '';
 
+  // Absences (YP-77) : rubrique exportable — du plus récent au plus ancien
+  // (même tri que la page Absences), total en tête ; date, type (période),
+  // motif et commentaire affichés uniquement s'ils existent.
+  const absencesHtml = has('absences') ? (() => {
+    const sorted = [...data.absences].sort((a, b) => b.absence_date.localeCompare(a.absence_date));
+    const cards = sorted.map((a) => {
+      const motif = a.reason === 'Autre' && a.custom_reason ? a.custom_reason : a.reason;
+      const lines: string[] = [];
+      if (a.day_period) lines.push(`<p class="sub">Type : ${esc(absenceDayPeriodLabel(a.day_period))}${a.start_time ? ` (${esc(a.start_time)}${a.end_time ? `–${esc(a.end_time)}` : ''})` : ''}</p>`);
+      if (motif) lines.push(`<p class="sub">Motif : ${esc(motif)}</p>`);
+      if (a.remarks) lines.push(`<p class="sub">Commentaire : ${esc(a.remarks)}</p>`);
+      return `<div class="contact-card"><p><strong>${esc(fmtDate(a.absence_date))}</strong></p>${lines.join('')}</div>`;
+    }).join('');
+    return `
+      <div class="section">
+        <div class="section-title">Absences</div>
+        <p class="sub">Nombre total d'absences : ${sorted.length}</p>
+        ${cards || '<p class="empty">Aucune absence enregistrée.</p>'}
+      </div>`;
+  })() : '';
+
   // Observations : toutes, ordre chronologique croissant (date, auteur, catégorie, contenu).
   const observationsHtml = has('observations') ? (() => {
     const sorted = [...data.observations].sort((a, b) => a.observation_date.localeCompare(b.observation_date));
@@ -2114,6 +2137,7 @@ function exportDossierPdf(
     <div class="section-title">Suivis de l’élève</div>
     ${supportsHtml}
   </div>` : '',
+    absencesHtml,
     observationsHtml,
     evaluationsHtml,
     bulletinHtml,
