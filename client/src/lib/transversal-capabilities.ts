@@ -92,10 +92,30 @@ export const CAPABILITY_PREDEFINED_TEXTS: Record<string, CapabilityPredefinedTex
     { level: 19, text: 'L\'élève ne parvient presque jamais à formuler un avis argumenté, même avec une aide importante. Il ne fait pas la distinction entre information fiable et information douteuse. Des mesures de soutien spécifiques sont à envisager.' },
     { level: 20, text: 'L\'élève ne maîtrise pas du tout la pensée critique. Il ne questionne ni n\'analyse les informations et ne justifie pas ses opinions, même avec un accompagnement soutenu. Un suivi individualisé est nécessaire.' },
   ],
-  // YP-76 : Pensée créatrice — 20 textes modèles fournis dans
-  // Textes_modeles_capacites_transversales_PER.docx (à intégrer dès réception
-  // du contenu, l'extraction du document transmis ayant échoué).
-  creative_thinking: [],
+  // YP-76 : textes modèles « Pensée créatrice » (document Pensee_creatrice.docx,
+  // utilisés tels quels).
+  creative_thinking: [
+    { level: 1, text: 'L\'élève fait preuve d\'une pensée créatrice remarquable. Il se montre curieux, propose spontanément de nombreuses idées originales et n\'hésite pas à explorer des pistes inhabituelles. Il sait concrétiser ses idées, les adapter en cours de route et accepte l\'incertitude comme une partie naturelle de la démarche créative.' },
+    { level: 2, text: 'L\'élève imagine avec facilité des solutions variées et inventives, dans toutes les disciplines. Il prend des initiatives pertinentes, combine des idées de manière surprenante et mène ses projets jusqu\'au bout. Il valorise aussi les idées des autres et s\'en inspire.' },
+    { level: 3, text: 'L\'élève maîtrise très bien la pensée créatrice. Il pose des questions ouvertes, propose plusieurs façons de résoudre un problème et ose sortir des chemins tout tracés. Il transforme ses idées en réalisations soignées et originales.' },
+    { level: 4, text: 'L\'élève développe une pensée créatrice solide. Il fait régulièrement des propositions originales et montre de la curiosité face aux nouveautés. Il peut encore gagner en audace ou en persévérance pour concrétiser ses idées les plus ambitieuses.' },
+    { level: 5, text: 'L\'élève fait preuve de créativité dans la plupart des situations. Il génère plusieurs idées et en retient une avec discernement. Il prend volontiers des initiatives, avec parfois besoin d\'un petit encouragement pour oser aller plus loin.' },
+    { level: 6, text: 'L\'élève montre une bonne ouverture d\'esprit et propose des idées intéressantes. Il accepte d\'essayer de nouvelles approches lorsqu\'on les lui suggère. Ses réalisations sont soignées, mais restent parfois proches des modèles connus.' },
+    { level: 7, text: 'L\'élève maîtrise les bases de la pensée créatrice. Il imagine des solutions et participe volontiers aux activités créatives. Il doit encore apprendre à diversifier ses idées et à prendre davantage de risques dans ses choix.' },
+    { level: 8, text: 'L\'élève fait preuve de créativité dans les situations qui lui sont familières ou qui l\'intéressent particulièrement. Dans les contextes moins habituels, il s\'appuie volontiers sur des exemples existants. Il progresse lorsqu\'on l\'encourage à imaginer d\'autres possibilités.' },
+    { level: 9, text: 'L\'élève propose des idées, mais elles sont souvent semblables à celles de ses camarades ou aux modèles proposés. Il hésite à s\'écarter de la consigne par crainte de se tromper. Les activités ouvertes l\'aident à gagner en confiance.' },
+    { level: 10, text: 'L\'élève est créatif de manière inégale. Il peut avoir de bonnes idées, mais les concrétise rarement jusqu\'au bout. Il lui faut un cadre précis et des encouragements réguliers pour oser explorer.' },
+    { level: 11, text: 'L\'élève a besoin de soutien pour développer ses idées. Il attend souvent qu\'on lui donne une piste de départ et peine à imaginer plusieurs solutions. Il se montre curieux lorsque le sujet le touche directement.' },
+    { level: 12, text: 'L\'élève éprouve des difficultés à sortir des solutions habituelles. Il privilégie la sécurité et reproduit volontiers ce qu\'il connaît. Il peut évoluer dans un climat où l\'erreur est clairement valorisée comme une étape de l\'apprentissage.' },
+    { level: 13, text: 'L\'élève produit peu d\'idées de façon spontanée. Les activités ouvertes le mettent mal à l\'aise et il demande souvent ce qu\'on attend de lui. Il a besoin d\'un accompagnement régulier pour explorer d\'autres pistes.' },
+    { level: 14, text: 'L\'élève se contente le plus souvent de copier ou d\'imiter. Il craint le jugement des autres et renonce vite à partager ses idées. Un travail sur la confiance en soi et sur le droit à l\'erreur est à poursuivre.' },
+    { level: 15, text: 'L\'élève manifeste peu de curiosité et prend rarement des initiatives. Face à un problème nouveau, il se bloque ou abandonne rapidement. Des activités très guidées sont nécessaires pour lui permettre d\'oser quelques idées.' },
+    { level: 16, text: 'L\'élève éprouve de grandes difficultés à imaginer et à proposer. Il rejette souvent les idées nouvelles, les siennes comme celles des autres, et supporte mal l\'incertitude. Un accompagnement soutenu est requis.' },
+    { level: 17, text: 'L\'élève ne propose presque jamais d\'idées personnelles, même avec des pistes données. Il attend qu\'on lui indique précisément quoi faire et comment le faire. Les activités créatives sont rapidement évitées.' },
+    { level: 18, text: 'L\'élève rencontre des difficultés importantes dans toutes les situations demandant d\'imaginer ou d\'innover. Il refuse fréquemment d\'essayer et se décourage devant l\'inconnu. Un suivi étroit et des activités très simples sont à privilégier.' },
+    { level: 19, text: 'L\'élève ne parvient pratiquement pas à développer une idée, même avec une aide individuelle. Il ne s\'implique pas dans les activités ouvertes et ne manifeste aucune curiosité. Des mesures de soutien spécifiques sont à envisager.' },
+    { level: 20, text: 'L\'élève ne maîtrise pas du tout la pensée créatrice. Il ne propose, n\'explore ni ne concrétise aucune idée, même avec un accompagnement soutenu et des consignes très guidées. Un suivi individualisé est nécessaire.' },
+  ],
   reflective_approach: [
     { level: 1, text: 'L\'élève fait preuve d\'une démarche réflexive remarquable. Il prend spontanément du recul sur ses actions, identifie avec précision ses réussites, ses difficultés et leurs causes. Il en tire des conclusions concrètes qu\'il met en œuvre pour progresser.' },
     { level: 2, text: 'L\'élève analyse son travail et son comportement avec lucidité. Il sait expliquer ce qu\'il a bien fait, ce qu\'il pourrait améliorer et comment s\'y prendre. Il se fixe des objectifs réalistes et les réajuste de lui-même.' },
