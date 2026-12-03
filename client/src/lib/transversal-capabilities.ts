@@ -11,7 +11,9 @@ export interface TransversalCapabilityDef {
 export const TRANSVERSAL_CAPABILITIES: TransversalCapabilityDef[] = [
   { key: 'communication', label: 'Communication' },
   { key: 'collaboration', label: 'Collaboration' },
-  { key: 'critical_thinking', label: 'Pensée critique' },
+  // YP-76 : « critical_thinking » (Pensée critique) disparaît de l'interface.
+  // La colonne reste en base (données préservées) mais n'est plus jamais affichée.
+  { key: 'creative_thinking', label: 'Pensée créatrice' },
   { key: 'reflective_approach', label: 'Démarche réflexive' },
   { key: 'learning_strategies', label: 'Stratégies d\'apprentissage' },
 ];
@@ -67,6 +69,8 @@ export const CAPABILITY_PREDEFINED_TEXTS: Record<string, CapabilityPredefinedTex
     { level: 20, text: 'L\'élève ne maîtrise pas du tout la collaboration. Il refuse ou est incapable de travailler avec les autres, ne respecte pas les règles du groupe et entre fréquemment en conflit. Un suivi individualisé est nécessaire.' },
   ],
   critical_thinking: [
+    // YP-76 : « Pensée critique » n'est plus proposée dans l'interface ; les
+    // textes restent en référence le temps de la transition, jamais affichés.
     { level: 1, text: 'L\'élève fait preuve d\'une pensée critique remarquable. Il questionne spontanément les informations, compare différentes sources et distingue sans difficulté les faits des opinions. Il argumente avec rigueur, nuance son point de vue et sait le remettre en question lorsque de meilleurs arguments lui sont présentés.' },
     { level: 2, text: 'L\'élève analyse les situations avec profondeur et pertinence. Il pose des questions judicieuses, vérifie ses informations et justifie ses choix de façon claire. Il accepte volontiers de réviser sa position.' },
     { level: 3, text: 'L\'élève maîtrise très bien la pensée critique. Il identifie les arguments d\'un texte ou d\'un discours et en évalue la solidité. Ses jugements sont fondés et il sait prendre en compte plusieurs points de vue.' },
@@ -88,6 +92,10 @@ export const CAPABILITY_PREDEFINED_TEXTS: Record<string, CapabilityPredefinedTex
     { level: 19, text: 'L\'élève ne parvient presque jamais à formuler un avis argumenté, même avec une aide importante. Il ne fait pas la distinction entre information fiable et information douteuse. Des mesures de soutien spécifiques sont à envisager.' },
     { level: 20, text: 'L\'élève ne maîtrise pas du tout la pensée critique. Il ne questionne ni n\'analyse les informations et ne justifie pas ses opinions, même avec un accompagnement soutenu. Un suivi individualisé est nécessaire.' },
   ],
+  // YP-76 : Pensée créatrice — 20 textes modèles fournis dans
+  // Textes_modeles_capacites_transversales_PER.docx (à intégrer dès réception
+  // du contenu, l'extraction du document transmis ayant échoué).
+  creative_thinking: [],
   reflective_approach: [
     { level: 1, text: 'L\'élève fait preuve d\'une démarche réflexive remarquable. Il prend spontanément du recul sur ses actions, identifie avec précision ses réussites, ses difficultés et leurs causes. Il en tire des conclusions concrètes qu\'il met en œuvre pour progresser.' },
     { level: 2, text: 'L\'élève analyse son travail et son comportement avec lucidité. Il sait expliquer ce qu\'il a bien fait, ce qu\'il pourrait améliorer et comment s\'y prendre. Il se fixe des objectifs réalistes et les réajuste de lui-même.' },

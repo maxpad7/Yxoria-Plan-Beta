@@ -402,6 +402,7 @@ router.post('/import', async (req: AuthedRequest, res: Response) => {
           communication: rep.communication ?? '',
           collaboration: rep.collaboration ?? '',
           critical_thinking: rep.critical_thinking ?? '',
+          creative_thinking: rep.creative_thinking ?? '',
           reflective_approach: rep.reflective_approach ?? '',
           learning_strategies: rep.learning_strategies ?? '',
         },

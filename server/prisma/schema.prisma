@@ -859,6 +859,9 @@ model StudentCapabilityReport {
   communication  String   @default("") @db.Text
   collaboration  String   @default("") @db.Text
   critical_thinking String @default("") @db.Text
+  // YP-76 : remplace « Pensée critique » dans l'interface (critical_thinking
+  // conservée en base pour rétrocompatibilité, plus jamais affichée).
+  creative_thinking String @default("") @db.Text
   reflective_approach String @default("") @db.Text
   learning_strategies String @default("") @db.Text
   created_at     DateTime @default(now())

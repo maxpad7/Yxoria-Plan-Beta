@@ -1954,6 +1954,7 @@ export interface StudentCapabilityReportRecord {
   communication: string;
   collaboration: string;
   critical_thinking: string;
+  creative_thinking: string;
   reflective_approach: string;
   learning_strategies: string;
   created_at: Date;

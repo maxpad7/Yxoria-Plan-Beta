@@ -83,7 +83,7 @@ export default function CapacitesTab({
     setTexts({
       communication: r.communication ?? '',
       collaboration: r.collaboration ?? '',
-      critical_thinking: r.critical_thinking ?? '',
+      creative_thinking: r.creative_thinking ?? '',
       reflective_approach: r.reflective_approach ?? '',
       learning_strategies: r.learning_strategies ?? '',
     });
@@ -104,7 +104,7 @@ export default function CapacitesTab({
         author,
         communication: texts.communication ?? '',
         collaboration: texts.collaboration ?? '',
-        critical_thinking: texts.critical_thinking ?? '',
+        creative_thinking: texts.creative_thinking ?? '',
         reflective_approach: texts.reflective_approach ?? '',
         learning_strategies: texts.learning_strategies ?? '',
       };
@@ -230,7 +230,7 @@ export default function CapacitesTab({
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h3 className="font-semibold text-slate-900">Capacités transversales</h3>
-          <p className="text-sm text-slate-500">Bilans de rédaction libre — Communication, Collaboration, Pensée critique, Démarche réflexive, Stratégies d'apprentissage.</p>
+          <p className="text-sm text-slate-500">Bilans de rédaction libre — Communication, Collaboration, Pensée créatrice, Démarche réflexive, Stratégies d'apprentissage.</p>
         </div>
         <div className="flex items-center gap-2">
           <button onClick={() => setExportModalOpen(true)} disabled={sorted.length === 0} className="btn btn-md border border-slate-200 text-slate-700 hover:bg-slate-50 disabled:opacity-50">

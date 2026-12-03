@@ -17,6 +17,7 @@ interface CapabilityReportBody {
   communication?: string;
   collaboration?: string;
   critical_thinking?: string;
+  creative_thinking?: string;
   reflective_approach?: string;
   learning_strategies?: string;
 }
@@ -91,6 +92,7 @@ router.post('/', async (req: AuthedRequest, res: Response) => {
         communication: body.communication ?? '',
         collaboration: body.collaboration ?? '',
         critical_thinking: body.critical_thinking ?? '',
+        creative_thinking: body.creative_thinking ?? '',
         reflective_approach: body.reflective_approach ?? '',
         learning_strategies: body.learning_strategies ?? '',
       },
@@ -124,6 +126,7 @@ router.put('/:id', async (req: AuthedRequest, res: Response) => {
         ...(body.communication !== undefined && { communication: body.communication }),
         ...(body.collaboration !== undefined && { collaboration: body.collaboration }),
         ...(body.critical_thinking !== undefined && { critical_thinking: body.critical_thinking }),
+        ...(body.creative_thinking !== undefined && { creative_thinking: body.creative_thinking }),
         ...(body.reflective_approach !== undefined && { reflective_approach: body.reflective_approach }),
         ...(body.learning_strategies !== undefined && { learning_strategies: body.learning_strategies }),
         ...(body.school_year_id !== undefined && { school_year_id: body.school_year_id }),

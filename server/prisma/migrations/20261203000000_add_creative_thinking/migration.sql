@@ -1,0 +1,26 @@
+-- YP-76 : remplacement de « Pensée critique » par « Pensée créatrice »
+-- dans les bilans de capacités transversales.
+--
+-- 1. Nouvelle colonne
+--    - `creative_thinking` TEXT NOT NULL DEFAULT '' sur `student_capability_reports`.
+--
+-- 2. Tables modifiées
+--    - `student_capability_reports` : ajout de `creative_thinking`.
+--
+-- 3. Sécurité des données
+--    - Migration strictement ADDITIVE : `critical_thinking` est conservée
+--      telle quelle (aucun renommage, aucune suppression, aucun écrasement).
+--      Les textes « Pensée critique » existants restent stockés dans la base,
+--      mais ne sont plus exposés dans l'interface (YP-76).
+--    - Les bilans, élèves, années scolaires existants sont intacts.
+--
+-- 4. Rétrocompatibilité
+--    - Les fichiers .yxoria exportés avant YP-76 (sans `creative_thinking`)
+--      restent restaurables : la valeur SQL par défaut '' comble le champ.
+--    - Les fichiers postérieurs incluant `creative_thinking` sont intégrés
+--      tels quels à la restauration.
+--
+-- 5. Compatibilité Infomaniak (MySQL)
+--    - ADD COLUMN sans transformation de type : opération instantanée,
+--      compatible MySQL 5.7+/MariaDB.
+ALTER TABLE `student_capability_reports` ADD COLUMN `creative_thinking` TEXT NOT NULL DEFAULT '';

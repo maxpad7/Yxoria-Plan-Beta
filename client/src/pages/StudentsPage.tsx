@@ -2056,7 +2056,7 @@ function exportDossierPdf(
     const capLabels: [string, string][] = [
       ['communication', 'Communication'],
       ['collaboration', 'Collaboration'],
-      ['critical_thinking', 'Pensée critique'],
+      ['creative_thinking', 'Pensée créatrice'],
       ['reflective_approach', 'Démarche réflexive'],
       ['learning_strategies', 'Stratégies d’apprentissage'],
     ];
