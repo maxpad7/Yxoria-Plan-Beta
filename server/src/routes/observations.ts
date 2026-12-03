@@ -1,7 +1,7 @@
 import { Router, Response } from 'express';
 import prisma from '../lib/prisma.js';
 import { authMiddleware, AuthedRequest } from '../middleware/auth.js';
-import { getAccessibleShares, hasSharedAccess } from '../lib/share-helpers.js';
+import { hasSharedAccess, getVisibleClassIds } from '../lib/share-helpers.js';
 
 const router = Router();
 
@@ -35,54 +35,32 @@ router.get('/', async (req: AuthedRequest, res: Response) => {
     const discipline = req.query.discipline as string | undefined;
     const validation = req.query.validation as string | undefined;
 
-    const where: {
-      user_id: number;
-      school_year_id?: number;
-      class_id?: number;
-      student_id?: number;
-      discipline?: string;
-      validation?: string;
-    } = { user_id: req.user!.userId };
+    // YP-78B : lecture collaborative — toutes les données des classes visibles,
+    // quel que soit leur créateur. Les lignes sans classe (class_id = null)
+    // restent individuelles.
+    const visibleClassIds = await getVisibleClassIds(req.user!.userId, schoolYearId, req.aliasAccess ?? null);
 
-    if (schoolYearId !== undefined) where.school_year_id = schoolYearId;
-    if (classId !== undefined) where.class_id = classId;
-    if (studentId !== undefined) where.student_id = studentId;
-    if (discipline) where.discipline = discipline;
-    if (validation) where.validation = validation;
+    const classWhere: Record<string, unknown> = { class_id: { in: visibleClassIds } };
+    if (schoolYearId !== undefined) classWhere.school_year_id = schoolYearId;
+    if (classId !== undefined) classWhere.class_id = classId;
+    if (studentId !== undefined) classWhere.student_id = studentId;
+    if (discipline) classWhere.discipline = discipline;
+    if (validation) classWhere.validation = validation;
 
-    const ownObservations = await prisma.observation.findMany({
-      where,
-      orderBy: { observation_date: 'desc' },
-    });
+    const personalWhere: Record<string, unknown> = { user_id: req.user!.userId, class_id: null };
+    if (schoolYearId !== undefined) personalWhere.school_year_id = schoolYearId;
+    if (studentId !== undefined) personalWhere.student_id = studentId;
+    if (discipline) personalWhere.discipline = discipline;
+    if (validation) personalWhere.validation = validation;
 
-    // Fetch shared observations from other teachers
-    const shares = await getAccessibleShares(req.user!.userId, schoolYearId ?? undefined);
-    let sharedObservations: any[] = [];
-    if (shares.length > 0) {
-      const ownerShares = new Map<number, number[]>();
-      for (const s of shares) {
-        const arr = ownerShares.get(s.owner_user_id) ?? [];
-        arr.push(...s.class_ids);
-        ownerShares.set(s.owner_user_id, arr);
-      }
-      for (const [ownerId, clsIds] of ownerShares) {
-        const obsWhere: Record<string, unknown> = { user_id: ownerId };
-        if (classId !== undefined) obsWhere.class_id = classId;
-        if (studentId !== undefined) obsWhere.student_id = studentId;
-        if (discipline) obsWhere.discipline = discipline;
-        if (validation) obsWhere.validation = validation;
-        const obs = await prisma.observation.findMany({
-          where: obsWhere as any,
-          orderBy: { observation_date: 'desc' },
-        });
-        sharedObservations.push(...obs.filter((o: any) => o.class_id !== null && clsIds.includes(o.class_id)));
-      }
-    }
+    const [classObservations, personalObservations] = await Promise.all([
+      visibleClassIds.length > 0
+        ? prisma.observation.findMany({ where: classWhere as any, orderBy: { observation_date: 'desc' } })
+        : Promise.resolve([] as unknown as Awaited<ReturnType<typeof prisma.observation.findMany>>),
+      prisma.observation.findMany({ where: personalWhere as any, orderBy: { observation_date: 'desc' } }),
+    ]);
 
-    const ownIds = new Set(ownObservations.map((o: any) => o.id));
-    const merged = [...ownObservations, ...sharedObservations.filter((o: any) => !ownIds.has(o.id))];
-
-    return res.json(merged);
+    return res.json([...classObservations, ...personalObservations]);
   } catch (err) {
     console.error('Get observations error:', err);
     return res.status(500).json({ error: 'Erreur serveur' });

@@ -932,11 +932,10 @@ class MemoryObservationModel {
     where?: {
       user_id?: number;
       school_year_id?: number;
-      class_id?: number;
+      class_id?: number | null | { in: number[] };
       student_id?: number;
       discipline?: string;
       validation?: string;
-      class_id_in?: number[];
       student_id_in?: number[];
     };
     orderBy?: { [key: string]: 'asc' | 'desc' };
@@ -950,7 +949,16 @@ class MemoryObservationModel {
       results = results.filter((r) => r.school_year_id === args.where!.school_year_id);
     }
     if (args?.where?.class_id !== undefined) {
-      results = results.filter((r) => r.class_id === args.where!.class_id);
+      // YP-78B : support de class_id: null, nombre, ou { in: [...] }.
+      const filter = args.where.class_id;
+      if (filter === null) {
+        results = results.filter((r) => r.class_id === null);
+      } else if (typeof filter === 'number') {
+        results = results.filter((r) => r.class_id === filter);
+      } else if (filter && typeof filter === 'object' && 'in' in filter) {
+        const ids = new Set(filter.in);
+        results = results.filter((r) => r.class_id !== null && ids.has(r.class_id));
+      }
     }
     if (args?.where?.student_id !== undefined) {
       results = results.filter((r) => r.student_id === args.where!.student_id);
@@ -960,10 +968,6 @@ class MemoryObservationModel {
     }
     if (args?.where?.validation !== undefined) {
       results = results.filter((r) => r.validation === args.where!.validation);
-    }
-    if (args?.where?.class_id_in !== undefined) {
-      const ids = new Set(args.where.class_id_in);
-      results = results.filter((r) => r.class_id !== null && ids.has(r.class_id));
     }
     if (args?.where?.student_id_in !== undefined) {
       const ids = new Set(args.where.student_id_in);
@@ -1039,11 +1043,10 @@ class MemoryAbsenceModel {
     where?: {
       user_id?: number;
       school_year_id?: number;
-      class_id?: number;
+      class_id?: number | null | { in: number[] };
       student_id?: number;
       reason?: string;
       absence_date?: string;
-      class_id_in?: number[];
       student_id_in?: number[];
     };
     orderBy?: { [key: string]: 'asc' | 'desc' };
@@ -1057,7 +1060,16 @@ class MemoryAbsenceModel {
       results = results.filter((r) => r.school_year_id === args.where!.school_year_id);
     }
     if (args?.where?.class_id !== undefined) {
-      results = results.filter((r) => r.class_id === args.where!.class_id);
+      // YP-78B : support de class_id: null, nombre, ou { in: [...] }.
+      const filter = args.where.class_id;
+      if (filter === null) {
+        results = results.filter((r) => r.class_id === null);
+      } else if (typeof filter === 'number') {
+        results = results.filter((r) => r.class_id === filter);
+      } else if (filter && typeof filter === 'object' && 'in' in filter) {
+        const ids = new Set(filter.in);
+        results = results.filter((r) => r.class_id !== null && ids.has(r.class_id));
+      }
     }
     if (args?.where?.student_id !== undefined) {
       results = results.filter((r) => r.student_id === args.where!.student_id);
@@ -1067,10 +1079,6 @@ class MemoryAbsenceModel {
     }
     if (args?.where?.absence_date !== undefined) {
       results = results.filter((r) => r.absence_date === args.where!.absence_date);
-    }
-    if (args?.where?.class_id_in !== undefined) {
-      const ids = new Set(args.where.class_id_in);
-      results = results.filter((r) => r.class_id !== null && ids.has(r.class_id));
     }
     if (args?.where?.student_id_in !== undefined) {
       const ids = new Set(args.where.student_id_in);
@@ -1465,10 +1473,10 @@ class MemoryTrackingModel {
     where?: {
       user_id?: number;
       school_year_id?: number;
-      class_id?: number;
+      class_id?: number | null | { in: number[] };
       student_id?: number;
       status?: string;
-      class_id_in?: number[];
+      source?: string;
       student_id_in?: number[];
     };
     orderBy?: { [key: string]: 'asc' | 'desc' };
@@ -1476,13 +1484,21 @@ class MemoryTrackingModel {
     let results = Array.from(this.records.values());
     if (args?.where?.user_id !== undefined) results = results.filter((r) => r.user_id === args.where!.user_id);
     if (args?.where?.school_year_id !== undefined) results = results.filter((r) => r.school_year_id === args.where!.school_year_id);
-    if (args?.where?.class_id !== undefined) results = results.filter((r) => r.class_id === args.where!.class_id);
+    if (args?.where?.class_id !== undefined) {
+      // YP-78B : support de class_id: null, nombre, ou { in: [...] }.
+      const filter = args.where.class_id;
+      if (filter === null) {
+        results = results.filter((r) => r.class_id === null);
+      } else if (typeof filter === 'number') {
+        results = results.filter((r) => r.class_id === filter);
+      } else if (filter && typeof filter === 'object' && 'in' in filter) {
+        const ids = new Set(filter.in);
+        results = results.filter((r) => r.class_id !== null && ids.has(r.class_id));
+      }
+    }
     if (args?.where?.student_id !== undefined) results = results.filter((r) => r.student_id === args.where!.student_id);
     if (args?.where?.status !== undefined) results = results.filter((r) => r.status === args.where!.status);
-    if (args?.where?.class_id_in !== undefined) {
-      const ids = new Set(args.where.class_id_in);
-      results = results.filter((r) => r.class_id !== null && ids.has(r.class_id));
-    }
+    if (args?.where?.source !== undefined) results = results.filter((r) => r.source === args.where!.source);
     if (args?.where?.student_id_in !== undefined) {
       const ids = new Set(args.where.student_id_in);
       results = results.filter((r) => ids.has(r.student_id));
@@ -1981,11 +1997,20 @@ class MemoryStudentCapabilityReportModel {
   private nextId = 1;
 
   async findMany(args?: {
-    where?: { user_id?: number; student_id?: number; school_year_id?: number };
+    where?: { user_id?: number; student_id?: number | { in: number[] }; school_year_id?: number };
   }): Promise<StudentCapabilityReportRecord[]> {
     let results = Array.from(this.records.values());
     if (args?.where?.user_id !== undefined) results = results.filter((r) => r.user_id === args.where!.user_id);
-    if (args?.where?.student_id !== undefined) results = results.filter((r) => r.student_id === args.where!.student_id);
+    if (args?.where?.student_id !== undefined) {
+      // YP-78C : support de student_id: nombre ou { in: [...] }.
+      const filter = args.where.student_id;
+      if (typeof filter === 'number') {
+        results = results.filter((r) => r.student_id === filter);
+      } else if (filter && typeof filter === 'object' && 'in' in filter) {
+        const ids = new Set(filter.in);
+        results = results.filter((r) => ids.has(r.student_id));
+      }
+    }
     if (args?.where?.school_year_id !== undefined) results = results.filter((r) => r.school_year_id === args.where!.school_year_id);
     return results;
   }

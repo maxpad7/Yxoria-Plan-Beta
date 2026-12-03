@@ -1,7 +1,7 @@
 import { Router, Response } from 'express';
 import prisma from '../lib/prisma.js';
 import { authMiddleware, AuthedRequest } from '../middleware/auth.js';
-import { getAccessibleShares, hasSharedAccess } from '../lib/share-helpers.js';
+import { hasSharedAccess, getVisibleClassIds } from '../lib/share-helpers.js';
 import { aliasCanAccessClass } from '../lib/alias-access.js';
 
 const router = Router();
@@ -29,54 +29,32 @@ router.get('/', async (req: AuthedRequest, res: Response) => {
     const reason = req.query.reason as string | undefined;
     const absenceDate = req.query.absence_date as string | undefined;
 
-    const where: {
-      user_id: number;
-      school_year_id?: number;
-      class_id?: number;
-      student_id?: number;
-      reason?: string;
-      absence_date?: string;
-    } = { user_id: req.user!.userId };
+    // YP-78B : lecture collaborative — toutes les données des classes visibles
+    // (masque Alias déjà appliqué par getVisibleClassIds), quel que soit leur
+    // créateur. Les lignes sans classe (class_id = null) restent individuelles.
+    const visibleClassIds = await getVisibleClassIds(req.user!.userId, schoolYearId, req.aliasAccess ?? null);
 
-    if (schoolYearId !== undefined) where.school_year_id = schoolYearId;
-    if (classId !== undefined) where.class_id = classId;
-    if (studentId !== undefined) where.student_id = studentId;
-    if (reason) where.reason = reason;
-    if (absenceDate) where.absence_date = absenceDate;
+    const classWhere: Record<string, unknown> = { class_id: { in: visibleClassIds } };
+    if (schoolYearId !== undefined) classWhere.school_year_id = schoolYearId;
+    if (classId !== undefined) classWhere.class_id = classId;
+    if (studentId !== undefined) classWhere.student_id = studentId;
+    if (reason) classWhere.reason = reason;
+    if (absenceDate) classWhere.absence_date = absenceDate;
 
-    const ownAbsences = (await prisma.absence.findMany({
-      where,
-      orderBy: { absence_date: 'desc' },
-    })).filter((a: any) => aliasCanAccessClass(req.aliasAccess ?? null, a.class_id));
+    const personalWhere: Record<string, unknown> = { user_id: req.user!.userId, class_id: null };
+    if (schoolYearId !== undefined) personalWhere.school_year_id = schoolYearId;
+    if (studentId !== undefined) personalWhere.student_id = studentId;
+    if (reason) personalWhere.reason = reason;
+    if (absenceDate) personalWhere.absence_date = absenceDate;
 
-    // Fetch shared absences from other teachers
-    const shares = await getAccessibleShares(req.user!.userId, schoolYearId ?? undefined);
-    let sharedAbsences: typeof ownAbsences = [];
-    if (shares.length > 0) {
-      const ownerShare = new Map<number, number[]>();
-      for (const s of shares) {
-        const arr = ownerShare.get(s.owner_user_id) ?? [];
-        arr.push(...s.class_ids);
-        ownerShare.set(s.owner_user_id, arr);
-      }
-      for (const [ownerId, clsIds] of ownerShare) {
-        const absWhere: Record<string, unknown> = { user_id: ownerId };
-        if (classId !== undefined) absWhere.class_id = classId;
-        if (studentId !== undefined) absWhere.student_id = studentId;
-        if (reason) absWhere.reason = reason;
-        if (absenceDate) absWhere.absence_date = absenceDate;
-        const abs = await prisma.absence.findMany({
-          where: absWhere as any,
-          orderBy: { absence_date: 'desc' },
-        });
-        sharedAbsences.push(...abs.filter((a: any) => a.class_id !== null && clsIds.includes(a.class_id)));
-      }
-    }
+    const [classAbsences, personalAbsences] = await Promise.all([
+      visibleClassIds.length > 0
+        ? prisma.absence.findMany({ where: classWhere as any, orderBy: { absence_date: 'desc' } })
+        : Promise.resolve([] as any[]),
+      prisma.absence.findMany({ where: personalWhere as any, orderBy: { absence_date: 'desc' } }),
+    ]);
 
-    const ownIds = new Set(ownAbsences.map((a: any) => a.id));
-    const merged = [...ownAbsences, ...sharedAbsences.filter((a: any) => !ownIds.has(a.id))];
-
-    return res.json(merged);
+    return res.json([...classAbsences, ...personalAbsences]);
   } catch (err) {
     console.error('Get absences error:', err);
     return res.status(500).json({ error: 'Erreur serveur' });

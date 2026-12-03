@@ -1,7 +1,7 @@
 import { Router, Response } from 'express';
 import prisma from '../lib/prisma.js';
 import { authMiddleware, AuthedRequest } from '../middleware/auth.js';
-import { getAccessibleShares, hasSharedAccess } from '../lib/share-helpers.js';
+import { hasSharedAccess, getVisibleClassIds } from '../lib/share-helpers.js';
 
 const router = Router();
 
@@ -36,45 +36,32 @@ router.get('/', async (req: AuthedRequest, res: Response) => {
     const status = req.query.status as string | undefined;
     const source = req.query.source as string | undefined;
 
-    const where: {
-      user_id: number;
-      school_year_id?: number;
-      class_id?: number;
-      student_id?: number;
-      status?: string;
-      source?: string;
-    } = { user_id: req.user!.userId };
+    // YP-78B : lecture collaborative — toutes les données des classes visibles,
+    // quel que soit leur créateur. Les lignes sans classe (class_id = null)
+    // restent individuelles.
+    const visibleClassIds = await getVisibleClassIds(req.user!.userId, schoolYearId, req.aliasAccess ?? null);
 
-    if (schoolYearId !== undefined) where.school_year_id = schoolYearId;
-    if (classId !== undefined) where.class_id = classId;
-    if (studentId !== undefined) where.student_id = studentId;
-    if (status) where.status = status;
-    if (source) where.source = source;
+    const classWhere: Record<string, unknown> = { class_id: { in: visibleClassIds } };
+    if (schoolYearId !== undefined) classWhere.school_year_id = schoolYearId;
+    if (classId !== undefined) classWhere.class_id = classId;
+    if (studentId !== undefined) classWhere.student_id = studentId;
+    if (status) classWhere.status = status;
+    if (source) classWhere.source = source;
 
-    const trackings = await prisma.tracking.findMany({
-      where,
-      orderBy: { tracking_date: 'desc' },
-    });
+    const personalWhere: Record<string, unknown> = { user_id: req.user!.userId, class_id: null };
+    if (schoolYearId !== undefined) personalWhere.school_year_id = schoolYearId;
+    if (studentId !== undefined) personalWhere.student_id = studentId;
+    if (status) personalWhere.status = status;
+    if (source) personalWhere.source = source;
 
-    const shares = await getAccessibleShares(req.user!.userId, schoolYearId ?? undefined);
-    let sharedTrk: typeof trackings = [];
-    if (shares.length > 0) {
-      const ownerShare = new Map<number, number[]>();
-      for (const s of shares) { const arr = ownerShare.get(s.owner_user_id) ?? []; arr.push(...s.class_ids); ownerShare.set(s.owner_user_id, arr); }
-      for (const [ownerId, clsIds] of ownerShare) {
-        const trkWhere: Record<string, unknown> = { user_id: ownerId };
-        if (classId !== undefined) trkWhere.class_id = classId;
-        if (studentId !== undefined) trkWhere.student_id = studentId;
-        if (status) trkWhere.status = status;
-        if (source) trkWhere.source = source;
-        const items = await prisma.tracking.findMany({ where: trkWhere as any, orderBy: { tracking_date: 'desc' } });
-        sharedTrk.push(...(items as any[]).filter((t: any) => t.class_id !== null && clsIds.includes(t.class_id)));
-      }
-    }
-    const ownIds = new Set(trackings.map((t: any) => t.id));
-    const merged = [...trackings, ...sharedTrk.filter((t: any) => !ownIds.has(t.id))];
+    const [classTrackings, personalTrackings] = await Promise.all([
+      visibleClassIds.length > 0
+        ? prisma.tracking.findMany({ where: classWhere as any, orderBy: { tracking_date: 'desc' } })
+        : Promise.resolve([] as any[]),
+      prisma.tracking.findMany({ where: personalWhere as any, orderBy: { tracking_date: 'desc' } }),
+    ]);
 
-    return res.json(merged);
+    return res.json([...classTrackings, ...personalTrackings]);
   } catch (err) {
     console.error('Get trackings error:', err);
     return res.status(500).json({ error: 'Erreur serveur' });

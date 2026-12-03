@@ -1,7 +1,7 @@
 import { Router, Response } from 'express';
 import prisma from '../lib/prisma.js';
 import { authMiddleware, AuthedRequest } from '../middleware/auth.js';
-import { getAccessibleShares, hasSharedAccess } from '../lib/share-helpers.js';
+import { hasSharedAccess, getVisibleClassIds } from '../lib/share-helpers.js';
 
 const router = Router();
 
@@ -35,31 +35,24 @@ router.get('/', async (req: AuthedRequest, res: Response) => {
     const studentId = req.query.student_id ? parseInt(req.query.student_id as string, 10) : undefined;
     const schoolYearId = req.query.school_year_id ? parseInt(req.query.school_year_id as string, 10) : undefined;
 
-    const where: { user_id: number; student_id?: number; school_year_id?: number } = { user_id: req.user!.userId };
+    // YP-78C : les bilans n'ont pas de class_id — lecture par les élèves des
+    // classes visibles (propres + partagées), sans filtre user sur les lignes.
+    // Un élève d'une classe non partagée reste individuel.
+    const visibleClassIds = await getVisibleClassIds(req.user!.userId, schoolYearId, req.aliasAccess ?? null);
+    const visibleStudents = visibleClassIds.length > 0
+      ? await prisma.student.findMany({ where: { class_id: { in: visibleClassIds } } as any, select: { id: true } })
+      : [];
+    const visibleStudentIds = visibleStudents.map((s: { id: number }) => s.id);
+
+    const where: Record<string, unknown> = { student_id: { in: visibleStudentIds } };
     if (studentId !== undefined) where.student_id = studentId;
     if (schoolYearId !== undefined) where.school_year_id = schoolYearId;
 
-    const reports = await prisma.studentCapabilityReport.findMany({ where });
+    const reports = visibleStudentIds.length > 0
+      ? await prisma.studentCapabilityReport.findMany({ where: where as any })
+      : [];
 
-    const shares = await getAccessibleShares(req.user!.userId, schoolYearId ?? undefined);
-    let sharedReports: typeof reports = [];
-    if (shares.length > 0) {
-      const ownerShare = new Map<number, number[]>();
-      for (const s of shares) { const arr = ownerShare.get(s.owner_user_id) ?? []; arr.push(...s.class_ids); ownerShare.set(s.owner_user_id, arr); }
-      for (const [ownerId, clsIds] of ownerShare) {
-        const sharedStudents = await prisma.student.findMany({ where: { class_id: { in: clsIds } } as any });
-        const sharedStudentIds = sharedStudents.map((s: any) => s.id);
-        if (sharedStudentIds.length === 0) continue;
-        const rpWhere: Record<string, unknown> = { user_id: ownerId, student_id: { in: sharedStudentIds } };
-        if (studentId !== undefined) { if (!sharedStudentIds.includes(studentId)) continue; rpWhere.student_id = studentId; }
-        const items = await prisma.studentCapabilityReport.findMany({ where: rpWhere as any });
-        sharedReports.push(...items);
-      }
-    }
-    const ownIds = new Set(reports.map((r: any) => r.id));
-    const merged = [...reports, ...sharedReports.filter((r: any) => !ownIds.has(r.id))];
-
-    return res.json(merged);
+    return res.json(reports);
   } catch (err) {
     console.error('Get capability reports error:', err);
     return res.status(500).json({ error: 'Erreur serveur' });
