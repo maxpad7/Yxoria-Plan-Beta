@@ -1,7 +1,7 @@
 import { Router, Response } from 'express';
 import prisma from '../lib/prisma.js';
 import { authMiddleware, AuthedRequest } from '../middleware/auth.js';
-import { getAccessibleShares, hasSharedAccess } from '../lib/share-helpers.js';
+import { hasSharedAccess, getVisibleClassIds } from '../lib/share-helpers.js';
 import { aliasCanAccessClass } from '../lib/alias-access.js';
 
 const router = Router();
@@ -39,33 +39,42 @@ router.get('/', async (req: AuthedRequest, res: Response) => {
     const schoolYearId = req.query.school_year_id ? parseInt(req.query.school_year_id as string, 10) : undefined;
     const classId = req.query.class_id ? parseInt(req.query.class_id as string, 10) : undefined;
 
-    const where: { user_id: number; school_year_id?: number; class_id?: number } = { user_id: req.user!.userId };
-    if (schoolYearId !== undefined) where.school_year_id = schoolYearId;
-    if (classId !== undefined) where.class_id = classId;
+    // YP-78A : lecture collaborative — toutes les données des classes visibles,
+    // quel que soit leur créateur. Les lignes sans classe (class_id = null)
+    // restent individuelles.
+    const visibleClassIds = await getVisibleClassIds(req.user!.userId, schoolYearId, req.aliasAccess ?? null);
 
-    const ownEvaluations = await prisma.evaluation.findMany({
-      where,
-      orderBy: { evaluation_date: 'desc' },
-    });
-    // YP-37 Phase 3 : les évaluations d'une classe non autorisée sont masquées pour l'Alias.
-    const evaluations = ownEvaluations.filter((e: any) => aliasCanAccessClass(req.aliasAccess ?? null, e.class_id));
+    let merged: Record<string, unknown>[] = [];
+    if (visibleClassIds.length > 0) {
+      const classWhere: Record<string, unknown> = { class_id: { in: visibleClassIds } };
+      if (classId !== undefined) classWhere.class_id = classId;
 
-    const shares = await getAccessibleShares(req.user!.userId, schoolYearId ?? undefined);
-    let sharedEv: typeof evaluations = [];
-    if (shares.length > 0) {
-      const ownerShare = new Map<number, number[]>();
-      for (const s of shares) { const arr = ownerShare.get(s.owner_user_id) ?? []; arr.push(...s.class_ids); ownerShare.set(s.owner_user_id, arr); }
-      for (const [ownerId, clsIds] of ownerShare) {
-        const evWhere: Record<string, unknown> = { user_id: ownerId };
-        if (classId !== undefined) evWhere.class_id = classId;
-        const items = await prisma.evaluation.findMany({ where: evWhere as any, orderBy: { evaluation_date: 'desc' } });
-        sharedEv.push(...items.filter((e: any) => e.class_id !== null && clsIds.includes(e.class_id)));
-      }
+      const [classEvaluations, personalEvaluations] = await Promise.all([
+        prisma.evaluation.findMany({ where: classWhere as any, orderBy: { evaluation_date: 'desc' } }),
+        prisma.evaluation.findMany({
+          where: {
+            user_id: req.user!.userId,
+            class_id: null,
+            ...(schoolYearId !== undefined && { school_year_id: schoolYearId }),
+          } as any,
+          orderBy: { evaluation_date: 'desc' },
+        }),
+      ]);
+      merged = [...classEvaluations, ...personalEvaluations] as unknown as Record<string, unknown>[];
+    } else {
+      // Aucune classe visible : uniquement les lignes personnelles (class_id = null).
+      const personalOnly = await prisma.evaluation.findMany({
+        where: {
+          user_id: req.user!.userId,
+          class_id: null,
+          ...(schoolYearId !== undefined && { school_year_id: schoolYearId }),
+        } as any,
+        orderBy: { evaluation_date: 'desc' },
+      });
+      merged = personalOnly as unknown as Record<string, unknown>[];
     }
-    const ownIds = new Set(evaluations.map((e: any) => e.id));
-    const merged = [...evaluations, ...sharedEv.filter((e: any) => !ownIds.has(e.id))];
 
-    return res.json(await withGradesAll(merged as unknown as Record<string, unknown>[]));
+    return res.json(await withGradesAll(merged));
   } catch (err) {
     console.error('Get evaluations error:', err);
     return res.status(500).json({ error: 'Erreur serveur' });

@@ -1,8 +1,8 @@
 import { Router, Response } from 'express';
 import prisma from '../lib/prisma.js';
 import { authMiddleware, AuthedRequest } from '../middleware/auth.js';
-import { getAccessibleShares, hasSharedAccess } from '../lib/share-helpers.js';
-import { aliasCanAccessClass, aliasFilterClassIds } from '../lib/alias-access.js';
+import { hasSharedAccess, getVisibleClassIds } from '../lib/share-helpers.js';
+import { aliasCanAccessClass } from '../lib/alias-access.js';
 
 const router = Router();
 
@@ -31,42 +31,42 @@ router.get('/', async (req: AuthedRequest, res: Response) => {
     const classId = req.query.class_id ? parseInt(req.query.class_id as string, 10) : undefined;
     const weekStart = req.query.week_start as string | undefined;
 
-    const where: {
-      user_id: number;
-      school_year_id?: number;
-      class_id?: number;
-      week_start?: string;
-    } = { user_id: req.user!.userId };
+    // YP-78A : lecture collaborative — toutes les données des classes visibles,
+    // quel que soit leur créateur. Les lignes sans classe (class_id = null)
+    // restent individuelles.
+    const visibleClassIds = await getVisibleClassIds(req.user!.userId, schoolYearId, req.aliasAccess ?? null);
 
-    if (schoolYearId !== undefined) where.school_year_id = schoolYearId;
-    if (classId !== undefined) where.class_id = classId;
-    if (weekStart) where.week_start = weekStart;
+    if (visibleClassIds.length > 0) {
+      const classWhere: Record<string, unknown> = { class_id: { in: visibleClassIds } };
+      if (classId !== undefined) classWhere.class_id = classId;
+      if (weekStart) classWhere.week_start = weekStart;
 
-    const ownHomeworks = await prisma.homework.findMany({
-      where,
+      const [classHomeworks, personalHomeworks] = await Promise.all([
+        prisma.homework.findMany({ where: classWhere as any, orderBy: { week_start: 'asc' } }),
+        prisma.homework.findMany({
+          where: {
+            user_id: req.user!.userId,
+            class_id: null,
+            ...(schoolYearId !== undefined && { school_year_id: schoolYearId }),
+            ...(weekStart && { week_start: weekStart }),
+          } as any,
+          orderBy: { week_start: 'asc' },
+        }),
+      ]);
+      return res.json([...classHomeworks, ...personalHomeworks]);
+    }
+
+    // Aucune classe visible : uniquement les lignes personnelles (class_id = null).
+    const personalOnly = await prisma.homework.findMany({
+      where: {
+        user_id: req.user!.userId,
+        class_id: null,
+        ...(schoolYearId !== undefined && { school_year_id: schoolYearId }),
+        ...(weekStart && { week_start: weekStart }),
+      } as any,
       orderBy: { week_start: 'asc' },
     });
-    // YP-37 Phase 3 : les devoirs d'une classe non autorisée sont masqués pour l'Alias.
-    const homeworks = ownHomeworks.filter((h: any) => aliasCanAccessClass(req.aliasAccess ?? null, h.class_id));
-
-    // Shared homeworks from other teachers
-    const shares = await getAccessibleShares(req.user!.userId, schoolYearId ?? undefined);
-    let sharedHw: typeof homeworks = [];
-    if (shares.length > 0) {
-      const ownerShare = new Map<number, number[]>();
-      for (const s of shares) { const arr = ownerShare.get(s.owner_user_id) ?? []; arr.push(...s.class_ids); ownerShare.set(s.owner_user_id, arr); }
-      for (const [ownerId, clsIds] of ownerShare) {
-        const hwWhere: Record<string, unknown> = { user_id: ownerId };
-        if (classId !== undefined) hwWhere.class_id = classId;
-        if (weekStart) hwWhere.week_start = weekStart;
-        const items = await prisma.homework.findMany({ where: hwWhere as any, orderBy: { week_start: 'asc' } });
-        sharedHw.push(...(items as any[]).filter((h: any) => h.class_id !== null && clsIds.includes(h.class_id)));
-      }
-    }
-    const ownIds = new Set(homeworks.map((h: any) => h.id));
-    const merged = [...homeworks, ...sharedHw.filter((h: any) => !ownIds.has(h.id))];
-
-    return res.json(merged);
+    return res.json(personalOnly);
   } catch (err) {
     console.error('Get homework error:', err);
     return res.status(500).json({ error: 'Erreur serveur' });
@@ -187,8 +187,15 @@ router.get('/missing/list', async (req: AuthedRequest, res: Response) => {
       return res.json([]);
     }
 
-    const where: { user_id: number; class_id: number; school_year_id: number; week_start?: { lt: string } } = {
-      user_id: req.user!.userId,
+    // YP-78A : accès lecture à la classe (propriétaire ou partage), quel que
+    // soit le créateur de la ligne.
+    const ownClass = await prisma.class.findUnique({ where: { id: classId } });
+    const isOwnClass = ownClass?.user_id === req.user!.userId;
+    if (!isOwnClass && !(await hasSharedAccess(req.user!.userId, classId, 'read'))) {
+      return res.json([]);
+    }
+
+    const where: { class_id: number; school_year_id: number; week_start?: { lt: string } } = {
       class_id: classId,
       school_year_id: schoolYearId,
     };

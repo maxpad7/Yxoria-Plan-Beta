@@ -1150,9 +1150,8 @@ class MemoryHomeworkModel {
     where?: {
       user_id?: number;
       school_year_id?: number;
-      class_id?: number;
+      class_id?: number | null | { in: number[] };
       week_start?: string | { lt: string };
-      class_id_in?: number[];
     };
     orderBy?: { [key: string]: 'asc' | 'desc' };
   }): Promise<HomeworkRecord[]> {
@@ -1165,7 +1164,16 @@ class MemoryHomeworkModel {
       results = results.filter((r) => r.school_year_id === args.where!.school_year_id);
     }
     if (args?.where?.class_id !== undefined) {
-      results = results.filter((r) => r.class_id === args.where!.class_id);
+      // YP-75b/YP-78A : support de class_id: null, nombre, ou { in: [...] }.
+      const filter = args.where.class_id;
+      if (filter === null) {
+        results = results.filter((r) => r.class_id === null);
+      } else if (typeof filter === 'number') {
+        results = results.filter((r) => r.class_id === filter);
+      } else if (filter && typeof filter === 'object' && 'in' in filter) {
+        const ids = new Set(filter.in);
+        results = results.filter((r) => r.class_id !== null && ids.has(r.class_id));
+      }
     }
     if (args?.where?.week_start !== undefined) {
       const ws = args.where.week_start;
@@ -1174,10 +1182,6 @@ class MemoryHomeworkModel {
       } else if (ws && typeof ws === 'object' && 'lt' in ws) {
         results = results.filter((r) => r.week_start < ws.lt);
       }
-    }
-    if (args?.where?.class_id_in !== undefined) {
-      const ids = new Set(args.where.class_id_in);
-      results = results.filter((r) => r.class_id !== null && ids.has(r.class_id));
     }
 
     if (args?.orderBy) {
@@ -1646,13 +1650,24 @@ class MemoryEvaluationModel {
   private nextId = 1;
 
   async findMany(args?: {
-    where?: { user_id?: number; school_year_id?: number; class_id?: number };
+    where?: { user_id?: number; school_year_id?: number; class_id?: number | null | { in: number[] } };
     orderBy?: { [key: string]: 'asc' | 'desc' };
   }): Promise<EvaluationRecord[]> {
     let results = Array.from(this.records.values());
     if (args?.where?.user_id !== undefined) results = results.filter((r) => r.user_id === args.where!.user_id);
     if (args?.where?.school_year_id !== undefined) results = results.filter((r) => r.school_year_id === args.where!.school_year_id);
-    if (args?.where?.class_id !== undefined) results = results.filter((r) => r.class_id === args.where!.class_id);
+    if (args?.where?.class_id !== undefined) {
+      // YP-75b/YP-78A : support de class_id: null, nombre, ou { in: [...] }.
+      const filter = args.where.class_id;
+      if (filter === null) {
+        results = results.filter((r) => r.class_id === null);
+      } else if (typeof filter === 'number') {
+        results = results.filter((r) => r.class_id === filter);
+      } else if (filter && typeof filter === 'object' && 'in' in filter) {
+        const ids = new Set(filter.in);
+        results = results.filter((r) => r.class_id !== null && ids.has(r.class_id));
+      }
+    }
     if (args?.orderBy) {
       const key = Object.keys(args.orderBy)[0];
       const dir = args.orderBy[key];

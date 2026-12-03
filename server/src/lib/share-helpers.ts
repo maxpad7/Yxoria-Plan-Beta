@@ -1,4 +1,5 @@
 import prisma from './prisma.js';
+import { aliasFilterClassIds } from './alias-access.js';
 
 export type SharePermission = 'read' | 'write';
 
@@ -103,6 +104,31 @@ export async function getAllSharesForRecipient(
   }
 
   return result;
+}
+
+/**
+ * YP-78A : classes visibles par l'utilisateur = ses propres classes + classes reçues
+ * en partage, masquées par le filtre Alias (YP-37). Modèle « Si je vois la classe,
+ * je vois les données de la classe » (référence : journal.ts / students.ts).
+ * Filtre année scolaire facultatif appliqué aux classes propres comme aux partages.
+ */
+export async function getVisibleClassIds(
+  userId: number,
+  schoolYearId?: number | null,
+  aliasAccess?: unknown,
+): Promise<number[]> {
+  const ownClasses = await (prisma as any).class.findMany({
+    where: {
+      user_id: userId,
+      ...(schoolYearId ? { school_year_id: schoolYearId } : {}),
+    },
+    select: { id: true },
+  });
+
+  const { classIds: sharedClassIds } = await getSharedClassIds(userId, schoolYearId ?? null);
+
+  const all = [...new Set([...ownClasses.map((c: { id: number }) => c.id), ...sharedClassIds])];
+  return aliasFilterClassIds((aliasAccess ?? null) as any, all);
 }
 
 export async function getSharedClassIds(
