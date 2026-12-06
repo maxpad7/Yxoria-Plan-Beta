@@ -39,42 +39,21 @@ router.get('/', async (req: AuthedRequest, res: Response) => {
     const schoolYearId = req.query.school_year_id ? parseInt(req.query.school_year_id as string, 10) : undefined;
     const classId = req.query.class_id ? parseInt(req.query.class_id as string, 10) : undefined;
 
-    // YP-78A : lecture collaborative — toutes les données des classes visibles,
-    // quel que soit leur créateur. Les lignes sans classe (class_id = null)
-    // restent individuelles.
+    // YP-78A : lecture collaborative — toutes les évaluations des classes
+    // visibles, quel que soit leur créateur. Évaluation.class_id est non
+    // nullable dans le schéma (POST l'exige) : il n'existe aucune évaluation
+    // sans classe, la lecture par classes visibles couvre donc tout.
     const visibleClassIds = await getVisibleClassIds(req.user!.userId, schoolYearId, req.aliasAccess ?? null);
 
-    let merged: Record<string, unknown>[] = [];
-    if (visibleClassIds.length > 0) {
-      const classWhere: Record<string, unknown> = { class_id: { in: visibleClassIds } };
-      if (classId !== undefined) classWhere.class_id = classId;
+    const classWhere: Record<string, unknown> = { class_id: { in: visibleClassIds } };
+    if (schoolYearId !== undefined) classWhere.school_year_id = schoolYearId;
+    if (classId !== undefined) classWhere.class_id = classId;
 
-      const [classEvaluations, personalEvaluations] = await Promise.all([
-        prisma.evaluation.findMany({ where: classWhere as any, orderBy: { evaluation_date: 'desc' } }),
-        prisma.evaluation.findMany({
-          where: {
-            user_id: req.user!.userId,
-            class_id: null,
-            ...(schoolYearId !== undefined && { school_year_id: schoolYearId }),
-          } as any,
-          orderBy: { evaluation_date: 'desc' },
-        }),
-      ]);
-      merged = [...classEvaluations, ...personalEvaluations] as unknown as Record<string, unknown>[];
-    } else {
-      // Aucune classe visible : uniquement les lignes personnelles (class_id = null).
-      const personalOnly = await prisma.evaluation.findMany({
-        where: {
-          user_id: req.user!.userId,
-          class_id: null,
-          ...(schoolYearId !== undefined && { school_year_id: schoolYearId }),
-        } as any,
-        orderBy: { evaluation_date: 'desc' },
-      });
-      merged = personalOnly as unknown as Record<string, unknown>[];
-    }
+    const evaluations = visibleClassIds.length > 0
+      ? await prisma.evaluation.findMany({ where: classWhere as any, orderBy: { evaluation_date: 'desc' } })
+      : [];
 
-    return res.json(await withGradesAll(merged));
+    return res.json(await withGradesAll(evaluations as unknown as Record<string, unknown>[]));
   } catch (err) {
     console.error('Get evaluations error:', err);
     return res.status(500).json({ error: 'Erreur serveur' });
