@@ -221,11 +221,21 @@ export default function CarnetPage() {
     }
   }
 
+  const normalized = (s: string) => s.toLowerCase().normalize('NFD').replace(/\p{Diacritic}/gu, '');
+
   const filteredNotes = useMemo(() => {
-    const q = search.trim().toLowerCase();
+    const q = normalized(search.trim());
     if (!q) return notes;
-    return notes.filter((n) => n.content.toLowerCase().includes(q));
+    return notes.filter((n) => normalized(n.content).includes(q));
   }, [notes, search]);
+
+  const filteredSummaries = useMemo(() => {
+    const q = normalized(search.trim());
+    if (!q) return summaries;
+    return summaries.filter((s) => normalized(s.content).includes(q));
+  }, [summaries, search]);
+
+  const searchActive = search.trim().length > 0;
 
   const deleteTarget = deleteNoteTarget ?? deleteSummTarget;
   const confirmTitle = deleteSummTarget ? 'Supprimer ce résumé ?' : 'Supprimer cette note ?';
@@ -247,6 +257,17 @@ export default function CarnetPage() {
         </button>
       }
     >
+      <div className="relative mb-2 max-w-md">
+        <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+        <input
+          type="text"
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          placeholder="Rechercher dans les notes et les résumés..."
+          className="input-base pl-9"
+        />
+      </div>
+
       <div className="grid grid-cols-1 items-start gap-8 lg:grid-cols-2">
         {/* ═══ Section 1 : Notes rapides (colonne droite sur grand écran) ═══ */}
         <section className="space-y-4 lg:order-2">
@@ -254,17 +275,6 @@ export default function CarnetPage() {
             <StickyNote className="h-5 w-5 text-primary-500" />
             Notes rapides
           </h2>
-
-          <div className="relative max-w-md">
-            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-            <input
-              type="text"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Rechercher dans les notes..."
-              className="input-base pl-9"
-            />
-          </div>
 
           <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
             <textarea
@@ -317,9 +327,9 @@ export default function CarnetPage() {
             <div className="flex flex-col items-center justify-center gap-3 rounded-2xl border border-dashed border-slate-200 bg-white py-12 text-slate-400">
               <BookHeart className="h-10 w-10" />
               <p className="text-sm font-medium">
-                {search.trim() ? 'Aucune note ne correspond à la recherche' : 'Aucune note pour le moment'}
+                {searchActive ? 'Aucune note trouvée.' : 'Aucune note pour le moment'}
               </p>
-              {!search.trim() && <p className="text-xs">Écrivez votre première note ci-dessus.</p>}
+              {!searchActive && <p className="text-xs">Écrivez votre première note ci-dessus.</p>}
             </div>
           ) : (
             <div className="space-y-3">
@@ -454,15 +464,15 @@ export default function CarnetPage() {
               <CalendarDays className="h-8 w-8 animate-pulse" />
               <p className="text-sm">Chargement...</p>
             </div>
-          ) : summaries.length === 0 ? (
+          ) : filteredSummaries.length === 0 ? (
             <div className="flex flex-col items-center justify-center gap-3 rounded-2xl border border-dashed border-slate-200 bg-white py-12 text-slate-400">
               <CalendarDays className="h-10 w-10" />
-              <p className="text-sm font-medium">Aucun résumé de journée pour le moment</p>
-              <p className="text-xs">Choisissez une date et racontez votre journée ci-dessus.</p>
+              <p className="text-sm font-medium">{searchActive ? 'Aucun résumé trouvé.' : 'Aucun résumé de journée pour le moment'}</p>
+              {!searchActive && <p className="text-xs">Choisissez une date et racontez votre journée ci-dessus.</p>}
             </div>
           ) : (
             <div className="space-y-3">
-              {summaries.map((summary) => {
+              {filteredSummaries.map((summary) => {
                 const isEditing = editSummId === summary.id;
                 return (
                   <div
