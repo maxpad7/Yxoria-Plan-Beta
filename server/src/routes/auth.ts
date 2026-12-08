@@ -35,6 +35,11 @@ const betaEmails = [
   "time.sartoni@edufr.ch",
   "maxime.alt@edufr.ch",
   "floriane.moosmann@edufr.ch",
+  "line.widmercomment@edufr.ch",
+  "muriel.grand@edufr.ch",
+  "valerie.guillaume@edufr.ch",
+  "yxoria.test@gmail.com",
+  "yann.sievers@edufr.ch",
 ];
 
 if (
