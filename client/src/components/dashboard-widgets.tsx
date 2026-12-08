@@ -1799,6 +1799,7 @@ interface WeekPlanEntry {
   bgColor: string;
   borderColor: string;
   isException: boolean;
+  isInterview: boolean;
   slotId: string;
   classScheduleId: number;
 }
@@ -1811,9 +1812,10 @@ export function WeekPlanWidget({ onDelete, activeYearId, classes }: WidgetProps)
   useEffect(() => {
     (async () => {
       try {
-        const [allSchedules, excData] = await Promise.all([
+        const [allSchedules, excData, interviewData] = await Promise.all([
           schedulesApi.listClassSchedules(),
           scheduleExceptionsApi.list(activeYearId ? { school_year_id: activeYearId } : undefined),
+          interviewsApi.list(),
         ]);
 
         const monday = new Date();
@@ -1866,10 +1868,31 @@ export function WeekPlanWidget({ onDelete, activeYearId, classes }: WidgetProps)
                 bgColor,
                 borderColor,
                 isException,
+                isInterview: false,
                 slotId: slot.id,
                 classScheduleId: sched.id,
               });
             }
+          }
+
+          // Entretiens du jour (YP-82C) : heure + sujet, intégrés au tri chronologique
+          for (const it of interviewData) {
+            if (it.interview_date !== dateStr) continue;
+            allEntries.push({
+              dayName,
+              dateStr,
+              isToday: dateStr === todayStr,
+              time: it.interview_time || '',
+              endTime: '',
+              text: it.main_subject ? `Entretien - ${it.main_subject}` : 'Entretien',
+              className: '',
+              bgColor: '#ecfdf5',
+              borderColor: '#10b981',
+              isException: false,
+              isInterview: true,
+              slotId: '',
+              classScheduleId: 0,
+            });
           }
 
           // Exceptions all-day without touching specific slots (e.g. holidays) get their own row
@@ -1891,6 +1914,7 @@ export function WeekPlanWidget({ onDelete, activeYearId, classes }: WidgetProps)
               bgColor: exc.color || '#f59e0b',
               borderColor: exc.color || '#f59e0b',
               isException: true,
+              isInterview: false,
               slotId: '',
               classScheduleId: 0,
             });
@@ -1948,12 +1972,12 @@ export function WeekPlanWidget({ onDelete, activeYearId, classes }: WidgetProps)
                   ) : (
                     <ul className="space-y-1">
                       {dayEntries.map((e, i) => {
-                        const isExceptionOnly = e.isException && !e.slotId;
+                        const isExceptionOnly = (e.isException || e.isInterview) && !e.slotId;
                         const body = (
                           <>
                             {e.time && <span className="block w-full truncate text-[10px] font-semibold tabular-nums text-slate-500">{e.time}</span>}
                             <span className="block w-full truncate text-[11px] font-medium text-slate-800">{e.text}</span>
-                            <span className="block w-full truncate text-[10px] text-slate-500">{e.isException ? 'Exception' : e.className}</span>
+                            {e.className && <span className="block w-full truncate text-[10px] text-slate-500">{e.isException ? 'Exception' : e.className}</span>}
                           </>
                         );
                         const style = {
@@ -1961,7 +1985,7 @@ export function WeekPlanWidget({ onDelete, activeYearId, classes }: WidgetProps)
                           backgroundColor: e.bgColor.length === 7 ? e.bgColor + '40' : e.bgColor,
                         };
                         return isExceptionOnly ? (
-                          <li key={i} className="rounded-md border-l-4 px-1.5 py-1" style={style}>{body}</li>
+                          <li key={i} className="rounded-md border-l-4 px-1.5 py-1" style={style} title={e.isInterview ? 'Entretien' : undefined}>{body}</li>
                         ) : (
                           <li key={i}>
                             <Link
