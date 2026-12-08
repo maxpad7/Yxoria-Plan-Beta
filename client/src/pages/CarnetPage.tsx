@@ -247,9 +247,9 @@ export default function CarnetPage() {
         </button>
       }
     >
-      <div className="space-y-8">
-        {/* ═══ Section 1 : Notes rapides ═══ */}
-        <section className="space-y-4">
+      <div className="grid grid-cols-1 items-start gap-8 lg:grid-cols-2">
+        {/* ═══ Section 1 : Notes rapides (colonne droite sur grand écran) ═══ */}
+        <section className="space-y-4 lg:order-2">
           <h2 className="flex items-center gap-2 text-lg font-semibold text-slate-900">
             <StickyNote className="h-5 w-5 text-primary-500" />
             Notes rapides
@@ -404,8 +404,8 @@ export default function CarnetPage() {
           )}
         </section>
 
-        {/* ═══ Section 2 : Résumés de journée ═══ */}
-        <section className="space-y-4">
+        {/* ═══ Section 2 : Résumés de journée (colonne gauche sur grand écran) ═══ */}
+        <section className="space-y-4 lg:order-1">
           <h2 className="flex items-center gap-2 text-lg font-semibold text-slate-900">
             <CalendarDays className="h-5 w-5 text-primary-500" />
             Résumés de journée
