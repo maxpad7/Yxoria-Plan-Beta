@@ -166,6 +166,27 @@ export async function hasSharedAccess(
   return false;
 }
 
+/**
+ * YP-86C : contrôle d'écriture aligné sur passation.ts — pour une ligne rattachée
+ * à une classe, le propriétaire de la classe a toujours le droit, quel que soit le
+ * créateur de la ligne ; sinon il faut un partage avec la permission demandée.
+ * Les lignes sans classe (class_id = null) restent individuelles (créateur only).
+ */
+export async function canManageClassRecord(
+  userId: number,
+  classId: number | null | undefined,
+  recordUserId: number,
+  permission: SharePermission = 'write',
+): Promise<boolean> {
+  if (classId === null || classId === undefined) {
+    return recordUserId === userId;
+  }
+  const cls = await (prisma as any).class.findUnique({ where: { id: classId } });
+  if (!cls) return false;
+  if (cls.user_id === userId) return true;
+  return hasSharedAccess(userId, classId, permission);
+}
+
 export async function getPermissionForClass(
   recipientUserId: number,
   classId: number,

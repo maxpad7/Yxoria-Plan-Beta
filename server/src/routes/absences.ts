@@ -1,7 +1,7 @@
 import { Router, Response } from 'express';
 import prisma from '../lib/prisma.js';
 import { authMiddleware, AuthedRequest } from '../middleware/auth.js';
-import { hasSharedAccess, getVisibleClassIds } from '../lib/share-helpers.js';
+import { getVisibleClassIds, canManageClassRecord } from '../lib/share-helpers.js';
 import { aliasCanAccessClass } from '../lib/alias-access.js';
 
 const router = Router();
@@ -73,6 +73,11 @@ router.post('/', async (req: AuthedRequest, res: Response) => {
       return res.status(403).json({ error: 'Classe non autorisée' });
     }
 
+    // YP-86C : créer dans une classe (la sienne ou partagée) exige la permission write
+    if (body.class_id != null && !(await canManageClassRecord(req.user!.userId, body.class_id, req.user!.userId, 'write'))) {
+      return res.status(403).json({ error: 'Accès non autorisé' });
+    }
+
     const absence = await prisma.absence.create({
       data: {
         user_id: req.user!.userId,
@@ -103,7 +108,7 @@ router.put('/:id', async (req: AuthedRequest, res: Response) => {
 
     const existing = await prisma.absence.findUnique({ where: { id } });
     if (!existing) return res.status(404).json({ error: 'Absence introuvable' });
-    const canEdit = (existing.user_id === req.user!.userId || (existing.class_id !== null && await hasSharedAccess(req.user!.userId, existing.class_id, 'write')))
+    const canEdit = await canManageClassRecord(req.user!.userId, existing.class_id, existing.user_id, 'write')
       && aliasCanAccessClass(req.aliasAccess ?? null, existing.class_id)
       && aliasCanAccessClass(req.aliasAccess ?? null, (req.body as AbsenceBody).class_id ?? null);
     if (!canEdit) return res.status(403).json({ error: 'Accès non autorisé' });
@@ -140,7 +145,7 @@ router.delete('/:id', async (req: AuthedRequest, res: Response) => {
 
     const existing = await prisma.absence.findUnique({ where: { id } });
     if (!existing) return res.status(404).json({ error: 'Absence introuvable' });
-    const canEdit = (existing.user_id === req.user!.userId || (existing.class_id !== null && await hasSharedAccess(req.user!.userId, existing.class_id, 'write')))
+    const canEdit = await canManageClassRecord(req.user!.userId, existing.class_id, existing.user_id, 'write')
       && aliasCanAccessClass(req.aliasAccess ?? null, existing.class_id);
     if (!canEdit) return res.status(403).json({ error: 'Accès non autorisé' });
 
