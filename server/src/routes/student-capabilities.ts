@@ -1,7 +1,8 @@
 import { Router, Response } from 'express';
 import prisma from '../lib/prisma.js';
 import { authMiddleware, AuthedRequest } from '../middleware/auth.js';
-import { hasSharedAccess, getVisibleClassIds } from '../lib/share-helpers.js';
+import { getVisibleClassIds, canManageClassRecord } from '../lib/share-helpers.js';
+import { aliasCanAccessClass } from '../lib/alias-access.js';
 
 const router = Router();
 
@@ -22,11 +23,16 @@ interface CapabilityReportBody {
   learning_strategies?: string;
 }
 
-async function verifyStudentOwnership(studentId: number, userId: number) {
+/**
+ * YP-86D : l'élève doit exister et sa classe doit être accessible par
+ * l'utilisateur (classe à lui OU partage write) — corrige l'incohérence où un
+ * invité pouvait modifier un bilan mais pas en créer.
+ */
+async function verifyStudentAccess(studentId: number, userId: number) {
   const student = await prisma.student.findUnique({ where: { id: studentId } });
   if (!student) return null;
-  const cls = await prisma.class.findUnique({ where: { id: student.class_id } });
-  if (!cls || cls.user_id !== userId) return null;
+  const canAccess = await canManageClassRecord(userId, student.class_id, userId, 'write');
+  if (!canAccess) return null;
   return student;
 }
 
@@ -70,8 +76,13 @@ router.post('/', async (req: AuthedRequest, res: Response) => {
       return res.status(400).json({ error: 'Date du bilan requise' });
     }
 
-    const student = await verifyStudentOwnership(body.student_id, req.user!.userId);
+    const student = await verifyStudentAccess(body.student_id, req.user!.userId);
     if (!student) return res.status(404).json({ error: 'Élève introuvable' });
+
+    // YP-86D : créer un bilan exige write sur la classe de l'élève (propriétaire ou partage)
+    if (!aliasCanAccessClass(req.aliasAccess ?? null, student.class_id)) {
+      return res.status(403).json({ error: 'Classe non autorisée' });
+    }
 
     const report = await prisma.studentCapabilityReport.create({
       data: {
@@ -105,7 +116,8 @@ router.put('/:id', async (req: AuthedRequest, res: Response) => {
     const existing = await prisma.studentCapabilityReport.findUnique({ where: { id } });
     if (!existing) return res.status(404).json({ error: 'Bilan introuvable' });
     const student = await prisma.student.findUnique({ where: { id: existing.student_id } });
-    const canEdit = existing.user_id === req.user!.userId || (student && student.class_id !== null && await hasSharedAccess(req.user!.userId, student.class_id, 'write'));
+    const canEdit = student !== null && await canManageClassRecord(req.user!.userId, student.class_id, existing.user_id, 'write')
+      && aliasCanAccessClass(req.aliasAccess ?? null, student.class_id);
     if (!canEdit) return res.status(403).json({ error: 'Accès non autorisé' });
 
     const body = req.body as CapabilityReportBody;
@@ -140,7 +152,8 @@ router.delete('/:id', async (req: AuthedRequest, res: Response) => {
     const existing = await prisma.studentCapabilityReport.findUnique({ where: { id } });
     if (!existing) return res.status(404).json({ error: 'Bilan introuvable' });
     const student = await prisma.student.findUnique({ where: { id: existing.student_id } });
-    const canEdit = existing.user_id === req.user!.userId || (student && student.class_id !== null && await hasSharedAccess(req.user!.userId, student.class_id, 'write'));
+    const canEdit = student !== null && await canManageClassRecord(req.user!.userId, student.class_id, existing.user_id, 'write')
+      && aliasCanAccessClass(req.aliasAccess ?? null, student.class_id);
     if (!canEdit) return res.status(403).json({ error: 'Accès non autorisé' });
 
     await prisma.studentCapabilityReport.delete({ where: { id } });

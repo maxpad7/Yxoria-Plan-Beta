@@ -1,7 +1,8 @@
 import { Router, Response } from 'express';
 import prisma from '../lib/prisma.js';
 import { authMiddleware, AuthedRequest } from '../middleware/auth.js';
-import { hasSharedAccess, getVisibleClassIds } from '../lib/share-helpers.js';
+import { getVisibleClassIds, canManageClassRecord } from '../lib/share-helpers.js';
+import { aliasCanAccessClass } from '../lib/alias-access.js';
 
 const router = Router();
 
@@ -71,6 +72,16 @@ router.get('/', async (req: AuthedRequest, res: Response) => {
 router.post('/', async (req: AuthedRequest, res: Response) => {
   try {
     const body = req.body as TrackingBody;
+
+    // YP-86D : créer dans une classe (la sienne ou partagée) exige la permission write
+    if (body.class_id != null) {
+      if (!aliasCanAccessClass(req.aliasAccess ?? null, body.class_id)) {
+        return res.status(403).json({ error: 'Classe non autorisée' });
+      }
+      if (!(await canManageClassRecord(req.user!.userId, body.class_id, req.user!.userId, 'write'))) {
+        return res.status(403).json({ error: 'Accès non autorisé' });
+      }
+    }
 
     // Batch creation: student_ids array
     if (body.student_ids && body.student_ids.length > 0) {
@@ -147,7 +158,9 @@ router.put('/:id', async (req: AuthedRequest, res: Response) => {
 
     const existing = await prisma.tracking.findUnique({ where: { id } });
     if (!existing) return res.status(404).json({ error: 'Suivi introuvable' });
-    const canEdit = existing.user_id === req.user!.userId || (existing.class_id !== null && await hasSharedAccess(req.user!.userId, existing.class_id, 'write'));
+    const canEdit = await canManageClassRecord(req.user!.userId, existing.class_id, existing.user_id, 'write')
+      && aliasCanAccessClass(req.aliasAccess ?? null, existing.class_id)
+      && aliasCanAccessClass(req.aliasAccess ?? null, (req.body as TrackingBody).class_id ?? null);
     if (!canEdit) return res.status(403).json({ error: 'Accès non autorisé' });
 
     const body = req.body as TrackingBody;
@@ -189,7 +202,8 @@ router.delete('/:id', async (req: AuthedRequest, res: Response) => {
 
     const existing = await prisma.tracking.findUnique({ where: { id } });
     if (!existing) return res.status(404).json({ error: 'Suivi introuvable' });
-    const canEdit = existing.user_id === req.user!.userId || (existing.class_id !== null && await hasSharedAccess(req.user!.userId, existing.class_id, 'write'));
+    const canEdit = await canManageClassRecord(req.user!.userId, existing.class_id, existing.user_id, 'write')
+      && aliasCanAccessClass(req.aliasAccess ?? null, existing.class_id);
     if (!canEdit) return res.status(403).json({ error: 'Accès non autorisé' });
 
     await prisma.tracking.delete({ where: { id } });
