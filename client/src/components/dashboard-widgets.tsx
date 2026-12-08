@@ -1951,6 +1951,7 @@ export function WeekPlanWidget({ onDelete, activeYearId, classes }: WidgetProps)
                         const isExceptionOnly = e.isException && !e.slotId;
                         const body = (
                           <>
+                            {e.time && <span className="block w-full truncate text-[10px] font-semibold tabular-nums text-slate-500">{e.time}</span>}
                             <span className="block w-full truncate text-[11px] font-medium text-slate-800">{e.text}</span>
                             <span className="block w-full truncate text-[10px] text-slate-500">{e.isException ? 'Exception' : e.className}</span>
                           </>
