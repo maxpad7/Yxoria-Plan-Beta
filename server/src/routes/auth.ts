@@ -40,6 +40,7 @@ const betaEmails = [
   "valerie.guillaume@edufr.ch",
   "yxoria.test@gmail.com",
   "yann.sievers@edufr.ch",
+  "audrey.struss@edufr.ch",
 ];
 
 if (
