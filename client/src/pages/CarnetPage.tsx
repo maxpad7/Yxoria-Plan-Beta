@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { BookHeart, CalendarDays, Pencil, Plus, Search, StickyNote, Trash2, X } from 'lucide-react';
+import { BookHeart, CalendarDays, CheckSquare, FileDown, Pencil, Plus, Search, StickyNote, Trash2, X } from 'lucide-react';
 import AppLayout from '@/components/AppLayout';
 import ConfirmDialog from '@/components/ConfirmDialog';
 import { carnetApi, daySummariesApi, type CarnetNoteItem, type DaySummaryItem } from '@/lib/api';
 import { useRefreshOnFocus } from '@/lib/use-refresh-on-focus';
+import { PDF_PRINT_FOOTER_CSS, pdfPrintFooterHtml, PDF_PAGE_MARGIN_BOTTOM } from '@/lib/pdf-footer';
 
 function formatDateTimeFr(iso: string): string {
   const d = new Date(iso);
@@ -29,6 +30,13 @@ function todayStr(): string {
   const day = String(d.getDate()).padStart(2, '0');
   return `${d.getFullYear()}-${m}-${day}`;
 }
+
+function escapeHtml(s: string): string {
+  return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+
+// YP-85B : PDF Carnet — mêmes styles de blocs que les autres exports Yxoria
+const CARNET_PDF_CSS = `*{margin:0;padding:0;box-sizing:border-box}body{font-family:'Poppins',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;color:#1e293b;padding:32px;max-width:800px;margin:0 auto}.header{border-bottom:2px solid #2563eb;padding-bottom:16px;margin-bottom:24px}.header h1{font-size:22px;color:#2563eb;margin-bottom:4px}.header .meta{font-size:13px;color:#64748b}.pdf-section{margin-bottom:28px}.pdf-section-title{font-size:15px;font-weight:700;color:#2563eb;margin-bottom:12px;padding-bottom:4px;border-bottom:1px solid #e2e8f0}.pdf-item{border:1px solid #e2e8f0;border-radius:8px;padding:12px;margin-bottom:10px;page-break-inside:avoid}.pdf-item-date{font-size:12px;font-weight:600;color:#475569;margin-bottom:6px}.pdf-item-content{font-size:13px;color:#334155;white-space:pre-wrap;line-height:1.6}.pdf-item-meta{font-size:10px;color:#94a3b8;margin-top:6px}.pdf-badge{display:inline-block;font-size:9px;font-weight:600;background:#dc2626;color:#fff;padding:1px 6px;border-radius:8px;margin-left:8px;vertical-align:middle}.pdf-empty{font-size:12px;color:#94a3b8;font-style:italic}${PDF_PAGE_MARGIN_BOTTOM}${PDF_PRINT_FOOTER_CSS}`;
 
 export default function CarnetPage() {
   // ─── Notes rapides ───
@@ -223,6 +231,69 @@ export default function CarnetPage() {
 
   const normalized = (s: string) => s.toLowerCase().normalize('NFD').replace(/\p{Diacritic}/gu, '');
 
+  // ─── Mode sélection + export PDF (YP-85B) ───
+  const [selectMode, setSelectMode] = useState(false);
+  const [selectedNoteIds, setSelectedNoteIds] = useState<Set<number>>(new Set());
+  const [selectedSummaryIds, setSelectedSummaryIds] = useState<Set<number>>(new Set());
+
+  const selectedCount = selectedNoteIds.size + selectedSummaryIds.size;
+
+  function toggleNoteSelection(id: number) {
+    setSelectedNoteIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }
+
+  function toggleSummarySelection(id: number) {
+    setSelectedSummaryIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }
+
+  function exitSelectMode() {
+    setSelectMode(false);
+    setSelectedNoteIds(new Set());
+    setSelectedSummaryIds(new Set());
+  }
+
+  function exportCarnetPdf() {
+    if (selectedCount === 0) return;
+    // Ordre affiché à l'écran conservé (listes filtrées, tris existants inchangés)
+    const pickedSummaries = filteredSummaries.filter((s) => selectedSummaryIds.has(s.id));
+    const pickedNotes = filteredNotes.filter((n) => selectedNoteIds.has(n.id));
+
+    const summariesHtml = pickedSummaries.length === 0
+      ? '<p class="pdf-empty">Aucun résumé sélectionné.</p>'
+      : pickedSummaries.map((s) => {
+          const mod = s.updated_at !== s.created_at ? ` · Modifié le ${escapeHtml(formatDateTimeFr(s.updated_at))}` : '';
+          return `<div class="pdf-item"><div class="pdf-item-date">${escapeHtml(formatDateFr(s.summary_date))}</div><div class="pdf-item-content">${escapeHtml(s.content)}</div><div class="pdf-item-meta">Créé le ${escapeHtml(formatDateTimeFr(s.created_at))}${mod}</div></div>`;
+        }).join('');
+
+    const notesHtml = pickedNotes.length === 0
+      ? '<p class="pdf-empty">Aucune note sélectionnée.</p>'
+      : pickedNotes.map((n) => {
+          const badge = n.important_for_replacement ? '<span class="pdf-badge">Important pour le remplaçant</span>' : '';
+          const mod = n.updated_at !== n.created_at ? ` · Modifiée le ${escapeHtml(formatDateTimeFr(n.updated_at))}` : '';
+          return `<div class="pdf-item"><div class="pdf-item-content">${escapeHtml(n.content)}${badge}</div><div class="pdf-item-meta">Créée le ${escapeHtml(formatDateTimeFr(n.created_at))}${mod}</div></div>`;
+        }).join('');
+
+    const exportDate = new Date().toLocaleDateString('fr-CH', { day: '2-digit', month: '2-digit', year: 'numeric' });
+    const html = `<!DOCTYPE html><html lang="fr"><head><meta charset="UTF-8"><link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&display=swap" rel="stylesheet"><title>Carnet - ${exportDate}</title><style>${CARNET_PDF_CSS}</style></head><body><img src="${window.location.origin}/Yxoria_Plan.png" alt="Yxoria Plan" style="width:88px;height:88px;object-fit:contain;display:block;margin-bottom:14px"><div class="header"><h1>Carnet</h1><div class="meta">Exporté le ${exportDate}</div></div><div class="pdf-section"><div class="pdf-section-title">Résumés de journée</div>${summariesHtml}</div><div class="pdf-section"><div class="pdf-section-title">Notes rapides</div>${notesHtml}</div>${pdfPrintFooterHtml()}</body></html>`;
+
+    const w = window.open('', '_blank');
+    if (!w) return;
+    w.document.write(html);
+    w.document.close();
+    w.focus();
+    setTimeout(() => w.print(), 300);
+  }
+
   const filteredNotes = useMemo(() => {
     const q = normalized(search.trim());
     if (!q) return notes;
@@ -248,13 +319,41 @@ export default function CarnetPage() {
       title="Carnet"
       subtitle="Notes rapides et traces de vos journées"
       actions={
-        <button
-          onClick={() => document.getElementById('carnet-new-input')?.focus()}
-          className="btn btn-md btn-primary"
-        >
-          <Plus className="h-4 w-4" />
-          Nouvelle note
-        </button>
+        <>
+          <button
+            onClick={() => document.getElementById('carnet-new-input')?.focus()}
+            className="btn btn-md btn-primary"
+          >
+            <Plus className="h-4 w-4" />
+            Nouvelle note
+          </button>
+          {selectMode ? (
+            <button onClick={exitSelectMode} className="btn btn-md btn-secondary">
+              <X className="h-4 w-4" />
+              Terminer
+            </button>
+          ) : (
+            <button onClick={() => setSelectMode(true)} className="btn btn-md btn-secondary">
+              <CheckSquare className="h-4 w-4" />
+              Sélectionner
+            </button>
+          )}
+          {selectMode && (
+            <>
+              <span className="text-sm font-medium text-slate-600">
+                {selectedCount} élément{selectedCount > 1 ? 's' : ''} sélectionné{selectedCount > 1 ? 's' : ''}
+              </span>
+              <button
+                onClick={exportCarnetPdf}
+                disabled={selectedCount === 0}
+                className="btn btn-md btn-primary disabled:opacity-50"
+              >
+                <FileDown className="h-4 w-4" />
+                Exporter PDF
+              </button>
+            </>
+          )}
+        </>
       }
     >
       <div className="relative mb-2 max-w-md">
@@ -335,11 +434,23 @@ export default function CarnetPage() {
             <div className="space-y-3">
               {filteredNotes.map((note) => {
                 const isEditing = editId === note.id;
+                const isSelected = selectedNoteIds.has(note.id);
                 return (
                   <div
                     key={note.id}
-                    className="group rounded-2xl border border-slate-200 bg-white p-4 shadow-sm transition hover:shadow-md"
+                    className={`group rounded-2xl border bg-white p-4 shadow-sm transition hover:shadow-md ${selectMode && isSelected ? 'border-primary-300 ring-1 ring-primary-200' : 'border-slate-200'}`}
                   >
+                    {selectMode && (
+                      <label className="mb-2 flex items-center gap-2">
+                        <input
+                          type="checkbox"
+                          checked={isSelected}
+                          onChange={() => toggleNoteSelection(note.id)}
+                          className="h-4 w-4 rounded border-slate-300 text-primary-600 focus:ring-primary-400"
+                        />
+                        <span className="text-xs font-medium text-slate-500">Sélectionner pour l'export</span>
+                      </label>
+                    )}
                     {isEditing ? (
                       <div className="space-y-3">
                         <textarea
@@ -474,11 +585,23 @@ export default function CarnetPage() {
             <div className="space-y-3">
               {filteredSummaries.map((summary) => {
                 const isEditing = editSummId === summary.id;
+                const isSelected = selectedSummaryIds.has(summary.id);
                 return (
                   <div
                     key={summary.id}
-                    className="group rounded-2xl border border-slate-200 bg-white p-4 shadow-sm transition hover:shadow-md"
+                    className={`group rounded-2xl border bg-white p-4 shadow-sm transition hover:shadow-md ${selectMode && isSelected ? 'border-primary-300 ring-1 ring-primary-200' : 'border-slate-200'}`}
                   >
+                    {selectMode && (
+                      <label className="mb-2 flex items-center gap-2">
+                        <input
+                          type="checkbox"
+                          checked={isSelected}
+                          onChange={() => toggleSummarySelection(summary.id)}
+                          className="h-4 w-4 rounded border-slate-300 text-primary-600 focus:ring-primary-400"
+                        />
+                        <span className="text-xs font-medium text-slate-500">Sélectionner pour l'export</span>
+                      </label>
+                    )}
                     {isEditing ? (
                       <div className="space-y-3">
                         <textarea
