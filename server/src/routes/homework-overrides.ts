@@ -20,21 +20,19 @@ router.get('/', async (req: AuthedRequest, res: Response) => {
     const studentId = req.query.student_id ? parseInt(req.query.student_id as string, 10) : undefined;
     const homeworkIdsParam = req.query.homework_ids as string | undefined;
 
-    const where: { user_id: number; homework_id?: number; student_id?: number; homework_id_in?: number[] } = {
+    // YP-81 : filtre Prisma valide (`homework_id: { in }`) — l'ancienne syntaxe
+    // `homework_id_in` n'existe que dans le client mémoire de dev et provoquait
+    // un PrismaClientValidationError en production (GET 500, personnalisations
+    // jamais affichées).
+    const filter: { user_id: number; homework_id?: number | { in: number[] }; student_id?: number } = {
       user_id: req.user!.userId,
     };
 
-    if (homeworkId !== undefined) where.homework_id = homeworkId;
-    if (studentId !== undefined) where.student_id = studentId;
-    if (homeworkIdsParam) {
-      where.homework_id_in = homeworkIdsParam.split(',').map((id) => parseInt(id, 10)).filter((n) => !isNaN(n));
-    }
-
-    const filter: { user_id: number; homework_id?: number; student_id?: number; homework_id_in?: number[] } = { user_id: req.user!.userId };
     if (homeworkId !== undefined) filter.homework_id = homeworkId;
     if (studentId !== undefined) filter.student_id = studentId;
     if (homeworkIdsParam) {
-      filter.homework_id_in = homeworkIdsParam.split(',').map((id) => parseInt(id, 10)).filter((n) => !isNaN(n));
+      const ids = homeworkIdsParam.split(',').map((id) => parseInt(id, 10)).filter((n) => !isNaN(n));
+      if (ids.length > 0) filter.homework_id = { in: ids };
     }
 
     const overrides = await prisma.homeworkOverride.findMany({ where: filter });
