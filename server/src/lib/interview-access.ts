@@ -21,6 +21,9 @@ function maxAccess(a: InterviewAccess, b: InterviewAccess): InterviewAccess {
   return ACCESS_RANK[a] >= ACCESS_RANK[b] ? a : b;
 }
 
+// YP-89B : combinaison équipe + partage (le meilleur droit gagne)
+export { maxAccess };
+
 interface TeamMemberRow {
   class_id: number;
   role: string;

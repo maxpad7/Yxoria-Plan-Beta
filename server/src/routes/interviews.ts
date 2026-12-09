@@ -1,7 +1,8 @@
 import { Router, Response } from 'express';
 import prisma from '../lib/prisma.js';
 import { authMiddleware, AuthedRequest } from '../middleware/auth.js';
-import { getInterviewClassAccesses, accessForInterview } from '../lib/interview-access.js';
+import { getInterviewClassAccesses, accessForInterview, maxAccess, type InterviewAccess } from '../lib/interview-access.js';
+import { getVisibleClassIds, canManageClassRecord, getAccessibleShares } from '../lib/share-helpers.js';
 import { aliasCanAccessClass } from '../lib/alias-access.js';
 
 const router = Router();
@@ -20,10 +21,26 @@ interface InterviewBody {
   important_for_replacement?: boolean;
 }
 
+// YP-89B : accès combiné = équipe de classe (existante, inchangée) OU partage.
+// Partage read → au moins 'view' ; partage write → 'full' (règle des autres
+// modules : propriétaire OU permission write). Le meilleur droit gagne.
+function combineWithShare(teamAccess: InterviewAccess | undefined, sharePermission: 'read' | 'write' | null): InterviewAccess {
+  if (sharePermission === 'write') return maxAccess(teamAccess ?? 'none', 'full');
+  if (sharePermission === 'read') return maxAccess(teamAccess ?? 'none', 'view');
+  return teamAccess ?? 'none';
+}
+
 router.get('/', async (req: AuthedRequest, res: Response) => {
   try {
     const studentId = req.query.student_id ? parseInt(req.query.student_id as string, 10) : undefined;
     const classAccesses = await getInterviewClassAccesses(req.user!.userId);
+    // YP-89B : meilleure permission de partage par classe (une seule requête)
+    const sharePermByClass = new Map<number, 'read' | 'write'>();
+    for (const s of await getAccessibleShares(req.user!.userId, undefined)) {
+      for (const cid of s.class_ids) {
+        if (s.permission === 'write' || sharePermByClass.get(cid) !== 'write') sharePermByClass.set(cid, s.permission);
+      }
+    }
 
     const ownWhere: { user_id: number; student_id?: number } = { user_id: req.user!.userId };
     if (studentId !== undefined) ownWhere.student_id = studentId;
@@ -47,6 +64,20 @@ router.get('/', async (req: AuthedRequest, res: Response) => {
       shared.push(...rows);
     }
 
+    // YP-89B : entretiens des classes visibles via le partage (canal ajouté,
+    // l'équipe de classe reste intacte). Aucun filtre d'année sur les lignes
+    // (leçon YP-86J) : la visibilité est portée par les classes.
+    const visibleClassIds = await getVisibleClassIds(req.user!.userId, undefined, req.aliasAccess ?? null);
+    const teamClassIds = new Set(classAccesses.keys());
+    for (const classId of visibleClassIds) {
+      if (teamClassIds.has(classId)) continue; // déjà récupéré par le canal équipe
+      const rows = await prisma.interview.findMany({
+        where: { class_id: classId, ...(studentId !== undefined && { student_id: studentId }) } as never,
+        orderBy: [{ interview_date: 'desc' }, { id: 'desc' }] as never,
+      });
+      shared.push(...rows);
+    }
+
     const ownIds = new Set(own.map((i: { id: number }) => i.id));
     const merged = [
       ...own,
@@ -55,7 +86,11 @@ router.get('/', async (req: AuthedRequest, res: Response) => {
 
     return res.json(
       merged.map((i) => {
-        const access = accessForInterview(req.user!.userId, i, classAccesses);
+        // YP-89B : droit effectif = équipe OU partage (le meilleur gagne)
+        const access = combineWithShare(
+          accessForInterview(req.user!.userId, i, classAccesses),
+          i.class_id !== null ? sharePermByClass.get(i.class_id) ?? null : null,
+        );
         return {
           ...i,
           can_edit: access === 'full',
@@ -84,10 +119,15 @@ router.post('/', async (req: AuthedRequest, res: Response) => {
     if (!aliasCanAccessClass(req.aliasAccess ?? null, targetClassId)) {
       return res.status(403).json({ error: 'Classe non autorisée' });
     }
+    // Équipe de classe : titulaire = full (comportement existant conservé)
     let fullAccess = targetClassId !== null && classAccesses.get(targetClassId) === 'full';
     if (!fullAccess && targetClassId !== null) {
       const targetClass = await prisma.class.findUnique({ where: { id: targetClassId } });
       fullAccess = targetClass?.user_id === req.user!.userId;
+    }
+    // YP-89B : partage write accorde aussi la création (règle des autres modules)
+    if (!fullAccess && targetClassId !== null) {
+      fullAccess = await canManageClassRecord(req.user!.userId, targetClassId, req.user!.userId, 'write');
     }
     if (!fullAccess) {
       return res.status(403).json({ error: 'Seuls les titulaires de la classe peuvent créer un entretien' });
@@ -123,8 +163,10 @@ router.put('/:id', async (req: AuthedRequest, res: Response) => {
     const existing = await prisma.interview.findUnique({ where: { id } });
     if (!existing) return res.status(404).json({ error: 'Entretien introuvable' });
 
-    const classAccesses = await getInterviewClassAccesses(req.user!.userId);
-    if (accessForInterview(req.user!.userId, existing, classAccesses) !== 'full' || !aliasCanAccessClass(req.aliasAccess ?? null, existing.class_id)) {
+    // YP-89B : accès combiné équipe + partage, calculé sur la classe de
+    // l'entretien existant (le partage write donne le droit de modifier).
+    const effective = await effectiveAccess(req.user!.userId, existing.user_id, existing.class_id);
+    if (effective !== 'full' || !aliasCanAccessClass(req.aliasAccess ?? null, existing.class_id)) {
       return res.status(403).json({ error: 'Seuls les titulaires de la classe peuvent modifier cet entretien' });
     }
 
@@ -160,8 +202,9 @@ router.delete('/:id', async (req: AuthedRequest, res: Response) => {
     const existing = await prisma.interview.findUnique({ where: { id } });
     if (!existing) return res.status(404).json({ error: 'Entretien introuvable' });
 
-    const classAccesses = await getInterviewClassAccesses(req.user!.userId);
-    if (accessForInterview(req.user!.userId, existing, classAccesses) !== 'full' || !aliasCanAccessClass(req.aliasAccess ?? null, existing.class_id)) {
+    // YP-89B : accès combiné équipe + partage (le partage write permet de supprimer).
+    const effective = await effectiveAccess(req.user!.userId, existing.user_id, existing.class_id);
+    if (effective !== 'full' || !aliasCanAccessClass(req.aliasAccess ?? null, existing.class_id)) {
       return res.status(403).json({ error: 'Seuls les titulaires de la classe peuvent supprimer cet entretien' });
     }
 
@@ -172,5 +215,21 @@ router.delete('/:id', async (req: AuthedRequest, res: Response) => {
     return res.status(500).json({ error: 'Erreur serveur' });
   }
 });
+
+// YP-89B : droit effectif sur un entretien = créateur OU équipe OU partage.
+async function effectiveAccess(
+  userId: number,
+  recordUserId: number,
+  classId: number | null,
+): Promise<InterviewAccess> {
+  if (recordUserId === userId) return 'full';
+  const classAccesses = await getInterviewClassAccesses(userId);
+  let access: InterviewAccess = classId !== null ? classAccesses.get(classId) ?? 'none' : 'none';
+  if (classId !== null && access !== 'full') {
+    const canWrite = await canManageClassRecord(userId, classId, recordUserId, 'write');
+    if (canWrite) access = combineWithShare(access, 'write');
+  }
+  return access;
+}
 
 export default router;
