@@ -29,7 +29,7 @@ router.get('/', async (req: AuthedRequest, res: Response) => {
         ? prisma.carnetNote.findMany({
             where: classWhere as never,
             orderBy: [{ created_at: 'desc' }, { id: 'desc' }],
-          })
+          } as never)
         : Promise.resolve([] as never[]),
       prisma.carnetNote.findMany({
         where: { user_id: req.user!.userId, class_id: null },

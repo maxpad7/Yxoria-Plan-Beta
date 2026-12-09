@@ -38,7 +38,7 @@ router.get('/', async (req: AuthedRequest, res: Response) => {
         ? prisma.daySummary.findMany({
             where: classWhere as never,
             orderBy: [{ summary_date: 'desc' }, { id: 'desc' }],
-          })
+          } as never)
         : Promise.resolve([] as never[]),
       prisma.daySummary.findMany({
         where: { user_id: req.user!.userId, class_id: null },
