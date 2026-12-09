@@ -2,7 +2,9 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { BookHeart, CalendarDays, CheckSquare, FileDown, Pencil, Plus, Search, StickyNote, Trash2, X } from 'lucide-react';
 import AppLayout from '@/components/AppLayout';
 import ConfirmDialog from '@/components/ConfirmDialog';
-import { carnetApi, daySummariesApi, type CarnetNoteItem, type DaySummaryItem } from '@/lib/api';
+import { carnetApi, daySummariesApi, classesApi, type CarnetNoteItem, type DaySummaryItem, type ClassItem, type SharedClass } from '@/lib/api';
+import { useAuth } from '@/lib/auth-context';
+import { useSchoolYear } from '@/lib/school-year-context';
 import { useRefreshOnFocus } from '@/lib/use-refresh-on-focus';
 import { PDF_PRINT_FOOTER_CSS, pdfPrintFooterHtml, PDF_PAGE_MARGIN_BOTTOM } from '@/lib/pdf-footer';
 
@@ -36,9 +38,21 @@ function escapeHtml(s: string): string {
 }
 
 // YP-85B : PDF Carnet — mêmes styles de blocs que les autres exports Yxoria
-const CARNET_PDF_CSS = `*{margin:0;padding:0;box-sizing:border-box}body{font-family:'Poppins',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;color:#1e293b;padding:32px;max-width:800px;margin:0 auto}.header{border-bottom:2px solid #2563eb;padding-bottom:16px;margin-bottom:24px}.header h1{font-size:22px;color:#2563eb;margin-bottom:4px}.header .meta{font-size:13px;color:#64748b}.pdf-section{margin-bottom:28px}.pdf-section-title{font-size:15px;font-weight:700;color:#2563eb;margin-bottom:12px;padding-bottom:4px;border-bottom:1px solid #e2e8f0}.pdf-item{border:1px solid #e2e8f0;border-radius:8px;padding:12px;margin-bottom:10px;page-break-inside:avoid}.pdf-item-date{font-size:12px;font-weight:600;color:#475569;margin-bottom:6px}.pdf-item-content{font-size:13px;color:#334155;white-space:pre-wrap;line-height:1.6}.pdf-item-meta{font-size:10px;color:#94a3b8;margin-top:6px}.pdf-badge{display:inline-block;font-size:9px;font-weight:600;background:#dc2626;color:#fff;padding:1px 6px;border-radius:8px;margin-left:8px;vertical-align:middle}.pdf-empty{font-size:12px;color:#94a3b8;font-style:italic}${PDF_PAGE_MARGIN_BOTTOM}${PDF_PRINT_FOOTER_CSS}`;
+const CARNET_PDF_CSS = `*{margin:0;padding:0;box-sizing:border-box}body{font-family:'Poppins',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;color:#1e293b;padding:32px;max-width:800px;margin:0 auto}.header{border-bottom:2px solid #2563eb;padding-bottom:16px;margin-bottom:24px}.header h1{font-size:22px;color:#2563eb;margin-bottom:4px}.header .meta{font-size:13px;color:#64748b}.pdf-section{margin-bottom:28px}.pdf-section-title{font-size:15px;font-weight:700;color:#2563eb;margin-bottom:12px;padding-bottom:4px;border-bottom:1px solid #e2e8f0}.pdf-item{border:1px solid #e2e8f0;border-radius:8px;padding:12px;margin-bottom:10px;page-break-inside:avoid}.pdf-item-date{font-size:12px;font-weight:600;color:#475569;margin-bottom:6px}.pdf-item-content{font-size:13px;color:#334155;white-space:pre-wrap;line-height:1.6}.pdf-item-meta{font-size:10px;color:#94a3b8;margin-top:6px}.pdf-badge{display:inline-block;font-size:9px;font-weight:600;background:#dc2626;color:#fff;padding:1px 6px;border-radius:8px;margin-left:8px;vertical-align:middle}.pdf-class{display:inline-block;font-size:9px;font-weight:600;background:#2563eb;color:#fff;padding:1px 6px;border-radius:8px;margin-left:8px;vertical-align:middle}.pdf-empty{font-size:12px;color:#94a3b8;font-style:italic}${PDF_PAGE_MARGIN_BOTTOM}${PDF_PRINT_FOOTER_CSS}`;
+
+// Filtres cumulables (YP-88C) : classe, type, période, auteur. La recherche
+// texte existante reste un critère à part, au-dessus de la barre.
+type ClassFilter = 'all' | 'personal' | number;
+type TypeFilter = 'all' | 'notes' | 'summaries';
+type AuthorFilter = 'all' | 'me';
+
+const EMPTY_PDF_CSS_NOTE = 'Aucune note sélectionnée.';
+const EMPTY_PDF_CSS_SUMMARY = 'Aucun résumé sélectionné.';
 
 export default function CarnetPage() {
+  const { user } = useAuth();
+  const { activeYearId } = useSchoolYear();
+
   // ─── Notes rapides ───
   const [notes, setNotes] = useState<CarnetNoteItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -48,6 +62,13 @@ export default function CarnetPage() {
   const [newContent, setNewContent] = useState('');
   const [newImportant, setNewImportant] = useState(false);
   const [creating, setCreating] = useState(false);
+
+  // YP-88C : formulaire « Note de classe »
+  const [classFormOpen, setClassFormOpen] = useState(false);
+  const [classFormContent, setClassFormContent] = useState('');
+  const [classFormImportant, setClassFormImportant] = useState(false);
+  const [classFormClassId, setClassFormClassId] = useState<number | ''>('');
+  const [creatingClassNote, setCreatingClassNote] = useState(false);
 
   const [editId, setEditId] = useState<number | null>(null);
   const [editContent, setEditContent] = useState('');
@@ -61,6 +82,7 @@ export default function CarnetPage() {
 
   const [newDate, setNewDate] = useState(todayStr());
   const [newSummary, setNewSummary] = useState('');
+  const [newSummaryClassId, setNewSummaryClassId] = useState<number | ''>('');
   const [creatingSummary, setCreatingSummary] = useState(false);
 
   const [editSummId, setEditSummId] = useState<number | null>(null);
@@ -71,6 +93,46 @@ export default function CarnetPage() {
   const [deleteNoteTarget, setDeleteNoteTarget] = useState<CarnetNoteItem | null>(null);
   const [deleteSummTarget, setDeleteSummTarget] = useState<DaySummaryItem | null>(null);
   const [deleting, setDeleting] = useState(false);
+
+  // ─── Classes visibles (propres + partagées 👥) pour sélecteurs et badges ───
+  const [classes, setClasses] = useState<(ClassItem | SharedClass)[]>([]);
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const data = await classesApi.list(activeYearId ?? undefined);
+        if (!cancelled) setClasses(Array.isArray(data) ? data : []);
+      } catch {
+        if (!cancelled) setClasses([]);
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [activeYearId]);
+
+  const classNameById = useMemo(() => {
+    const map = new Map<number, string>();
+    for (const c of classes) map.set(c.id, c.name);
+    return map;
+  }, [classes]);
+
+  // Permission d'écriture par classe : classes propres toujours ; classes
+  // partagées selon le partage reçu (YP-88C, règle des autres modules).
+  const canWriteClass = useCallback(
+    (classId: number | null | undefined): boolean => {
+      if (classId == null) return true; // personnel
+      const cls = classes.find((c) => c.id === classId);
+      if (!cls) return false;
+      if ('shared' in cls && cls.shared) return cls.share_permission === 'write';
+      return cls.user_id === user?.id;
+    },
+    [classes, user?.id],
+  );
+
+  const writableClassIds = useMemo(
+    () => new Set(classes.filter((c) => canWriteClass(c.id)).map((c) => c.id)),
+    [classes, canWriteClass],
+  );
 
   const loadNotes = useCallback(async () => {
     try {
@@ -113,6 +175,7 @@ export default function CarnetPage() {
     if (!content || creating) return;
     try {
       setCreating(true);
+      // Saisie rapide = note personnelle (class_id omis)
       await carnetApi.create({ content, important_for_replacement: newImportant });
       setNewContent('');
       setNewImportant(false);
@@ -121,6 +184,29 @@ export default function CarnetPage() {
       setError("Impossible d'enregistrer la note.");
     } finally {
       setCreating(false);
+    }
+  }
+
+  async function handleCreateClassNote() {
+    const content = classFormContent.trim();
+    if (!content || creatingClassNote) return;
+    try {
+      setCreatingClassNote(true);
+      await carnetApi.create({
+        content,
+        important_for_replacement: classFormImportant,
+        class_id: classFormClassId === '' ? null : classFormClassId,
+      });
+      setClassFormContent('');
+      setClassFormImportant(false);
+      setClassFormClassId('');
+      setClassFormOpen(false);
+      await loadNotes();
+    } catch (err) {
+      const message = err instanceof Error ? err.message : '';
+      setError(message || "Impossible d'enregistrer la note.");
+    } finally {
+      setCreatingClassNote(false);
     }
   }
 
@@ -172,15 +258,19 @@ export default function CarnetPage() {
     try {
       setCreatingSummary(true);
       setSummError('');
-      await daySummariesApi.create({ summary_date: newDate, content });
+      await daySummariesApi.create({
+        summary_date: newDate,
+        content,
+        class_id: newSummaryClassId === '' ? null : newSummaryClassId,
+      });
       setNewSummary('');
       await loadSummaries();
     } catch (err) {
       const message = err instanceof Error ? err.message : '';
       setSummError(
         message.includes('existe déjà')
-          ? 'Un résumé existe déjà pour cette date. Modifiez-le depuis la liste.'
-          : "Impossible d'enregistrer le résumé.",
+          ? 'Un résumé existe déjà pour cette date et cette classe. Modifiez-le depuis la liste.'
+          : (message || "Impossible d'enregistrer le résumé."),
       );
     } finally {
       setCreatingSummary(false);
@@ -231,6 +321,38 @@ export default function CarnetPage() {
 
   const normalized = (s: string) => s.toLowerCase().normalize('NFD').replace(/\p{Diacritic}/gu, '');
 
+  // ─── Filtres YP-88C : classe, type, dates, auteur ───
+  const [filterClass, setFilterClass] = useState<ClassFilter>('all');
+  const [filterType, setFilterType] = useState<TypeFilter>('all');
+  const [filterDateFrom, setFilterDateFrom] = useState('');
+  const [filterDateTo, setFilterDateTo] = useState('');
+  const [filterAuthor, setFilterAuthor] = useState<AuthorFilter>('all');
+
+  const filtersActive =
+    filterClass !== 'all' || filterType !== 'all' || filterDateFrom !== '' || filterDateTo !== '' || filterAuthor !== 'all';
+
+  function resetFilters() {
+    setFilterClass('all');
+    setFilterType('all');
+    setFilterDateFrom('');
+    setFilterDateTo('');
+    setFilterAuthor('all');
+  }
+
+  const filterClassOk = (classId: number | null) => {
+    if (filterClass === 'all') return true;
+    if (filterClass === 'personal') return classId === null;
+    return classId === filterClass;
+  };
+  const filterAuthorOk = (userId: number) => (filterAuthor === 'me' ? userId === user?.id : true);
+  const filterDateOk = (dateStr: string) => {
+    // Notes : date de création (AAAA-MM-JJ) ; résumés : date du résumé
+    const d = dateStr.slice(0, 10);
+    if (filterDateFrom && d < filterDateFrom) return false;
+    if (filterDateTo && d > filterDateTo) return false;
+    return true;
+  };
+
   // ─── Mode sélection + export PDF (YP-85B) ───
   const [selectMode, setSelectMode] = useState(false);
   const [selectedNoteIds, setSelectedNoteIds] = useState<Set<number>>(new Set());
@@ -262,25 +384,59 @@ export default function CarnetPage() {
     setSelectedSummaryIds(new Set());
   }
 
+  const filteredNotes = useMemo(() => {
+    const q = normalized(search.trim());
+    return notes.filter((n) => {
+      if (q && !normalized(n.content).includes(q)) return false;
+      if (!filterClassOk(n.class_id)) return false;
+      if (filterType === 'summaries') return false;
+      if (!filterAuthorOk(n.user_id)) return false;
+      return filterDateOk(n.created_at);
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [notes, search, filterClass, filterType, filterDateFrom, filterDateTo, filterAuthor, user?.id, filterClassOk, filterAuthorOk, filterDateOk]);
+
+  const filteredSummaries = useMemo(() => {
+    const q = normalized(search.trim());
+    return summaries.filter((s) => {
+      if (q && !normalized(s.content).includes(q)) return false;
+      if (!filterClassOk(s.class_id)) return false;
+      if (filterType === 'notes') return false;
+      if (!filterAuthorOk(s.user_id)) return false;
+      return filterDateOk(s.summary_date);
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [summaries, search, filterClass, filterType, filterDateFrom, filterDateTo, filterAuthor, user?.id, filterClassOk, filterAuthorOk, filterDateOk]);
+
+  const searchActive = search.trim().length > 0;
+
   function exportCarnetPdf() {
     if (selectedCount === 0) return;
     // Ordre affiché à l'écran conservé (listes filtrées, tris existants inchangés)
     const pickedSummaries = filteredSummaries.filter((s) => selectedSummaryIds.has(s.id));
     const pickedNotes = filteredNotes.filter((n) => selectedNoteIds.has(n.id));
 
+    const classBadge = (classId: number | null) => {
+      if (classId === null) return '';
+      const name = classNameById.get(classId);
+      if (!name) return '';
+      const shared = classes.find((c) => c.id === classId && 'shared' in c);
+      return `<span class="pdf-class">${shared ? '👥 ' : ''}${escapeHtml(name)}</span>`;
+    };
+
     const summariesHtml = pickedSummaries.length === 0
-      ? '<p class="pdf-empty">Aucun résumé sélectionné.</p>'
+      ? `<p class="pdf-empty">${EMPTY_PDF_CSS_SUMMARY}</p>`
       : pickedSummaries.map((s) => {
           const mod = s.updated_at !== s.created_at ? ` · Modifié le ${escapeHtml(formatDateTimeFr(s.updated_at))}` : '';
-          return `<div class="pdf-item"><div class="pdf-item-date">${escapeHtml(formatDateFr(s.summary_date))}</div><div class="pdf-item-content">${escapeHtml(s.content)}</div><div class="pdf-item-meta">Créé le ${escapeHtml(formatDateTimeFr(s.created_at))}${mod}</div></div>`;
+          return `<div class="pdf-item"><div class="pdf-item-date">${escapeHtml(formatDateFr(s.summary_date))}${classBadge(s.class_id)}</div><div class="pdf-item-content">${escapeHtml(s.content)}</div><div class="pdf-item-meta">Créé le ${escapeHtml(formatDateTimeFr(s.created_at))}${mod}</div></div>`;
         }).join('');
 
     const notesHtml = pickedNotes.length === 0
-      ? '<p class="pdf-empty">Aucune note sélectionnée.</p>'
+      ? `<p class="pdf-empty">${EMPTY_PDF_CSS_NOTE}</p>`
       : pickedNotes.map((n) => {
           const badge = n.important_for_replacement ? '<span class="pdf-badge">Important pour le remplaçant</span>' : '';
           const mod = n.updated_at !== n.created_at ? ` · Modifiée le ${escapeHtml(formatDateTimeFr(n.updated_at))}` : '';
-          return `<div class="pdf-item"><div class="pdf-item-content">${escapeHtml(n.content)}${badge}</div><div class="pdf-item-meta">Créée le ${escapeHtml(formatDateTimeFr(n.created_at))}${mod}</div></div>`;
+          return `<div class="pdf-item"><div class="pdf-item-content">${escapeHtml(n.content)}${classBadge(n.class_id)}${badge}</div><div class="pdf-item-meta">Créée le ${escapeHtml(formatDateTimeFr(n.created_at))}${mod}</div></div>`;
         }).join('');
 
     const exportDate = new Date().toLocaleDateString('fr-CH', { day: '2-digit', month: '2-digit', year: 'numeric' });
@@ -294,25 +450,23 @@ export default function CarnetPage() {
     setTimeout(() => w.print(), 300);
   }
 
-  const filteredNotes = useMemo(() => {
-    const q = normalized(search.trim());
-    if (!q) return notes;
-    return notes.filter((n) => normalized(n.content).includes(q));
-  }, [notes, search]);
-
-  const filteredSummaries = useMemo(() => {
-    const q = normalized(search.trim());
-    if (!q) return summaries;
-    return summaries.filter((s) => normalized(s.content).includes(q));
-  }, [summaries, search]);
-
-  const searchActive = search.trim().length > 0;
-
   const deleteTarget = deleteNoteTarget ?? deleteSummTarget;
   const confirmTitle = deleteSummTarget ? 'Supprimer ce résumé ?' : 'Supprimer cette note ?';
   const confirmMessage = deleteSummTarget
     ? 'Voulez-vous vraiment supprimer ce résumé de journée ?'
     : 'Voulez-vous vraiment supprimer cette note ?';
+
+  const classBadgeOnCard = (classId: number | null) => {
+    if (classId === null) return null;
+    const name = classNameById.get(classId);
+    if (!name) return null;
+    const shared = classes.find((c) => c.id === classId && 'shared' in c);
+    return (
+      <span className="inline-flex items-center rounded-full bg-primary-50 px-2 py-0.5 text-xs font-semibold text-primary-700">
+        {shared ? '👥 ' : ''}{name}
+      </span>
+    );
+  };
 
   return (
     <AppLayout
@@ -326,6 +480,13 @@ export default function CarnetPage() {
           >
             <Plus className="h-4 w-4" />
             Nouvelle note
+          </button>
+          <button
+            onClick={() => setClassFormOpen((v) => !v)}
+            className="btn btn-md btn-secondary"
+          >
+            <Plus className="h-4 w-4" />
+            Note de classe
           </button>
           {selectMode ? (
             <button onClick={exitSelectMode} className="btn btn-md btn-secondary">
@@ -365,6 +526,67 @@ export default function CarnetPage() {
           placeholder="Rechercher dans les notes et les résumés..."
           className="input-base pl-9"
         />
+      </div>
+
+      {/* Barre de filtres YP-88C — classe, type, période, auteur */}
+      <div className="mb-6 flex flex-wrap items-end gap-3 rounded-2xl border border-slate-200 bg-white p-3 shadow-sm">
+        <div>
+          <label className="mb-1 block text-xs font-medium text-slate-500">Classe</label>
+          <select
+            value={filterClass === 'all' ? 'all' : filterClass === 'personal' ? 'personal' : String(filterClass)}
+            onChange={(e) => {
+              const v = e.target.value;
+              setFilterClass(v === 'all' ? 'all' : v === 'personal' ? 'personal' : parseInt(v, 10));
+            }}
+            className="input-base w-44"
+          >
+            <option value="all">Toutes les classes</option>
+            <option value="personal">Personnel</option>
+            {classes.map((c) => (
+              <option key={c.id} value={c.id}>{'shared' in c && c.shared ? '👥 ' : ''}{c.name}</option>
+            ))}
+          </select>
+        </div>
+        <div>
+          <label className="mb-1 block text-xs font-medium text-slate-500">Type</label>
+          <select
+            value={filterType}
+            onChange={(e) => setFilterType(e.target.value as TypeFilter)}
+            className="input-base w-48"
+          >
+            <option value="all">Tous</option>
+            <option value="notes">Notes rapides</option>
+            <option value="summaries">Résumés de journée</option>
+          </select>
+        </div>
+        <div>
+          <label className="mb-1 block text-xs font-medium text-slate-500">Date de début</label>
+          <input type="date" value={filterDateFrom} onChange={(e) => setFilterDateFrom(e.target.value)} className="input-base w-40" />
+        </div>
+        <div>
+          <label className="mb-1 block text-xs font-medium text-slate-500">Date de fin</label>
+          <input type="date" value={filterDateTo} onChange={(e) => setFilterDateTo(e.target.value)} className="input-base w-40" />
+        </div>
+        <div>
+          <label className="mb-1 block text-xs font-medium text-slate-500">Auteur</label>
+          <select
+            value={filterAuthor}
+            onChange={(e) => setFilterAuthor(e.target.value as AuthorFilter)}
+            className="input-base w-32"
+          >
+            <option value="all">Tous</option>
+            <option value="me">Moi</option>
+          </select>
+        </div>
+        {filtersActive && (
+          <button
+            onClick={resetFilters}
+            className="mb-0.5 flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-2 text-sm font-medium text-slate-600 transition hover:bg-slate-50"
+          >
+            <X className="h-4 w-4" />
+            Réinitialiser
+          </button>
+        )}
       </div>
 
       <div className="grid grid-cols-1 items-start gap-8 lg:grid-cols-2">
@@ -413,6 +635,76 @@ export default function CarnetPage() {
             </div>
           </div>
 
+          {/* YP-88C : formulaire « Note de classe » */}
+          {classFormOpen && (
+            <div className="rounded-2xl border border-primary-200 bg-primary-50/40 p-4 shadow-sm">
+              <div className="mb-3 flex items-center justify-between">
+                <h3 className="text-sm font-semibold text-slate-900">Nouvelle note de classe</h3>
+                <button
+                  onClick={() => setClassFormOpen(false)}
+                  className="rounded-lg p-1 text-slate-400 transition hover:bg-white hover:text-slate-600"
+                  title="Fermer"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+              <div className="grid gap-3 sm:grid-cols-[minmax(0,12rem)_1fr]">
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-slate-500">Classe</label>
+                  <select
+                    value={classFormClassId === '' ? '' : String(classFormClassId)}
+                    onChange={(e) => setClassFormClassId(e.target.value === '' ? '' : parseInt(e.target.value, 10))}
+                    className="input-base w-full"
+                  >
+                    <option value="">— Choisir une classe —</option>
+                    {classes.map((c) => (
+                      <option key={c.id} value={c.id} disabled={!writableClassIds.has(c.id)}>
+                        {'shared' in c && c.shared ? '👥 ' : ''}{c.name}{!writableClassIds.has(c.id) ? ' (lecture seule)' : ''}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-slate-500">Note</label>
+                  <textarea
+                    value={classFormContent}
+                    onChange={(e) => setClassFormContent(e.target.value)}
+                    placeholder="Écrire une note pour la classe..."
+                    rows={3}
+                    className="input-base w-full resize-y"
+                  />
+                </div>
+              </div>
+              <label className="mt-2 flex items-center gap-2 text-sm text-danger-700">
+                <input
+                  type="checkbox"
+                  checked={classFormImportant}
+                  onChange={(e) => setClassFormImportant(e.target.checked)}
+                  className="h-4 w-4 rounded border-slate-300 text-danger-600 focus:ring-danger-400"
+                />
+                Important pour le remplaçant
+              </label>
+              <div className="mt-3 flex items-center justify-end gap-3">
+                {classFormContent.trim() && (
+                  <button
+                    onClick={() => { setClassFormContent(''); setClassFormImportant(false); }}
+                    className="rounded-lg border border-slate-200 px-4 py-2 text-sm font-medium text-slate-600 transition hover:bg-slate-50"
+                  >
+                    Annuler
+                  </button>
+                )}
+                <button
+                  onClick={handleCreateClassNote}
+                  disabled={!classFormContent.trim() || classFormClassId === '' || creatingClassNote}
+                  className="btn btn-md btn-primary disabled:opacity-50"
+                >
+                  <Plus className="h-4 w-4" />
+                  {creatingClassNote ? 'Enregistrement...' : 'Enregistrer'}
+                </button>
+              </div>
+            </div>
+          )}
+
           {error && (
             <div className="rounded-xl border border-danger-200 bg-danger-50 px-4 py-3 text-sm text-danger-700">{error}</div>
           )}
@@ -426,15 +718,16 @@ export default function CarnetPage() {
             <div className="flex flex-col items-center justify-center gap-3 rounded-2xl border border-dashed border-slate-200 bg-white py-12 text-slate-400">
               <BookHeart className="h-10 w-10" />
               <p className="text-sm font-medium">
-                {searchActive ? 'Aucune note trouvée.' : 'Aucune note pour le moment'}
+                {searchActive || filtersActive ? 'Aucune note trouvée.' : 'Aucune note pour le moment'}
               </p>
-              {!searchActive && <p className="text-xs">Écrivez votre première note ci-dessus.</p>}
+              {!searchActive && !filtersActive && <p className="text-xs">Écrivez votre première note ci-dessus.</p>}
             </div>
           ) : (
             <div className="space-y-3">
               {filteredNotes.map((note) => {
                 const isEditing = editId === note.id;
                 const isSelected = selectedNoteIds.has(note.id);
+                const canEdit = canWriteClass(note.class_id) || note.user_id === user?.id;
                 return (
                   <div
                     key={note.id}
@@ -493,28 +786,31 @@ export default function CarnetPage() {
                           {note.content}
                         </p>
                         <div className="mt-3 flex items-center justify-between gap-3">
-                          <div className="text-xs text-slate-400">
+                          <div className="flex flex-wrap items-center gap-2 text-xs text-slate-400">
+                            {classBadgeOnCard(note.class_id)}
                             <span>Créée le {formatDateTimeFr(note.created_at)}</span>
                             {note.updated_at !== note.created_at && (
                               <span> · Modifiée le {formatDateTimeFr(note.updated_at)}</span>
                             )}
                           </div>
-                          <div className="flex items-center gap-1 opacity-60 transition group-hover:opacity-100">
-                            <button
-                              onClick={() => startEdit(note)}
-                              className="rounded-lg p-1.5 text-slate-400 transition hover:bg-primary-50 hover:text-primary-600"
-                              title="Modifier"
-                            >
-                              <Pencil className="h-4 w-4" />
-                            </button>
-                            <button
-                              onClick={() => setDeleteNoteTarget(note)}
-                              className="rounded-lg p-1.5 text-slate-400 transition hover:bg-danger-50 hover:text-danger-600"
-                              title="Supprimer"
-                            >
-                              <Trash2 className="h-4 w-4" />
-                            </button>
-                          </div>
+                          {canEdit && (
+                            <div className="flex items-center gap-1 opacity-60 transition group-hover:opacity-100">
+                              <button
+                                onClick={() => startEdit(note)}
+                                className="rounded-lg p-1.5 text-slate-400 transition hover:bg-primary-50 hover:text-primary-600"
+                                title="Modifier"
+                              >
+                                <Pencil className="h-4 w-4" />
+                              </button>
+                              <button
+                                onClick={() => setDeleteNoteTarget(note)}
+                                className="rounded-lg p-1.5 text-slate-400 transition hover:bg-danger-50 hover:text-danger-600"
+                                title="Supprimer"
+                              >
+                                <Trash2 className="h-4 w-4" />
+                              </button>
+                            </div>
+                          )}
                         </div>
                       </>
                     )}
@@ -533,7 +829,7 @@ export default function CarnetPage() {
           </h2>
 
           <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-            <div className="grid gap-3 sm:grid-cols-[minmax(0,12rem)_1fr]">
+            <div className="grid gap-3 sm:grid-cols-[minmax(0,10rem)_minmax(0,12rem)_1fr]">
               <div>
                 <label className="mb-1 block text-xs font-medium text-slate-500">Date</label>
                 <input
@@ -542,6 +838,21 @@ export default function CarnetPage() {
                   onChange={(e) => setNewDate(e.target.value)}
                   className="input-base w-full"
                 />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-medium text-slate-500">Classe</label>
+                <select
+                  value={newSummaryClassId === '' ? '' : String(newSummaryClassId)}
+                  onChange={(e) => setNewSummaryClassId(e.target.value === '' ? '' : parseInt(e.target.value, 10))}
+                  className="input-base w-full"
+                >
+                  <option value="">Personnel</option>
+                  {classes.map((c) => (
+                    <option key={c.id} value={c.id} disabled={!writableClassIds.has(c.id)}>
+                      {'shared' in c && c.shared ? '👥 ' : ''}{c.name}{!writableClassIds.has(c.id) ? ' (lecture seule)' : ''}
+                    </option>
+                  ))}
+                </select>
               </div>
               <div>
                 <label className="mb-1 block text-xs font-medium text-slate-500">Résumé</label>
@@ -578,14 +889,15 @@ export default function CarnetPage() {
           ) : filteredSummaries.length === 0 ? (
             <div className="flex flex-col items-center justify-center gap-3 rounded-2xl border border-dashed border-slate-200 bg-white py-12 text-slate-400">
               <CalendarDays className="h-10 w-10" />
-              <p className="text-sm font-medium">{searchActive ? 'Aucun résumé trouvé.' : 'Aucun résumé de journée pour le moment'}</p>
-              {!searchActive && <p className="text-xs">Choisissez une date et racontez votre journée ci-dessus.</p>}
+              <p className="text-sm font-medium">{searchActive || filtersActive ? 'Aucun résumé trouvé.' : 'Aucun résumé de journée pour le moment'}</p>
+              {!searchActive && !filtersActive && <p className="text-xs">Choisissez une date et racontez votre journée ci-dessus.</p>}
             </div>
           ) : (
             <div className="space-y-3">
               {filteredSummaries.map((summary) => {
                 const isEditing = editSummId === summary.id;
                 const isSelected = selectedSummaryIds.has(summary.id);
+                const canEdit = canWriteClass(summary.class_id) || summary.user_id === user?.id;
                 return (
                   <div
                     key={summary.id}
@@ -631,7 +943,10 @@ export default function CarnetPage() {
                       </div>
                     ) : (
                       <>
-                        <p className="text-sm font-semibold capitalize text-primary-700">{formatDateFr(summary.summary_date)}</p>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <p className="text-sm font-semibold capitalize text-primary-700">{formatDateFr(summary.summary_date)}</p>
+                          {classBadgeOnCard(summary.class_id)}
+                        </div>
                         <p className="mt-2 whitespace-pre-wrap break-words text-sm leading-relaxed text-slate-800">
                           {summary.content}
                         </p>
@@ -642,22 +957,24 @@ export default function CarnetPage() {
                               <span> · Modifié le {formatDateTimeFr(summary.updated_at)}</span>
                             )}
                           </div>
-                          <div className="flex items-center gap-1 opacity-60 transition group-hover:opacity-100">
-                            <button
-                              onClick={() => startEditSummary(summary)}
-                              className="rounded-lg p-1.5 text-slate-400 transition hover:bg-primary-50 hover:text-primary-600"
-                              title="Modifier"
-                            >
-                              <Pencil className="h-4 w-4" />
-                            </button>
-                            <button
-                              onClick={() => setDeleteSummTarget(summary)}
-                              className="rounded-lg p-1.5 text-slate-400 transition hover:bg-danger-50 hover:text-danger-600"
-                              title="Supprimer"
-                            >
-                              <Trash2 className="h-4 w-4" />
-                            </button>
-                          </div>
+                          {canEdit && (
+                            <div className="flex items-center gap-1 opacity-60 transition group-hover:opacity-100">
+                              <button
+                                onClick={() => startEditSummary(summary)}
+                                className="rounded-lg p-1.5 text-slate-400 transition hover:bg-primary-50 hover:text-primary-600"
+                                title="Modifier"
+                              >
+                                <Pencil className="h-4 w-4" />
+                              </button>
+                              <button
+                                onClick={() => setDeleteSummTarget(summary)}
+                                className="rounded-lg p-1.5 text-slate-400 transition hover:bg-danger-50 hover:text-danger-600"
+                                title="Supprimer"
+                              >
+                                <Trash2 className="h-4 w-4" />
+                              </button>
+                            </div>
+                          )}
                         </div>
                       </>
                     )}

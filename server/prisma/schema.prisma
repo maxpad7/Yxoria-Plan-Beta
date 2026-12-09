@@ -149,6 +149,8 @@ model Class {
   shareClasses    ShareClass[]
   teamMembers     ClassTeamMember[]
   interviews      Interview[]
+  carnetNotes     CarnetNote[]
+  daySummaries    DaySummary[]
 
   @@map("classes")
 }
@@ -743,8 +745,12 @@ model CarnetNote {
   updated_at DateTime @updatedAt
 
   user User @relation(fields: [user_id], references: [id], onDelete: Cascade)
+  // YP-88C : rattachement facultatif à une classe (null = note personnelle)
+  class_id Int?
+  class Class? @relation(fields: [class_id], references: [id], onDelete: SetNull)
 
   @@index([user_id])
+  @@index([class_id])
   @@map("carnet_notes")
 }
 
@@ -757,9 +763,15 @@ model DaySummary {
   updated_at   DateTime @updatedAt
 
   user User @relation(fields: [user_id], references: [id], onDelete: Cascade)
+  // YP-88C : rattachement facultatif à une classe (null = résumé personnel)
+  class_id Int?
+  class Class? @relation(fields: [class_id], references: [id], onDelete: SetNull)
 
-  @@unique([user_id, summary_date])
+  // YP-88C : unicité par jour ET par classe (class_id null = résumé personnel ;
+  // l'unicité des résumés personnels est contrôlée au niveau des routes)
+  @@unique([user_id, summary_date, class_id])
   @@index([user_id])
+  @@index([class_id])
   @@map("day_summaries")
 }
 

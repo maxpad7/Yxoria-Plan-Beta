@@ -1926,6 +1926,7 @@ export interface CarnetNoteItem {
   user_id: number;
   content: string;
   important_for_replacement: boolean | null;
+  class_id: number | null;
   created_at: string;
   updated_at: string;
 }
@@ -1934,10 +1935,10 @@ export const carnetApi = {
   list: () =>
     request<CarnetNoteItem[]>('/carnet'),
 
-  create: (body: { content: string; important_for_replacement?: boolean }) =>
+  create: (body: { content: string; important_for_replacement?: boolean; class_id?: number | null }) =>
     request<CarnetNoteItem>('/carnet', { method: 'POST', body: JSON.stringify(body) }),
 
-  update: (id: number, body: { content: string; important_for_replacement?: boolean }) =>
+  update: (id: number, body: { content: string; important_for_replacement?: boolean; class_id?: number | null }) =>
     request<CarnetNoteItem>(`/carnet/${id}`, { method: 'PUT', body: JSON.stringify(body) }),
 
   delete: (id: number) =>
@@ -1950,6 +1951,7 @@ export interface DaySummaryItem {
   user_id: number;
   summary_date: string;
   content: string;
+  class_id: number | null;
   created_at: string;
   updated_at: string;
 }
@@ -1958,10 +1960,10 @@ export const daySummariesApi = {
   list: () =>
     request<DaySummaryItem[]>('/day-summaries'),
 
-  create: (body: { summary_date: string; content: string }) =>
+  create: (body: { summary_date: string; content: string; class_id?: number | null }) =>
     request<DaySummaryItem>('/day-summaries', { method: 'POST', body: JSON.stringify(body) }),
 
-  update: (id: number, body: { summary_date?: string; content?: string }) =>
+  update: (id: number, body: { summary_date?: string; content?: string; class_id?: number | null }) =>
     request<DaySummaryItem>(`/day-summaries/${id}`, { method: 'PUT', body: JSON.stringify(body) }),
 
   delete: (id: number) =>
