@@ -45,8 +45,9 @@ router.get('/', async (req: AuthedRequest, res: Response) => {
     // sans classe, la lecture par classes visibles couvre donc tout.
     const visibleClassIds = await getVisibleClassIds(req.user!.userId, schoolYearId, req.aliasAccess ?? null);
 
+    // YP-86J : plus de filtre par année sur les lignes de données — le filtrage
+    // par année reste assuré par les classes visibles (propres ou partagées).
     const classWhere: Record<string, unknown> = { class_id: { in: visibleClassIds } };
-    if (schoolYearId !== undefined) classWhere.school_year_id = schoolYearId;
     if (classId !== undefined) classWhere.class_id = classId;
 
     const evaluations = visibleClassIds.length > 0
