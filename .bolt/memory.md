@@ -4,46 +4,41 @@
 
 - YxoriaPlan: scheduling/planning web app deployed at yxoriaplan.maxpad.ch on Infomaniak; beta-testers in production, behavior must stay stable across deploys.
 - Modules: Élèves, Absences, Journal, Observations, Suivis, Entretiens, Horaire, Alias, Devoirs, Évaluations, Capacités transversales, Passations, Replacement Assistant, Carnet.
-- Carnet: two content types — notes rapides (server table via `carnetApi.list()`, fields `content`, "Important pour le remplaçant" flag, dates) and résumés de journée (separate table via `daySummariesApi.list()`, fields `summary_date`, `content`); both fully loaded client-side in `CarnetPage.tsx`.
-- "Assistant de remplacement": read-only synthetic view aggregating existing data (no AI, no generated summaries).
-- "PDF Élève" export in Élèves tab: section list/order driven by `DOSSIER_EXPORT_SECTIONS`.
-- "PDF Carnet" (YP-85B): single PDF with two sections (Section 1 Résumés de journée, Section 2 Notes rapides), selection-based export, 100 % client-side.
+- Carnet: two content types — notes rapides (`carnet_notes`) and résumés de journée (`day_summaries`); fully client-side loaded in `CarnetPage.tsx`. Since YP-88C both are collaborative: `class_id` nullable on both models (NULL = personal, set = class-linked).
+- "Assistant de remplacement": read-only synthetic view aggregating existing data (no AI). YP-88C: class notes/summaries must feed it and "Préparation du remplaçant" per visibility rules.
+- "PDF Élève" export in Élèves tab: section list/order driven by `DOSSIER_EXPORT_SECTIONS`. "PDF Carnet" (YP-85B): single PDF, two sections, selection-based, 100 % client-side.
 
 ## Brand personality & voice
 
 - Communication in French (user's working language).
 - Concise, structured deliverables: announce files + strategy before coding; after, deliver modified-files list + test procedure.
-- User issues highly prescriptive analysis-first missions with strict scope constraints (explicit "ne pas modifier" lists); expects surgical, purely additive changes. Analysis-only missions (no code) are common — deliver the plan, end with a "par quoi démarrer" question.
+- User issues highly prescriptive, analysis-first missions with strict scope constraints (explicit "ne pas modifier" lists); expects surgical, purely additive changes. Analysis-only missions are common — deliver plan, end with a "par quoi démarrer" question.
 
 ## Visual design & UX direction
 
-- Carnet page laid out in two columns (YP-83B); single search bar above both columns filtering notes + summaries (Option A, YP-84B); per-column "aucun résultat" empty states.
-- YP-85B selection mode: "Sélectionner" button in Carnet header (toggles to "Terminer"); checkbox per card; selected cards highlighted (blue border + ring); "Exporter PDF" only in selection mode, disabled when nothing selected, with counter.
-- Existing notes search: in-memory `filteredNotes`; filters display only, never delete data. PDF export respects active filtering.
+- Carnet: two columns (Résumés left, Notes right), single search bar, per-column "aucun résultat" empty states.
+- YP-85B selection mode: "Sélectionner"/"Terminer" toggle, checkbox per card, blue border+ring on selected, "Exporter PDF" only in selection mode with counter.
+- YP-88C additions: "Note de classe" button in header (dedicated form: contenu, important remplaçant, classe selector); class selector in day-summary form; class-list includes shared classes with 👥 marking, read-only classes grayed out; discrete class badge `[5H-A]` or `[👥 5H-A]` on class items, none on personal ones. Filter bar (cumulable: Classe Toutes/Personnel/spécifique, Type, date début/fin, Auteur Tous/Moi) + Réinitialiser, above columns, search stays on top.
 - "À retenir aujourd'hui" block: amber-bordered panel top of ReplacementAssistantPage, Lucide icons, shown only when ≥1 item.
-- PDF conventions: Yxoria header (logo + title + export date), shared footer (pdf-footer.ts), section cards styled like entretiens; empty case = italic gray "Aucune … enregistrée." (section shown, not hidden); `page-break-inside: avoid`, multi-page safe.
-- Absences model: date, période (Journée complète / Matin / Après-midi + optional heures), motif from closed list ("Autre" free text), remarques; newest-first in app and PDF.
-- Note: `btn-outline` class doesn't exist in shared styles — use `btn-secondary`.
+- PDF conventions: Yxoria header (logo + title + date), shared footer (pdf-footer.ts), section cards like entretiens; empty = italic gray "Aucune … enregistrée."; `page-break-inside: avoid`. Carnet PDF adds class badge on class-linked items and respects active filters.
+- Absences model: date, période (Journée complète/Matin/Après-midi + optional heures), motif closed list ("Autre" free text), remarques; newest-first in app and PDF.
+- Note: `btn-outline` class doesn't exist — use `btn-secondary`.
 
 ## Decisions, constraints & rationale
 
-- Monorepo: `client/` (React + Vite + Tailwind + Lucide) and Express backend serving `client/dist`; `@/` alias → `src/`; server routes in `server/src/routes/`.
-- API base URL via `VITE_API_URL` (`client/src/lib/api.ts`), prod fallback `https://yxoriaplan.maxpad.ch/api`; backend falls back to in-memory storage without `DATABASE_URL` (dev only; memory-db tolerates invalid filters — can mask schema mismatches in dev).
-- PDF Élève generated by `exportDossierPdf` in `StudentsPage.tsx` (YP-77 added optional "Absences" section). YP-85B added carnet PDF export entirely in `CarnetPage.tsx`.
-- Ticketing codes: YP-02, YP-66, YP-75b, YP-77, YP-78, YP-78A, YP-83A/B, YP-84A/B, YP-85A/B, YP-86A–H.
-- Collaborative sharing architecture: read via `getVisibleClassIds(userId, schoolYearId, aliasAccess)` in `server/src/lib/share-helpers.ts` (keep `school_year_id` filter in queries; alias mask after visible-class computation; individual rows `class_id = null` private). Write via `canManageClassRecord` (class owner OR write share; POSTs require `write` share). Phase 2 (YP-86D) deployed on Observations, Suivis, Capacités; Capacités now uses `verifyStudentAccess` (owner OR write share) — error message changed to "Accès non autorisé".
-- **YP-86H root cause of production share failures (audit, no fix applied)**: real prod tests show Devoirs, Capacités, Journal, Horaire OK; Observations, Suivis, Absences, Évaluations KO. Single structural difference: the four KO modules (routes copied from YP-78B pattern) apply `classWhere.school_year_id = schoolYearId` on data rows in their GET — `observations.ts` l.45, `tracking.ts` l.46, `absences.ts` l.38, `evaluations.ts` l.50 — silently excluding rows whose `school_year_id` differs from the active year (notably null/legacy rows). OK modules either predate the pattern (Devoirs), omit the param client-side (Capacités, `CapacitesTab.tsx` l.36), or inherit visibility from parent class with no per-row year (Journal/Horaire). Navigation/component differences (Observations/Absences lack class-level views) aggravate but do not cause failures — Suivis/Évaluations have class-level views and fail anyway.
-- Entretiens (`interviews.ts` l.26-48: team-only access, ignores shares) and Carnet (`user_id` strict, no class) are structurally outside the sharing system — cannot work regardless of year filter (established YP-86E).
-- Schema lesson (YP-78A): verify `class_id` nullability per model — `Evaluation.class_id` non-nullable, unlike Devoirs/Observations/Suivis/Absences (`Int?`).
-- YP-85B constraints honored: no changes to carnet CRUD/search/layout/API/DB; PDF order = on-screen order; content HTML-escaped.
+- Monorepo: `client/` (React + Vite + Tailwind + Lucide) and Express backend serving `client/dist`; `@/` alias → `src/`; routes in `server/src/routes/`.
+- API base URL via `VITE_API_URL` (`client/src/lib/api.ts`), prod fallback `https://yxoriaplan.maxpad.ch/api`; backend falls back to in-memory storage without `DATABASE_URL` (dev-only, tolerates invalid filters, can mask schema mismatches).
+- Ticketing codes: YP-02, YP-66, YP-75b, YP-77, YP-78, YP-78A, YP-83A/B, YP-84A/B, YP-85A/B, YP-86A–J, YP-88A–C.
+- **Sharing rules (validated)**: read = visible class via `getVisibleClassIds(userId, schoolYearId, aliasAccess)` (`server/src/lib/share-helpers.ts`, alias mask after visibility; individual rows `class_id = null` private); write = `canManageClassRecord` (owner OR write share), alias checks on create and on old/new class at update. Lesson YP-86J: never filter rows by `school_year_id` in GETs (caused YP-86H prod failures in observations/tracking/absences/evaluations).
+- Entretiens (team-only) and Carnet personal items (`user_id` strict) are outside the sharing system.
+- **YP-88C implemented**: additive migration `20261209000000_add_carnet_class_id` — `class_id Int?` + index + FK `ON DELETE SET NULL` on both CarnetNote and DaySummary (class deletion converts items back to personal, no data loss). Day-summary uniqueness moved to (user, date, class); MySQL ignores NULL in unique keys so personal-summary uniqueness per day is enforced applicatively in `day-summaries.ts` (409). Routes: GET extends to visible classes; writes via `canManageClassRecord`. Client: extended `api.ts` types/calls; CarnetPage rebuilt with class forms, badges, filters, PDF class badge. Deploy order: server first.
+- Schema lesson (YP-78A): verify `class_id` nullability per model — `Evaluation.class_id` non-nullable, unlike Devoirs/Observations/Suivis/Absences.
 - Hard constraints: no PDF-system refactor; assistant and protected modules (bilans lecture, pensée créatrice, PDF, synthèses, année scolaire) read-only.
-- Recommended (not applied) fix for YP-86H: remove or relax the row-level year filter on the 4 GETs (accept `school_year_id: { in: [année, null] }`), aligning with Devoirs — one pattern change repairs four modules.
 
 ## Open questions & assumptions
 
-- YP-86H fix pending: user to decide whether to launch a corrective mission on the `school_year_id` row filter in observations/tracking/absences/evaluations GETs.
-- Unresolved: why production contains class-less evaluations if schema forbids them; why observation id 11 has `school_year_id: 10` vs. receiving account's active year — confirm active-year values on both accounts.
-- Cross-account tests (A owner / B write) for phases 1–2 still pending user validation beyond the four failing modules.
+- YP-88C prod validation pending: two-account cross-tests (owner A / guest B read then write) on class notes and summaries; dev memory storage masks some server checks.
+- YP-86H corrective fix (remove row-level year filter in observations/tracking/absences/evaluations GETs) still pending user decision; audit-only so far.
+- Unresolved: why production contains class-less evaluations if schema forbids them; confirm active-year values on both test accounts.
 - Unverified whether other pages filter by user client-side (full audit pending before later phases).
-- No CI env-var overrides assumed needed on Infomaniak; unverified whether other modules hardcode API URLs.
 - Restoration 500 (`$transaction` missing) fix optional but recommended.
