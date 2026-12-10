@@ -38,6 +38,7 @@ import userAliasRoutes from './routes/user-aliases.js';
 import replacementReportRoutes from './routes/replacement-reports.js';
 import userBackupRoutes from './routes/user-backup.js';
 import studentCapabilityRoutes from './routes/student-capabilities.js';
+import behaviorReportRoutes from './routes/behavior-reports.js';
 import notificationRoutes from './routes/notifications.js';
 import prisma from './lib/prisma.js';
 import { startAutoBackupScheduler } from './lib/backup-scheduler.js';
@@ -91,6 +92,7 @@ app.use('/api/user-aliases', userAliasRoutes);
 app.use('/api/replacement-reports', replacementReportRoutes);
 app.use('/api/user-backup', userBackupRoutes);
 app.use('/api/student-capabilities', studentCapabilityRoutes);
+app.use('/api/behavior-reports', behaviorReportRoutes);
 app.use('/api/notifications', notificationRoutes);
 
 // Serve React static files in production (single-service deploy)

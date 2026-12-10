@@ -5,7 +5,7 @@ import {
   MapPin, Heart, Shield, Stethoscope, Accessibility, BookOpen,
   Save, ChevronRight, UserCircle, Home, FileDown, Upload, Archive,
   FileText, Download, AlertTriangle, History, GraduationCap, HeartPulse,
-  Handshake, Sparkles,
+  Handshake, Sparkles, MessageSquareText,
 } from 'lucide-react';
 import AppLayout from '@/components/AppLayout';
 import { useAuth } from '@/lib/auth-context';
@@ -31,6 +31,7 @@ import {
 } from '@/lib/student-synthesis';
 import { ArchivesTab, ImportPassationModal } from '@/components/PassationComponents';
 import StudentNotesTab from '@/components/StudentNotesTab';
+import StudentBehaviorTab from '@/components/StudentBehaviorTab';
 import CapacitesTab from '@/components/CapacitesTab';
 import StudentSynthesisTab from '@/components/StudentSynthesisTab';
 import ClassListModal from '@/components/ClassListModal';
@@ -51,7 +52,7 @@ const RELATIONSHIP_OPTIONS = [
   'Autre',
 ];
 
-type DossierTab = 'info' | 'sport' | 'family' | 'supports' | 'archives' | 'notes' | 'entretiens' | 'synthese' | 'capacites';
+type DossierTab = 'info' | 'sport' | 'family' | 'supports' | 'archives' | 'notes' | 'entretiens' | 'synthese' | 'capacites' | 'comportement';
 
 const SWIMMING_LEVELS = ['Non-nageur', 'Faible', 'Moyen', 'Avancé'];
 const SKI_LEVELS = ['Non-skieur', 'Faible', 'Moyen', 'Avancé', 'Snowboard'];
@@ -621,6 +622,7 @@ function StudentDossier({
         <TabButton active={tab === 'notes'} onClick={() => setTab('notes')} icon={<GraduationCap className="h-4 w-4" />} label="Évaluations" />
         <TabButton active={tab === 'entretiens'} onClick={() => setTab('entretiens')} icon={<Handshake className="h-4 w-4" />} label="Entretiens" badge={interviews.length} />
         <TabButton active={tab === 'capacites'} onClick={() => setTab('capacites')} icon={<Sparkles className="h-4 w-4" />} label="Capacités transversales" />
+        <TabButton active={tab === 'comportement'} onClick={() => setTab('comportement')} icon={<MessageSquareText className="h-4 w-4" />} label="Comportement" />
         <TabButton active={tab === 'archives'} onClick={() => setTab('archives')} icon={<Archive className="h-4 w-4" />} label="Archives" />
       </div>
 
@@ -679,6 +681,14 @@ function StudentDossier({
           )}
           {tab === 'capacites' && (
             <CapacitesTab studentId={student.id} schoolYearId={schoolYearId} studentName={`${student.lastname} ${student.firstname}`} onError={onError} />
+          )}
+          {tab === 'comportement' && (
+            <StudentBehaviorTab
+              studentId={student.id}
+              studentName={`${student.firstname} ${student.lastname}`}
+              className={classItem?.name ?? ''}
+              onError={onError}
+            />
           )}
         </>
       )}

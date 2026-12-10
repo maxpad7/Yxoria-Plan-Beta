@@ -13,7 +13,8 @@ import {
   type ClassItem, type StudentItem, type ScheduleItem, type ClassScheduleItem,
   type HomeworkItem, type InterviewItem, type ReminderItem, type CarnetNoteItem,
   type DaySummaryItem, type JournalEntry, type ObservationItem, type TrackingItem,
-  type AbsenceItem, type UserAliasItem,
+  type AbsenceItem, type UserAliasItem, behaviorReportsApi,
+  type BehaviorReportItem,
 } from '@/lib/api';
 import { PDF_PRINT_FOOTER_CSS, pdfPrintFooterHtml, PDF_PAGE_MARGIN_BOTTOM } from '@/lib/pdf-footer';
 import type { LessonContent } from '@/lib/journal-types';
@@ -118,12 +119,13 @@ interface PeriodPdfData {
   observations: ObservationItem[];
   trackings: TrackingItem[];
   absences: AbsenceItem[];
+  behaviors: BehaviorReportItem[];
   classes: ClassItem[];
   students: StudentItem[];
 }
 
 async function loadPeriodPdfData(): Promise<PeriodPdfData> {
-  const [classSchedules, homeworks, interviews, reminders, notes, summaries, observations, trackings, absences, classes, students] = await Promise.all([
+  const [classSchedules, homeworks, interviews, reminders, notes, summaries, observations, trackings, absences, classes, students, behaviors] = await Promise.all([
     schedulesApi.listClassSchedules(),
     homeworkApi.list(),
     interviewsApi.list(),
@@ -135,9 +137,10 @@ async function loadPeriodPdfData(): Promise<PeriodPdfData> {
     absencesApi.list().catch(() => [] as AbsenceItem[]),
     classesApi.list().catch(() => [] as ClassItem[]),
     studentsApi.list().catch(() => [] as StudentItem[]),
+    behaviorReportsApi.list().catch(() => [] as BehaviorReportItem[]),
   ]);
   const journal = await journalApi.listAll().catch(() => [] as JournalEntry[]);
-  return { classSchedules, journal, homeworks, interviews, reminders, notes, summaries, observations, trackings, absences, classes, students };
+  return { classSchedules, journal, homeworks, interviews, reminders, notes, summaries, observations, trackings, absences, behaviors, classes, students };
 }
 
 function buildPeriodPdf(startISO: string, endISO: string, data: PeriodPdfData): void {
@@ -172,6 +175,13 @@ function buildPeriodPdf(startISO: string, endISO: string, data: PeriodPdfData): 
       if (t.tracking_date < minDate || t.tracking_date > endISO) continue;
       const stu = data.students.find((s) => s.id === t.student_id);
       items.push(`Suivi (${formatShort(t.tracking_date)}) — ${stu ? stu.firstname : 'élève'} : ${(t.description || t.title).slice(0, 120)}`);
+    }
+    // YP-92B : bilans comportementaux marqués importants.
+    for (const b of data.behaviors ?? []) {
+      if (!b.important_for_replacement) continue;
+      if (b.report_date < minDate || b.report_date > endISO) continue;
+      const stu = data.students.find((s) => s.id === b.student_id);
+      items.push(`Comportement (${formatShort(b.report_date)}) — ${stu ? stu.firstname : 'élève'} : ${b.content.slice(0, 120)}`);
     }
     for (const r of data.reminders) {
       if (r.reminder_date < startISO || r.reminder_date > endISO) continue;

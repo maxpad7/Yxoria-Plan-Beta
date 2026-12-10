@@ -10,11 +10,12 @@ import { useSchoolYear } from '@/lib/school-year-context';
 import {
   schedulesApi, homeworkApi, interviewsApi, remindersApi,
   carnetApi, daySummariesApi, journalApi,
-  observationsApi, trackingApi, absencesApi,
+  observationsApi, trackingApi, absencesApi, behaviorReportsApi,
   type ScheduleItem, type ClassScheduleItem, type HomeworkItem,
   type InterviewItem, type ReminderItem, type CarnetNoteItem,
   type DaySummaryItem, type JournalEntry, type ClassItem,
   type ObservationItem, type TrackingItem, type AbsenceItem,
+  type BehaviorReportItem,
 } from '@/lib/api';
 import { classesApi, studentsApi, replacementReportsApi, type StudentItem, type ReplacementReportItem } from '@/lib/api';
 import { PDF_PRINT_FOOTER_CSS, pdfPrintFooterHtml, PDF_PAGE_MARGIN_BOTTOM } from '@/lib/pdf-footer';
@@ -83,6 +84,7 @@ interface AssistantData {
   observations: ObservationItem[];
   trackings: TrackingItem[];
   absences: AbsenceItem[];
+  behaviors: BehaviorReportItem[];
 }
 
 interface Row {
@@ -123,7 +125,7 @@ export default function ReplacementAssistantPage() {
     setLoading(true);
     setError('');
     try {
-      const [schedules, classSchedules, homeworks, interviews, reminders, notes, summaries, observations, trackings, absences] = await Promise.all([
+      const [schedules, classSchedules, homeworks, interviews, reminders, notes, summaries, observations, trackings, absences, behaviors] = await Promise.all([
         schedulesApi.list(),
         schedulesApi.listClassSchedules(),
         homeworkApi.list(),
@@ -134,12 +136,13 @@ export default function ReplacementAssistantPage() {
         observationsApi.list().catch(() => [] as ObservationItem[]),
         trackingApi.list().catch(() => [] as TrackingItem[]),
         absencesApi.list().catch(() => [] as AbsenceItem[]),
+        behaviorReportsApi.list().catch(() => [] as BehaviorReportItem[]),
       ]);
       // Journal : liste complète (une seule requête) puis filtrage par date côté client.
       const journalEntries = await journalApi.listAll().catch(() => [] as JournalEntry[]);
       setClasses(await classesApi.list().catch(() => []));
       setStudents(await studentsApi.list().catch(() => []));
-      setData({ schedules, classSchedules, journal: journalEntries, homeworks, interviews, reminders, notes, summaries, observations, trackings, absences });
+      setData({ schedules, classSchedules, journal: journalEntries, homeworks, interviews, reminders, notes, summaries, observations, trackings, absences, behaviors });
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Erreur lors du chargement');
       setData(null);
@@ -500,6 +503,19 @@ export default function ReplacementAssistantPage() {
       items.push({
         icon: 'tracking',
         text: `Suivi (${t.tracking_date}) — ${name} : ${text.length > 120 ? `${text.slice(0, 120)}…` : text}`,
+      });
+    }
+    // YP-92B : bilans comportementaux marqués importants (même fenêtre ±7 jours).
+    for (const b of data.behaviors ?? []) {
+      if (!b.important_for_replacement) continue;
+      if (b.report_date > date || b.report_date < minDate) continue;
+      const student = students.find((s) => s.id === b.student_id);
+      if (student && student.class_id !== null && !canAccessClass(student.class_id)) continue;
+      const name = student ? student.firstname : `élève #${b.student_id}`;
+      const text = b.content.trim();
+      items.push({
+        icon: 'observation',
+        text: `Comportement (${b.report_date}) — ${name} : ${text.length > 120 ? `${text.slice(0, 120)}…` : text}`,
       });
     }
     for (const r of data.reminders) {

@@ -2054,6 +2054,82 @@ class MemoryStudentCapabilityReportModel {
   }
 }
 
+// YP-92B : bilans comportementaux (fiche élève, historique multi-années).
+export interface BehaviorReportRecord {
+  id: number;
+  user_id: number;
+  school_year_id: number | null;
+  student_id: number;
+  class_id: number | null;
+  report_date: string;
+  type: string;
+  content: string;
+  author: string;
+  important_for_replacement: boolean | null;
+  created_at: Date;
+  updated_at: Date;
+}
+
+class MemoryBehaviorReportModel {
+  private records: Map<number, BehaviorReportRecord> = new Map();
+  private nextId = 1;
+
+  async findMany(args?: {
+    where?: { user_id?: number; student_id?: number | { in: number[] }; school_year_id?: number };
+  }): Promise<BehaviorReportRecord[]> {
+    let results = Array.from(this.records.values());
+    if (args?.where?.user_id !== undefined) results = results.filter((r) => r.user_id === args.where!.user_id);
+    if (args?.where?.student_id !== undefined) {
+      const filter = args.where.student_id;
+      if (typeof filter === 'number') {
+        results = results.filter((r) => r.student_id === filter);
+      } else if (filter && typeof filter === 'object' && 'in' in filter) {
+        const ids = new Set(filter.in);
+        results = results.filter((r) => ids.has(r.student_id));
+      }
+    }
+    return results;
+  }
+
+  async findUnique({ where }: { where: { id?: number } }): Promise<BehaviorReportRecord | null> {
+    if (where.id !== undefined) return this.records.get(where.id) ?? null;
+    return null;
+  }
+
+  async create({ data }: { data: Omit<BehaviorReportRecord, 'id' | 'created_at' | 'updated_at'> }): Promise<BehaviorReportRecord> {
+    const id = this.nextId++;
+    const now = new Date();
+    const record: BehaviorReportRecord = { id, ...data, created_at: now, updated_at: now };
+    this.records.set(id, record);
+    return record;
+  }
+
+  async update({ where, data }: { where: { id: number }; data: Partial<Omit<BehaviorReportRecord, 'id' | 'created_at' | 'updated_at'>> }): Promise<BehaviorReportRecord> {
+    const record = this.records.get(where.id);
+    if (!record) throw new Error('Record not found');
+    const updated: BehaviorReportRecord = { ...record, ...data, updated_at: new Date() };
+    this.records.set(record.id, updated);
+    return updated;
+  }
+
+  async delete({ where }: { where: { id: number } }): Promise<BehaviorReportRecord> {
+    const record = this.records.get(where.id);
+    if (!record) throw new Error('Record not found');
+    this.records.delete(record.id);
+    return record;
+  }
+
+  async deleteMany({ where }: { where: { student_id?: number } }): Promise<{ count: number }> {
+    let count = 0;
+    if (where.student_id !== undefined) {
+      for (const [id, record] of this.records) {
+        if (record.student_id === where.student_id) { this.records.delete(id); count++; }
+      }
+    }
+    return { count };
+  }
+}
+
 export interface CompensationRecord {
   id: number;
   user_id: number;
@@ -3675,6 +3751,7 @@ export interface MemoryPrismaClient {
   aliasLoginLog: MemoryAliasLoginLogModel;
   replacementReport: MemoryReplacementReportModel;
   studentCapabilityReport: MemoryStudentCapabilityReportModel;
+  behaviorReport: MemoryBehaviorReportModel;
   notification: MemoryNotificationModel;
   notificationRead: MemoryNotificationReadModel;
   appSetting: MemoryAppSettingModel;
@@ -3722,6 +3799,7 @@ export function createMemoryClient(): MemoryPrismaClient {
     aliasLoginLog: withGenericCrud(new MemoryAliasLoginLogModel()),
     replacementReport: withGenericCrud(new MemoryReplacementReportModel()),
     studentCapabilityReport: withGenericCrud(new MemoryStudentCapabilityReportModel()),
+    behaviorReport: withGenericCrud(new MemoryBehaviorReportModel()),
     notification: new MemoryNotificationModel(),
     notificationRead: new MemoryNotificationReadModel(),
     appSetting: new MemoryAppSettingModel(),

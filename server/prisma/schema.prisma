@@ -46,6 +46,7 @@ model User {
   interviews           Interview[]
   interviewComments    InterviewComment[]
   capabilityReports    StudentCapabilityReport[]
+  behaviorReports      BehaviorReport[]
   userPreference       UserPreference?
 
   aliases              UserAlias[]
@@ -120,6 +121,7 @@ model SchoolYear {
   studentContacts    StudentContact[]
   studentSupports    StudentSupport[]
   capabilityReports  StudentCapabilityReport[]
+  behaviorReports    BehaviorReport[]
   shares      Share[]
 
   @@map("school_years")
@@ -153,6 +155,7 @@ model Class {
   interviews      Interview[]
   carnetNotes     CarnetNote[]
   daySummaries    DaySummary[]
+  behaviorReports BehaviorReport[]
 
   @@map("classes")
 }
@@ -199,6 +202,7 @@ model Student {
   documents   StudentDocument[]
   interviews  Interview[]
   capabilityReports StudentCapabilityReport[]
+  behaviorReports   BehaviorReport[]
 
   @@map("students")
 }
@@ -932,4 +936,31 @@ model AppSetting {
   updated_at    DateTime @updatedAt
 
   @@map("app_settings")
+}
+
+// YP-92B : bilans comportementaux datés par élève (historique multi-années).
+// class_id nullable (null = élève sans classe active, conservé pour le propriétaire) ;
+// school_year_id mémorisé pour traçabilité, jamais utilisé en filtre de lecture (YP-86J).
+model BehaviorReport {
+  id                Int      @id @default(autoincrement())
+  user_id           Int
+  student_id        Int
+  class_id          Int?
+  school_year_id    Int?
+  report_date       String   @db.VarChar(20)
+  type              String   @default("information") @db.VarChar(20) // positive | watch | incident | information
+  content           String   @db.Text
+  author            String   @default("") @db.VarChar(150)
+  important_for_replacement Boolean?
+  created_at        DateTime @default(now())
+  updated_at        DateTime @updatedAt
+
+  user       User       @relation(fields: [user_id], references: [id], onDelete: Cascade)
+  student    Student    @relation(fields: [student_id], references: [id], onDelete: Cascade)
+  class      Class?     @relation(fields: [class_id], references: [id], onDelete: SetNull)
+  schoolYear SchoolYear? @relation(fields: [school_year_id], references: [id], onDelete: SetNull)
+
+  @@index([student_id])
+  @@index([user_id])
+  @@map("behavior_reports")
 }

@@ -54,6 +54,7 @@ interface PassationFile {
   absences: any[];
   documents: any[];
   capability_reports: any[];
+  behavior_reports?: any[];
   notes?: any[];
   // YP-70 : système d'évaluation de la classe source (optionnel : compatibilité
   // avec les passations exportées avant YP-70, défaut = notes_1_6 historique)
@@ -64,6 +65,7 @@ interface PassationFile {
     absences: number;
     evaluations: number;
     documents: number;
+    behavior_reports?: number;
     attention_points: string[];
   };
 }
@@ -182,7 +184,7 @@ router.get('/:studentId/export', async (req: AuthedRequest, res: Response) => {
       return res.status(403).json({ error: 'Accès non autorisé' });
     }
 
-    const [contacts, supports, observations, trackings, evaluations, absences, documents, compensations, capabilityReports] = await Promise.all([
+    const [contacts, supports, observations, trackings, evaluations, absences, documents, compensations, capabilityReports, behaviorReports] = await Promise.all([
       prisma.studentContact.findMany({ where: { student_id: studentId } }),
       prisma.studentSupport.findMany({ where: { student_id: studentId } }),
       prisma.observation.findMany({ where: { student_id: studentId } }),
@@ -192,6 +194,7 @@ router.get('/:studentId/export', async (req: AuthedRequest, res: Response) => {
       (prisma as any).studentDocument.findMany({ where: { student_id: studentId, archive_id: null } }),
       prisma.compensation.findMany({ where: { student_id: studentId } }),
       prisma.studentCapabilityReport.findMany({ where: { student_id: studentId } }),
+      (prisma as any).behaviorReport.findMany({ where: { student_id: studentId } }),
     ]);
 
     // Fetch grades for each evaluation
@@ -260,12 +263,15 @@ router.get('/:studentId/export', async (req: AuthedRequest, res: Response) => {
       absences: absences.map((a: any) => ({ ...a, created_at: serializeDate(a.created_at), updated_at: serializeDate(a.updated_at) })),
       documents: documents.map((d: any) => ({ ...d, created_at: serializeDate(d.created_at), updated_at: serializeDate(d.updated_at) })),
       capability_reports: capabilityReports.map((r: any) => ({ ...r, created_at: serializeDate(r.created_at), updated_at: serializeDate(r.updated_at) })),
+      // YP-92B : bilans comportementaux (champ additif, absent des fichiers exportés avant YP-92B)
+      behavior_reports: behaviorReports.map((r: any) => ({ ...r, created_at: serializeDate(r.created_at), updated_at: serializeDate(r.updated_at) })),
       summary: {
         observations: observations.length,
         trackings: trackings.length,
         absences: absences.length,
         evaluations: evalsWithGrades.length,
         documents: documents.length,
+        behavior_reports: behaviorReports.length,
         attention_points: [],
       },
     };
@@ -409,6 +415,24 @@ router.post('/import', async (req: AuthedRequest, res: Response) => {
       });
     }
 
+    // 5bis. YP-92B : réimport actif des bilans comportementaux (validé YP-92A) —
+    // l'enseignant suivant les retrouve directement dans l'onglet Comportement.
+    for (const rep of passation.behavior_reports ?? []) {
+      await (prisma as any).behaviorReport.create({
+        data: {
+          user_id: req.user!.userId,
+          school_year_id: cls.school_year_id ?? null,
+          student_id: newStudent.id,
+          class_id: cls.id,
+          report_date: rep.report_date ?? '',
+          type: ['positive', 'watch', 'incident', 'information'].includes(rep.type) ? rep.type : 'information',
+          content: rep.content ?? '',
+          author: rep.author ?? '',
+          important_for_replacement: rep.important_for_replacement ?? false,
+        },
+      });
+    }
+
     // 6. Create the archive with all historical pedagogical data
     const archiveData = {
       observations: passation.observations ?? [],
@@ -418,6 +442,7 @@ router.post('/import', async (req: AuthedRequest, res: Response) => {
       compensations: passation.compensations ?? [],
       supports: (passation.supports ?? []).filter((x: any) => !x.enabled),
       capability_reports: passation.capability_reports ?? [],
+      behavior_reports: passation.behavior_reports ?? [],
       notes: passation.notes ?? [],
       // YP-70 : restauration additive du système d'évaluation source et des appréciations
       // (grands spread déjà inclus dans evaluations[].grades[]). Défauts = notes_1_6 /

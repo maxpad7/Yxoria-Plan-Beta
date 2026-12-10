@@ -4,10 +4,12 @@ import {
   Archive, Loader2, AlertTriangle, FileText, Download, History,
   Upload, X, ChevronRight, BookOpen, ClipboardList, CalendarDays,
   Search, ArrowLeft, Printer, Clock, CheckCircle2, AlertCircle,
-  Circle, XCircle, TrendingUp, GraduationCap,
+  Circle, XCircle, TrendingUp, GraduationCap, MessageSquareText,
 } from 'lucide-react';
 import {
   passationApi, gradeAdaptedBadgeClass,
+  BEHAVIOR_TYPE_LABELS, BEHAVIOR_TYPE_STYLES, BEHAVIOR_TYPES,
+  type BehaviorType,
   type StudentArchiveSummary, type StudentArchiveDetail,
   type PassationDocument, type PassationFile,
   type ArchivedSemesterAverage,
@@ -18,7 +20,8 @@ import { semesterLabel, scoreColor, formatHundredth } from '@/lib/notes-averages
 import { normalizeGradingSystem, semesterIsNumeric, roundOfficial, formatOfficial, appreciationLabel } from '@/lib/grading-system';
 import { absenceDayPeriodLabel } from '@/lib/api';
 
-type ArchiveRubric = 'observations' | 'trackings' | 'evaluations' | 'absences' | 'documents' | 'notes';
+// YP-92B : nouvelle rubrique Comportement (bilans archivés)
+type ArchiveRubric = 'observations' | 'trackings' | 'evaluations' | 'absences' | 'documents' | 'notes' | 'behavior';
 
 // ============================================================
 // ARCHIVES TAB — hierarchical read-only history
@@ -110,6 +113,7 @@ export function ArchivesTab({ studentId, onError }: {
       { key: 'notes', label: 'Moyennes', count: notesCount, icon: <GraduationCap className="h-5 w-5" />, color: 'bg-emerald-50 text-emerald-600' },
       { key: 'absences', label: 'Absences', count: data.absences.length, icon: <CalendarDays className="h-5 w-5" />, color: 'bg-orange-50 text-orange-600' },
       { key: 'documents', label: 'Documents', count: selected.documents.length, icon: <FileText className="h-5 w-5" />, color: 'bg-slate-100 text-slate-600' },
+      { key: 'behavior', label: 'Comportement', count: (data.behavior_reports ?? []).length, icon: <MessageSquareText className="h-5 w-5" />, color: 'bg-rose-50 text-rose-600' },
     ];
 
     return (
@@ -256,6 +260,7 @@ function RubricDetail({ archive, rubric, studentId, onBack, onPrint, onError }: 
     notes: 'Moyennes',
     absences: 'Absences',
     documents: 'Documents',
+    behavior: 'Comportement',
   };
 
   const icons: Record<ArchiveRubric, React.ReactNode> = {
@@ -265,6 +270,7 @@ function RubricDetail({ archive, rubric, studentId, onBack, onPrint, onError }: 
     notes: <GraduationCap className="h-5 w-5" />,
     absences: <CalendarDays className="h-5 w-5" />,
     documents: <FileText className="h-5 w-5" />,
+    behavior: <MessageSquareText className="h-5 w-5" />,
   };
 
   // Build discipline options from data
@@ -286,6 +292,7 @@ function RubricDetail({ archive, rubric, studentId, onBack, onPrint, onError }: 
     if (rubric === 'evaluations') items = data.evaluations;
     if (rubric === 'absences') items = data.absences;
     if (rubric === 'documents') items = archive.documents;
+    if (rubric === 'behavior') items = data.behavior_reports ?? [];
 
     let result = [...items];
 
@@ -321,7 +328,7 @@ function RubricDetail({ archive, rubric, studentId, onBack, onPrint, onError }: 
   }, [rubric, data, archive.documents, search, filterDate, filterDiscipline]);
 
   const showDisciplineFilter = rubric === 'observations' || rubric === 'trackings' || rubric === 'evaluations';
-  const showDateFilter = rubric !== 'documents';
+  const showDateFilter = rubric !== 'documents' && rubric !== 'behavior';
 
   return (
     <div className="space-y-6">
@@ -404,6 +411,8 @@ function RubricDetail({ archive, rubric, studentId, onBack, onPrint, onError }: 
         <div className="space-y-3"><EvaluationsDetail items={filteredItems} gradingSystem={(data as any).grading_system} /></div>
       ) : rubric === 'absences' ? (
         <div className="space-y-3"><AbsencesDetail items={filteredItems} /></div>
+      ) : rubric === 'behavior' ? (
+        <div className="space-y-3"><BehaviorDetail items={filteredItems} /></div>
       ) : (
         <div className="space-y-3"><DocumentsDetail items={filteredItems} studentId={studentId} onError={onError} /></div>
       )}
@@ -418,6 +427,7 @@ function getRubricCount(archive: StudentArchiveDetail, rubric: ArchiveRubric): n
   if (rubric === 'notes') return (archive.data.notes ?? []).reduce((acc, s) => acc + Object.keys(s.disciplines).length, 0);
   if (rubric === 'absences') return archive.data.absences.length;
   if (rubric === 'documents') return archive.documents.length;
+  if (rubric === 'behavior') return (archive.data.behavior_reports ?? []).length;
   return 0;
 }
 
@@ -519,6 +529,49 @@ function NotesArchiveDetail({ archive, onBack, onPrint }: {
 
 function FullItemCard({ children }: { children: React.ReactNode }) {
   return <div className="card p-6">{children}</div>;
+}
+
+// YP-92B : détail des bilans comportementaux archivés (lecture seule).
+function BehaviorDetail({ items }: { items: any[] }) {
+  const sorted = [...items].sort((a, b) => {
+    const byDate = (b.report_date ?? '').localeCompare(a.report_date ?? '');
+    if (byDate !== 0) return byDate;
+    return (b.created_at ?? '').localeCompare(a.created_at ?? '');
+  });
+  if (sorted.length === 0) {
+    return <p className="text-sm italic text-slate-400">Aucun bilan comportemental enregistré.</p>;
+  }
+  return (
+    <>
+      {sorted.map((r, i) => {
+        const t = (BEHAVIOR_TYPES as readonly string[]).includes(r.type) ? (r.type as BehaviorType) : 'information';
+        return (
+          <FullItemCard key={i}>
+            <div className="mb-4 flex items-start justify-between gap-3">
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-rose-50 text-rose-600">
+                  <MessageSquareText className="h-5 w-5" />
+                </div>
+                <div>
+                  <p className="text-base font-semibold text-slate-900">{r.report_date || '—'}</p>
+                  {r.author ? <p className="text-xs text-slate-500">{r.author}</p> : null}
+                </div>
+              </div>
+              <span className={`inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-semibold ${BEHAVIOR_TYPE_STYLES[t]}`}>
+                {BEHAVIOR_TYPE_LABELS[t]}
+              </span>
+            </div>
+            <div className="space-y-2 border-t border-slate-100 pt-4">
+              <DetailBlock label="Contenu">{r.content}</DetailBlock>
+              {r.important_for_replacement ? (
+                <DetailField label="Remplaçant" value="Important pour le remplaçant" />
+              ) : null}
+            </div>
+          </FullItemCard>
+        );
+      })}
+    </>
+  );
 }
 
 function DetailField({ label, value }: { label: string; value: React.ReactNode }) {
@@ -884,6 +937,12 @@ function printRubric(archive: StudentArchiveDetail, rubric: ArchiveRubric) {
   } else if (rubric === 'absences') {
     title = 'Absences';
     html = data.absences.map((a: any) => `<div class="card"><div class="t">${fmtDate(a.absence_date)} · ${esc(absenceDayPeriodLabel(a.day_period))}</div><div class="d">Motif: ${esc(displayReason(a.reason, a.custom_reason))}</div>${a.remarks ? `<div class="block">${esc(a.remarks)}</div>` : ''}</div>`).join('');
+  } else if (rubric === 'behavior') {
+    title = 'Comportement';
+    const sorted = [...(data.behavior_reports ?? [])].sort((a: any, b: any) =>
+      ((b.report_date ?? '').localeCompare(a.report_date ?? '')) || ((b.created_at ?? '').localeCompare(a.created_at ?? '')));
+    const typeLabel: Record<string, string> = { positive: 'Positif', watch: 'À surveiller', incident: 'Incident', information: 'Information' };
+    html = sorted.map((r: any) => `<div class="card"><div class="t">${fmtDate(r.report_date)} · ${esc(typeLabel[r.type] ?? r.type ?? 'Information')}${r.important_for_replacement ? ' · <b>Important pour le remplaçant</b>' : ''}</div><div class="d">${esc(r.author || '—')}</div>${r.content ? `<div class="block">${esc(r.content)}</div>` : ''}</div>`).join('');
   } else if (rubric === 'notes') {
     title = 'Moyennes';
     const notesData = (data.notes ?? []) as any[];

@@ -598,6 +598,72 @@ export const studentCapabilitiesApi = {
     request<ApiResponse>(`/student-capabilities/${id}`, { method: 'DELETE' }),
 };
 
+// ============================================================
+// BEHAVIOR REPORTS (YP-92B) — bilans comportementaux par élève
+// ============================================================
+
+// Types de bilan : Positif | À surveiller | Incident | Information
+export const BEHAVIOR_TYPES = ['positive', 'watch', 'incident', 'information'] as const;
+export type BehaviorType = (typeof BEHAVIOR_TYPES)[number];
+
+export const BEHAVIOR_TYPE_LABELS: Record<BehaviorType, string> = {
+  positive: 'Positif',
+  watch: 'À surveiller',
+  incident: 'Incident',
+  information: 'Information',
+};
+
+// Badge coloré par type (vert / ambre / rouge / bleu)
+export const BEHAVIOR_TYPE_STYLES: Record<BehaviorType, string> = {
+  positive: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+  watch: 'bg-amber-50 text-amber-700 border-amber-200',
+  incident: 'bg-rose-50 text-rose-700 border-rose-200',
+  information: 'bg-blue-50 text-blue-700 border-blue-200',
+};
+
+export interface BehaviorReportItem {
+  id: number;
+  user_id: number;
+  school_year_id: number | null;
+  student_id: number;
+  class_id: number | null;
+  report_date: string;
+  type: BehaviorType;
+  content: string;
+  author: string;
+  important_for_replacement: boolean | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface BehaviorReportBody {
+  school_year_id?: number | null;
+  student_id: number;
+  report_date: string;
+  type: BehaviorType;
+  content: string;
+  author?: string;
+  important_for_replacement?: boolean;
+}
+
+export const behaviorReportsApi = {
+  list: (params?: { student_id?: number }) => {
+    const qs = new URLSearchParams();
+    if (params?.student_id) qs.set('student_id', String(params.student_id));
+    const query = qs.toString();
+    return request<BehaviorReportItem[]>(`/behavior-reports${query ? `?${query}` : ''}`);
+  },
+
+  create: (body: BehaviorReportBody) =>
+    request<BehaviorReportItem>('/behavior-reports', { method: 'POST', body: JSON.stringify(body) }),
+
+  update: (id: number, body: Partial<BehaviorReportBody>) =>
+    request<BehaviorReportItem>(`/behavior-reports/${id}`, { method: 'PUT', body: JSON.stringify(body) }),
+
+  delete: (id: number) =>
+    request<ApiResponse>(`/behavior-reports/${id}`, { method: 'DELETE' }),
+};
+
 export const plansApi = {
   list: (classId?: number) =>
     request<ClassPlanItem[]>(classId ? `/plans?class_id=${classId}` : '/plans'),
@@ -1740,6 +1806,8 @@ export interface PassationFile {
   evaluations: any[];
   absences: any[];
   documents: PassationDocument[];
+  capability_reports?: any[];
+  behavior_reports?: any[];
   notes?: ArchivedSemesterAverage[];
   summary: {
     observations: number;
@@ -1747,6 +1815,7 @@ export interface PassationFile {
     absences: number;
     evaluations: number;
     documents: number;
+    behavior_reports?: number;
     attention_points: string[];
   };
 }
@@ -1789,6 +1858,7 @@ export interface StudentArchiveDetail {
     absences: any[];
     compensations: any[];
     supports: any[];
+    behavior_reports?: any[];
     notes?: ArchivedSemesterAverage[];
   };
   summary: PassationFile['summary'];
