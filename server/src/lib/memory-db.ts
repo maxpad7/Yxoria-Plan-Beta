@@ -3181,6 +3181,161 @@ class MemoryUserPreferenceModel {
   }
 }
 
+// ─── Notification Model (centre de notifications, YP-90B) ───────────
+export interface NotificationRecord {
+  id: number;
+  title: string;
+  message: string;
+  type: string;
+  link: string | null;
+  is_pinned: boolean;
+  is_mandatory: boolean;
+  is_published: boolean;
+  author_user_id: number | null;
+  created_at: Date;
+  updated_at: Date;
+}
+
+class MemoryNotificationModel {
+  private records: Map<number, NotificationRecord> = new Map();
+  private nextId = 1;
+
+  async findMany(args?: {
+    where?: { is_published?: boolean };
+    orderBy?: { [key: string]: 'asc' | 'desc' }[];
+    select?: unknown;
+  }): Promise<NotificationRecord[]> {
+    let results = Array.from(this.records.values());
+    if (args?.where?.is_published !== undefined) results = results.filter((n) => n.is_published === args.where!.is_published);
+    if (args?.orderBy) {
+      for (let i = args.orderBy.length - 1; i >= 0; i--) {
+        const key = Object.keys(args.orderBy[i])[0];
+        const dir = args.orderBy[i][key];
+        results.sort((a, b) => {
+          const av = a[key as keyof NotificationRecord] as string | number;
+          const bv = b[key as keyof NotificationRecord] as string | number;
+          if (av === bv) return 0;
+          const cmp = av < bv ? -1 : 1;
+          return dir === 'desc' ? -cmp : cmp;
+        });
+      }
+    }
+    return results;
+  }
+
+  async findUnique({ where }: { where: { id?: number } }): Promise<NotificationRecord | null> {
+    if (where.id !== undefined) return this.records.get(where.id) ?? null;
+    return null;
+  }
+
+  async create({ data }: { data: Partial<NotificationRecord> }): Promise<NotificationRecord> {
+    const id = this.nextId++;
+    const now = new Date();
+    const record: NotificationRecord = {
+      id,
+      title: data.title ?? '',
+      message: data.message ?? '',
+      type: data.type ?? 'info',
+      link: data.link ?? null,
+      is_pinned: data.is_pinned ?? false,
+      is_mandatory: data.is_mandatory ?? false,
+      is_published: data.is_published ?? false,
+      author_user_id: data.author_user_id ?? null,
+      created_at: now,
+      updated_at: now,
+    };
+    this.records.set(id, record);
+    return record;
+  }
+
+  async update({ where, data }: { where: { id: number }; data: Partial<NotificationRecord> }): Promise<NotificationRecord> {
+    const existing = this.records.get(where.id);
+    if (!existing) throw new Error('Record not found');
+    const updated: NotificationRecord = { ...existing, ...data, updated_at: new Date() };
+    this.records.set(where.id, updated);
+    return updated;
+  }
+
+  async delete({ where }: { where: { id: number } }): Promise<NotificationRecord> {
+    const record = this.records.get(where.id);
+    if (!record) throw new Error('Record not found');
+    this.records.delete(record.id);
+    return record;
+  }
+}
+
+// ─── Notification Read Model (état de lecture individuel, YP-90B) ───
+export interface NotificationReadRecord {
+  notification_id: number;
+  user_id: number;
+  read_at: Date;
+}
+
+class MemoryNotificationReadModel {
+  private reads: Map<string, NotificationReadRecord> = new Map();
+
+  async findMany(args?: {
+    where?: { user_id?: number };
+    select?: unknown;
+  }): Promise<NotificationReadRecord[]> {
+    let results = Array.from(this.reads.values());
+    if (args?.where?.user_id !== undefined) results = results.filter((r) => r.user_id === args.where!.user_id);
+    return results;
+  }
+
+  async upsert(args: { where: { notification_id_user_id: { notification_id: number; user_id: number } }; update: object; create: { notification_id: number; user_id: number } }): Promise<NotificationReadRecord> {
+    const { notification_id, user_id } = args.where.notification_id_user_id;
+    const key = `${notification_id}:${user_id}`;
+    const existing = this.reads.get(key);
+    if (existing) return existing;
+    const record: NotificationReadRecord = { notification_id, user_id, read_at: new Date() };
+    this.reads.set(key, record);
+    return record;
+  }
+
+  async createMany({ data }: { data: { notification_id: number; user_id: number }[] }): Promise<{ count: number }> {
+    for (const item of data) {
+      const key = `${item.notification_id}:${item.user_id}`;
+      if (!this.reads.has(key)) {
+        this.reads.set(key, { ...item, read_at: new Date() });
+      }
+    }
+    return { count: data.length };
+  }
+}
+
+// ─── App Setting Model (réglages globaux clé/valeur, YP-90B) ────────
+export interface AppSettingRecord {
+  setting_key: string;
+  setting_value: string;
+  updated_at: Date;
+}
+
+class MemoryAppSettingModel {
+  private records: Map<string, AppSettingRecord> = new Map();
+
+  constructor() {
+    this.records.set('academy_url', { setting_key: 'academy_url', setting_value: 'https://academy.yxoria.ch', updated_at: new Date() });
+  }
+
+  async findUnique({ where }: { where: { setting_key?: string } }): Promise<AppSettingRecord | null> {
+    if (where.setting_key !== undefined) return this.records.get(where.setting_key) ?? null;
+    return null;
+  }
+
+  async upsert(args: { where: { setting_key: string }; update: { setting_value?: string }; create: { setting_key: string; setting_value: string } }): Promise<AppSettingRecord> {
+    const existing = this.records.get(args.where.setting_key);
+    if (existing) {
+      const updated: AppSettingRecord = { ...existing, setting_value: args.update.setting_value ?? existing.setting_value, updated_at: new Date() };
+      this.records.set(args.where.setting_key, updated);
+      return updated;
+    }
+    const record: AppSettingRecord = { setting_key: args.create.setting_key, setting_value: args.create.setting_value, updated_at: new Date() };
+    this.records.set(record.setting_key, record);
+    return record;
+  }
+}
+
 // ─── Replacement Report Model (Phase 8, compte-rendu de remplacement) ──
 export interface ReplacementReportRecord {
   id: number;
@@ -3520,6 +3675,9 @@ export interface MemoryPrismaClient {
   aliasLoginLog: MemoryAliasLoginLogModel;
   replacementReport: MemoryReplacementReportModel;
   studentCapabilityReport: MemoryStudentCapabilityReportModel;
+  notification: MemoryNotificationModel;
+  notificationRead: MemoryNotificationReadModel;
+  appSetting: MemoryAppSettingModel;
 }
 
 export function createMemoryClient(): MemoryPrismaClient {
@@ -3564,6 +3722,9 @@ export function createMemoryClient(): MemoryPrismaClient {
     aliasLoginLog: withGenericCrud(new MemoryAliasLoginLogModel()),
     replacementReport: withGenericCrud(new MemoryReplacementReportModel()),
     studentCapabilityReport: withGenericCrud(new MemoryStudentCapabilityReportModel()),
+    notification: new MemoryNotificationModel(),
+    notificationRead: new MemoryNotificationReadModel(),
+    appSetting: new MemoryAppSettingModel(),
     $connect: async () => {},
     $disconnect: async () => {},
   };

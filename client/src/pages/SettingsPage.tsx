@@ -13,6 +13,7 @@ import { useStudentPhotoPref } from '@/lib/student-photo-preferences';
 import { useUserPreferencesSync } from '@/lib/use-user-preferences-sync';
 import { useReminders } from '@/lib/reminders-context';
 import ConfirmDialog from '@/components/ConfirmDialog';
+import NotificationsAdminTab from '@/components/NotificationsAdminTab';
 import {
   backupApi,
   userBackupApi,
@@ -25,7 +26,7 @@ import {
   type BackupSummary,
 } from '@/lib/api';
 
-type Tab = 'sauvegardes' | 'auto' | 'preferences' | 'alias' | 'backup';
+type Tab = 'sauvegardes' | 'auto' | 'preferences' | 'alias' | 'backup' | 'notifications';
 
 export default function SettingsPage() {
   const { isAdmin, alias } = useAuth();
@@ -36,6 +37,7 @@ export default function SettingsPage() {
     { key: 'auto', label: 'Sauvegarde automatique', icon: <Clock className="h-4 w-4" />, adminOnly: true },
     { key: 'preferences', label: 'Préférences', icon: <Settings2 className="h-4 w-4" /> },
     { key: 'backup', label: 'Sauvegarde', icon: <Archive className="h-4 w-4" />, aliasHidden: true },
+    { key: 'notifications', label: 'Notifications', icon: <Bell className="h-4 w-4" />, adminOnly: true },
     { key: 'alias', label: 'Comptes Alias', icon: <UserCog className="h-4 w-4" />, aliasHidden: true },
   ];
 
@@ -68,6 +70,7 @@ export default function SettingsPage() {
       {tab === 'auto' && isAdmin && <AutoBackupTab />}
       {tab === 'preferences' && <PreferencesInfoTab />}
       {tab === 'backup' && <BackupTab />}
+      {tab === 'notifications' && isAdmin && <NotificationsAdminTab />}
       {tab === 'alias' && <AliasTab />}
     </AppLayout>
   );

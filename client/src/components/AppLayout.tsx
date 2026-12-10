@@ -14,6 +14,7 @@ import { useTheme } from '@/lib/theme-context';
 import type { ThemeId } from '@/lib/theme-definitions';
 import { useMenuPref, type MenuKey, DEFAULT_ORDER } from '@/lib/menu-preferences';
 import MenuEditor from '@/components/MenuEditor';
+import NotificationCenter from '@/components/NotificationCenter';
 
 interface AppLayoutProps {
   children: ReactNode;
@@ -313,6 +314,9 @@ export default function AppLayout({ children, title, subtitle, actions }: AppLay
               <SlidersHorizontal className="h-4 w-4 text-primary-500" />
               <span className="hidden sm:inline">Menu</span>
             </button>
+
+            {/* YP-90B : centre de notifications — position Menu → Notifications → Déconnexion */}
+            <NotificationCenter />
 
             {isAdmin && (
               <span className="badge badge-accent">

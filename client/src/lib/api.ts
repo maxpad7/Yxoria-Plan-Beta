@@ -2124,3 +2124,53 @@ async function fileToBase64String(file: File): Promise<string> {
   }
   return btoa(binary);
 }
+
+// YP-90B : centre de notifications globales (admin → tous les utilisateurs).
+export type NotificationType = 'info' | 'update' | 'important';
+
+export interface NotificationItem {
+  id: number;
+  title: string;
+  message: string;
+  type: NotificationType;
+  link: string | null;
+  is_pinned: boolean;
+  is_mandatory: boolean;
+  is_published: boolean;
+  author_user_id: number | null;
+  created_at: string;
+  updated_at: string;
+  read?: boolean;
+}
+
+export interface NotificationCenterSettings {
+  academy_url: string;
+}
+
+export interface NotificationInput {
+  title?: string;
+  message?: string;
+  type?: NotificationType;
+  link?: string | null;
+  is_pinned?: boolean;
+  is_mandatory?: boolean;
+  is_published?: boolean;
+}
+
+export const notificationsApi = {
+  // Utilisateur : notifications publiées + état de lecture personnel
+  list: () => request<NotificationItem[]>('/notifications'),
+  markRead: (id: number) => request<{ ok: boolean }>(`/notifications/${id}/read`, { method: 'PUT' }),
+  markAllRead: () => request<{ ok: boolean }>('/notifications/read-all', { method: 'PUT' }),
+  getSettings: () => request<NotificationCenterSettings>('/notifications/settings'),
+
+  // Administration (réservée au rôle admin côté serveur)
+  adminList: () => request<NotificationItem[]>('/notifications/admin/all'),
+  create: (body: NotificationInput) =>
+    request<NotificationItem>('/notifications', { method: 'POST', body: JSON.stringify(body) }),
+  update: (id: number, body: NotificationInput) =>
+    request<NotificationItem>(`/notifications/${id}`, { method: 'PUT', body: JSON.stringify(body) }),
+  delete: (id: number) => request<{ message: string }>(`/notifications/${id}`, { method: 'DELETE' }),
+  updateSettings: (body: NotificationCenterSettings) =>
+    request<{ setting_key: string; setting_value: string }>('/notifications/settings', { method: 'PUT', body: JSON.stringify(body) }),
+};

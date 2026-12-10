@@ -49,6 +49,8 @@ model User {
   userPreference       UserPreference?
 
   aliases              UserAlias[]
+  notifications        Notification[]
+  notificationReads    NotificationRead[]
 
   @@map("users")
 }
@@ -885,4 +887,49 @@ model StudentCapabilityReport {
 
   @@index([student_id])
   @@map("student_capability_reports")
+}
+
+// YP-90B : centre de notifications globales. Les notifications sont créées par un
+// administrateur et publiées à tous les utilisateurs ; l'état de lecture est
+// individuel (notification_reads). Les réglages globaux (URL Yxoria Academy)
+// vivent dans app_settings (clé/valeur).
+model Notification {
+  id             Int      @id @default(autoincrement())
+  title          String   @db.VarChar(200)
+  message        String   @db.Text
+  type           String   @default("info") @db.VarChar(20) // info | update | important
+  link           String?  @db.VarChar(500)
+  is_pinned      Boolean  @default(false)
+  is_mandatory   Boolean  @default(false)
+  is_published   Boolean  @default(false)
+  author_user_id Int?
+  created_at     DateTime @default(now())
+  updated_at     DateTime @updatedAt
+
+  author   User?              @relation("NotificationAuthor", fields: [author_user_id], references: [id], onDelete: SetNull)
+  reads    NotificationRead[]
+
+  @@index([is_published, is_pinned, created_at])
+  @@map("notifications")
+}
+
+model NotificationRead {
+  notification_id Int
+  user_id         Int
+  read_at         DateTime @default(now())
+
+  notification Notification @relation(fields: [notification_id], references: [id], onDelete: Cascade)
+  user         User         @relation(fields: [user_id], references: [id], onDelete: Cascade)
+
+  @@unique([notification_id, user_id])
+  @@index([user_id])
+  @@map("notification_reads")
+}
+
+model AppSetting {
+  setting_key   String   @id @db.VarChar(100)
+  setting_value String   @db.Text
+  updated_at    DateTime @updatedAt
+
+  @@map("app_settings")
 }
