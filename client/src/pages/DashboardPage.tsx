@@ -523,7 +523,8 @@ export default function DashboardPage() {
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 {WIDGET_CATALOG.map((w) => {
-                  const exists = widgets.some((wgt) => wgt.type === w.type);
+                  // YP-91 : le widget Liens est multi-instances — pas de limite à un exemplaire.
+                  const exists = w.type !== 'links' && widgets.some((wgt) => wgt.type === w.type);
                   return (
                     <button
                       key={w.type}

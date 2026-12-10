@@ -1527,7 +1527,8 @@ export type WidgetType =
   | 'notepad' | 'shortcuts' | 'journal' | 'observations' | 'student-observations'
   | 'tracking' | 'notes' | 'plans' | 'group-generator' | 'clock'
   | 'birthdays' | 'absences' | 'homework' | 'schedule-exceptions' | 'stats'
-  | 'reminders' | 'todo' | 'week-plan' | 'recent-evaluations' | 'quick-actions';
+  | 'reminders' | 'todo' | 'week-plan' | 'recent-evaluations' | 'quick-actions'
+  | 'links' | 'material';
 
 export const WIDGET_CATALOG: { type: WidgetType; label: string; description: string; defaultW: number; defaultH: number }[] = [
   { type: 'notepad', label: 'Bloc-notes', description: 'Écrire librement, plusieurs notes, sauvegarde auto', defaultW: 3, defaultH: 3 },
@@ -1550,6 +1551,8 @@ export const WIDGET_CATALOG: { type: WidgetType; label: string; description: str
   { type: 'week-plan', label: 'Plan de semaine', description: 'Vue synthétique de la semaine à venir', defaultW: 3, defaultH: 4 },
   { type: 'recent-evaluations', label: 'Dernières évaluations', description: 'Évaluations récentes : titre, classe, date', defaultW: 3, defaultH: 3 },
   { type: 'quick-actions', label: 'Création rapide', description: 'Nouvelle observation, évaluation, journal, absence', defaultW: 3, defaultH: 2 },
+  { type: 'links', label: 'Liens', description: 'Raccourcis personnalisés : nom, couleur, URL (plusieurs widgets possibles)', defaultW: 3, defaultH: 3 },
+  { type: 'material', label: 'Matériel', description: 'Liste de matériel à commander, coché = commandé', defaultW: 3, defaultH: 3 },
 ];
 
 export const dashboardPreferencesApi = {

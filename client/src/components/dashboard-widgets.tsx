@@ -6,6 +6,7 @@ import {
   Clock, CheckCircle2, AlertTriangle, Circle, Calendar, GraduationCap, Layers,
   Shuffle, RefreshCw, Cake, X, ArrowRight, MapPin, FileText, AlertCircle,
   TrendingUp, LayoutGrid, Mail, Phone, Bell, Volume2, VolumeX, CalendarClock, Settings, Pencil, Handshake,
+  ExternalLink, Package,
 } from 'lucide-react';
 import {
   classesApi, studentsApi, observationsApi, absencesApi, homeworkApi,
@@ -2012,6 +2013,267 @@ export function WeekPlanWidget({ onDelete, activeYearId, classes }: WidgetProps)
 }
 
 // ============================================================
+// ============================================================
+// YP-91 : LIENS (raccourcis personnalisés, multi-instances)
+// ============================================================
+interface LinkItem { id: string; name: string; color: string; url: string; }
+
+const LINK_COLORS = ['#0ea5e9', '#10b981', '#f59e0b', '#ef4444', '#8b5cf6', '#ec4899', '#14b8a6', '#64748b'];
+
+function isValidHttpUrl(value: string): boolean {
+  try {
+    const url = new URL(value);
+    return url.protocol === 'http:' || url.protocol === 'https:';
+  } catch {
+    return false;
+  }
+}
+
+export function LinksWidget({ onDelete, config, onConfigChange }: WidgetProps) {
+  const cfg = (config ?? {}) as Record<string, unknown>;
+  const links: LinkItem[] = Array.isArray(cfg?.links)
+    ? (cfg.links as LinkItem[]).filter((l) => l && typeof l.id === 'string' && typeof l.name === 'string' && typeof l.url === 'string')
+    : [];
+  const [showForm, setShowForm] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [name, setName] = useState('');
+  const [color, setColor] = useState(LINK_COLORS[0]);
+  const [url, setUrl] = useState('');
+  const [urlError, setUrlError] = useState('');
+
+  function persist(newLinks: LinkItem[]) {
+    onConfigChange?.({ links: newLinks });
+  }
+
+  function openCreate() {
+    setEditingId(null);
+    setName('');
+    setColor(LINK_COLORS[0]);
+    setUrl('');
+    setUrlError('');
+    setShowForm(true);
+  }
+
+  function openEdit(link: LinkItem) {
+    setEditingId(link.id);
+    setName(link.name);
+    setColor(LINK_COLORS.includes(link.color) ? link.color : LINK_COLORS[0]);
+    setUrl(link.url);
+    setUrlError('');
+    setShowForm(true);
+  }
+
+  function save() {
+    const trimmedName = name.trim();
+    const trimmedUrl = url.trim();
+    if (!trimmedName || !trimmedUrl) return;
+    if (!isValidHttpUrl(trimmedUrl)) {
+      setUrlError('L\'URL doit commencer par http:// ou https://');
+      return;
+    }
+    if (editingId === null) {
+      persist([...links, { id: String(Date.now()), name: trimmedName, color, url: trimmedUrl }]);
+    } else {
+      persist(links.map((l) => (l.id === editingId ? { ...l, name: trimmedName, color, url: trimmedUrl } : l)));
+    }
+    setShowForm(false);
+  }
+
+  function remove(id: string) {
+    persist(links.filter((l) => l.id !== id));
+  }
+
+  return (
+    <WidgetShell
+      title="Liens" icon={<ExternalLink className="h-4 w-4" />} onDelete={onDelete}
+      action={!showForm ? <QuickAddPlusButton onClick={openCreate} label="Ajouter un lien" /> : undefined}
+    >
+      {showForm && (
+        <QuickAddForm onCancel={() => setShowForm(false)} onSave={save} canSave={!!name.trim() && !!url.trim()} saveLabel={editingId === null ? 'Créer' : 'Enregistrer'}>
+          <input
+            type="text"
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            placeholder="Nom du lien"
+            className={`w-full ${QUICK_INPUT_CLASS}`}
+          />
+          <input
+            type="url"
+            value={url}
+            onChange={(e) => { setUrl(e.target.value); setUrlError(''); }}
+            onKeyDown={(e) => { if (e.key === 'Enter') save(); }}
+            placeholder="https://..."
+            className={`w-full ${QUICK_INPUT_CLASS} ${urlError ? 'border-danger-400' : ''}`}
+          />
+          {urlError && <p className="text-xs text-danger-600">{urlError}</p>}
+          <div className="flex flex-wrap gap-2">
+            {LINK_COLORS.map((c) => (
+              <button
+                key={c}
+                type="button"
+                onClick={() => setColor(c)}
+                className={`h-6 w-6 rounded-full border-2 transition hover:scale-110 ${color === c ? 'border-slate-900' : 'border-transparent ring-1 ring-slate-200'}`}
+                style={{ backgroundColor: c }}
+                title="Couleur du lien"
+              />
+            ))}
+          </div>
+        </QuickAddForm>
+      )}
+      {links.length === 0 ? (
+        <p className="py-6 text-center text-sm text-slate-400">Aucun lien enregistré</p>
+      ) : (
+        <div className="grid grid-cols-2 gap-2">
+          {links.map((link) => (
+            <div key={link.id} className="group relative flex items-center gap-2.5 rounded-xl border border-slate-100 bg-white px-3 py-2.5 transition-all duration-200 hover:shadow-md hover:border-primary-200 hover:-translate-y-0.5">
+              <a
+                href={link.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="flex flex-1 items-center gap-2.5 min-w-0"
+                title={link.url}
+              >
+                <span
+                  className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-lg text-white shadow-sm"
+                  style={{ backgroundColor: link.color }}
+                >
+                  <ExternalLink className="h-4 w-4" />
+                </span>
+                <span className="truncate text-xs font-semibold text-slate-700 group-hover:text-primary-700">{link.name}</span>
+              </a>
+              <div className="flex flex-shrink-0 items-center opacity-0 transition group-hover:opacity-100">
+                <button onClick={() => openEdit(link)} className="p-1 text-slate-300 transition hover:text-primary-600" title="Modifier">
+                  <Pencil className="h-3.5 w-3.5" />
+                </button>
+                <button onClick={() => remove(link.id)} className="p-1 text-slate-300 transition hover:text-danger-500" title="Supprimer">
+                  <Trash2 className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+    </WidgetShell>
+  );
+}
+
+// ============================================================
+// YP-91 : MATÉRIEL (liste de matériel à commander)
+// ============================================================
+interface MaterialItem { id: string; text: string; ordered: boolean; }
+
+export function MaterialWidget({ onDelete, config, onConfigChange }: WidgetProps) {
+  const cfg = (config ?? {}) as Record<string, unknown>;
+  const items: MaterialItem[] = Array.isArray(cfg?.items)
+    ? (cfg.items as MaterialItem[]).filter((i) => i && typeof i.id === 'string' && typeof i.text === 'string' && typeof i.ordered === 'boolean')
+    : [];
+  const [input, setInput] = useState('');
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editText, setEditText] = useState('');
+
+  function persist(newItems: MaterialItem[]) {
+    onConfigChange?.({ items: newItems });
+  }
+
+  function addItem() {
+    const trimmed = input.trim();
+    if (!trimmed) return;
+    persist([...items, { id: String(Date.now()), text: trimmed, ordered: false }]);
+    setInput('');
+  }
+
+  function toggle(id: string) {
+    persist(items.map((i) => (i.id === id ? { ...i, ordered: !i.ordered } : i)));
+  }
+
+  function saveEdit() {
+    const trimmed = editText.trim();
+    if (editingId === null || !trimmed) return;
+    persist(items.map((i) => (i.id === editingId ? { ...i, text: trimmed } : i)));
+    setEditingId(null);
+    setEditText('');
+  }
+
+  function remove(id: string) {
+    if (editingId === id) {
+      setEditingId(null);
+      setEditText('');
+    }
+    persist(items.filter((i) => i.id !== id));
+  }
+
+  // Tri : non commandés en premier, commandés ensuite (ordre d'ajout conservé dans chaque groupe).
+  const ordered = [...items.filter((i) => !i.ordered), ...items.filter((i) => i.ordered)];
+
+  return (
+    <WidgetShell
+      title="Matériel" icon={<Package className="h-4 w-4" />} onDelete={onDelete}
+    >
+      <div className="flex gap-2 mb-3">
+        <input
+          type="text"
+          value={input}
+          onChange={(e) => setInput(e.target.value)}
+          onKeyDown={(e) => { if (e.key === 'Enter') addItem(); }}
+          placeholder="Ajouter du matériel..."
+          className="flex-1 rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-700 placeholder:text-slate-400 focus:border-primary-400 focus:outline-none focus:ring-1 focus:ring-primary-400"
+        />
+        <button onClick={addItem} className="flex items-center gap-1 rounded-lg bg-primary-600 px-3 py-2 text-sm font-medium text-white transition hover:bg-primary-700">
+          <Plus className="h-4 w-4" />
+        </button>
+      </div>
+      {items.length === 0 ? (
+        <p className="py-6 text-center text-sm text-slate-400">Aucun matériel enregistré</p>
+      ) : (
+        <div className="space-y-2">
+          {ordered.map((item) => (
+            <div key={item.id} className="group flex items-center gap-2 rounded-lg border border-slate-100 bg-slate-50 px-3 py-2">
+              <input
+                type="checkbox"
+                checked={item.ordered}
+                onChange={() => toggle(item.id)}
+                className="h-4 w-4 flex-shrink-0 rounded border-slate-300 text-primary-600 focus:ring-primary-400"
+                title={item.ordered ? 'Marquer comme non commandé' : 'Marquer comme commandé'}
+              />
+              {editingId === item.id ? (
+                <input
+                  type="text"
+                  value={editText}
+                  onChange={(e) => setEditText(e.target.value)}
+                  onKeyDown={(e) => { if (e.key === 'Enter') saveEdit(); }}
+                  autoFocus
+                  className={`flex-1 ${QUICK_INPUT_CLASS} py-1`}
+                />
+              ) : (
+                <span
+                  className={`flex-1 text-sm ${item.ordered ? 'text-slate-400 line-through' : 'text-slate-700'}`}
+                  onDoubleClick={() => { setEditingId(item.id); setEditText(item.text); }}
+                  title="Double-cliquez pour modifier"
+                >
+                  {item.text}
+                </span>
+              )}
+              {editingId === item.id ? (
+                <button onClick={saveEdit} className="p-1 text-slate-300 transition hover:text-success-600" title="Enregistrer">
+                  <CheckCircle2 className="h-4 w-4" />
+                </button>
+              ) : (
+                <button onClick={() => { setEditingId(item.id); setEditText(item.text); }} className="p-1 text-slate-300 opacity-0 transition hover:text-primary-600 group-hover:opacity-100" title="Modifier">
+                  <Pencil className="h-3.5 w-3.5" />
+                </button>
+              )}
+              <button onClick={() => remove(item.id)} className="p-1 text-slate-300 opacity-0 transition hover:text-danger-500 group-hover:opacity-100" title="Supprimer">
+                <Trash2 className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
+    </WidgetShell>
+  );
+}
+
+// ============================================================
 // WIDGET PROPS + REGISTRY
 // ============================================================
 export interface WidgetProps {
@@ -2124,4 +2386,6 @@ export const WIDGET_REGISTRY: Record<string, (props: WidgetProps) => React.React
   'week-plan': (p) => <WeekPlanWidget {...p} />,
   'recent-evaluations': (p) => <RecentEvaluationsWidget {...p} />,
   'quick-actions': (p) => <QuickActionsWidget {...p} />,
+  links: (p) => <LinksWidget {...p} />,
+  material: (p) => <MaterialWidget {...p} />,
 };
