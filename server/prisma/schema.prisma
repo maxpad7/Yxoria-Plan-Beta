@@ -50,7 +50,7 @@ model User {
   userPreference       UserPreference?
 
   aliases              UserAlias[]
-  notifications        Notification[]
+  notifications        Notification[]      @relation("NotificationAuthor")
   notificationReads    NotificationRead[]
 
   @@map("users")
