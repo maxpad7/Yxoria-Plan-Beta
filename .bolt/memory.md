@@ -7,7 +7,7 @@
 - Carnet: notes rapides (`carnet_notes`) + résumés de journée (`day_summaries`); YP-88C made both collaborative via nullable `class_id` (NULL = personal).
 - Replacement Assistant: read-only synthetic aggregation (no AI). PDF Élève via `DOSSIER_EXPORT_SECTIONS`; PDF Carnet 100 % client-side.
 - YP-90B: global notification center (bell in header, types Information/Mise à jour/Important, admin CRUD via Paramètres). Tables: `notifications`, `notification_reads`, `app_settings` (seed `academy_url`).
-- **YP-92B (delivered, build vert)**: module Comportement end-to-end — tab in fiche élève between Capacités transversales and Archives. Bilans with date, mandatory type (badge), contenu, auteur auto, `important_for_replacement` flag; cumulable filters; selection mode; PDF individual/sélection/tous filtrés; passation export + réimport validated; archive rubric; replacement integrations.
+- YP-92B (delivered, build vert): module Comportement end-to-end — tab in fiche élève; bilans (date, type obligatoire, contenu, auteur, `important_for_replacement`); PDF individual/sélection/filtré; passation export + réimport; replacement integrations.
 
 ## Brand personality & voice
 
@@ -30,7 +30,8 @@
 - Ticketing codes: YP-02 … YP-92B.
 - **Sharing rules**: read = `getVisibleClassIds(...)` (`server/src/lib/share-helpers.ts`); write = `canManageClassRecord`; alias checks on create and old/new class at update. Lesson YP-86J: never filter rows by `school_year_id` in GETs.
 - Deployment procedure: SQL via phpMyAdmin → `_prisma_migrations` INSERTs (INSERT IGNORE, empty checksum) → server redeploy → functional tests. Migrations: `20261209000000_add_carnet_class_id`, `20261210000000_add_notification_center`, `20261211000000_add_behavior_reports` (SQL: `docs/sql-yp-92b-behavior-reports.sql`).
-- **Lesson SQL phpMyAdmin (bug #1075, YP-90B)**: MySQL/MariaDB Infomaniak exige `PRIMARY KEY (id)` explicite déclaré avec la colonne `AUTO_INCREMENT` — un simple `INDEX` secondaire ne suffit pas. SQL corrigé fourni pour `notifications`, `notification_reads` (PK composite + unique + index user), `app_settings` + seed `academy_url`. Ordre: notifications → notification_reads → app_settings. Le même défaut existe dans la migration Prisma `20261210000000` (échouerait si `migrate deploy`) et dans `docs/sql-yp-92b-behavior-reports.sql` (`behavior_reports`) — correctif: ajouter `PRIMARY KEY (`id`)` après la ligne `id` AUTO_INCREMENT.
+- **Lesson SQL phpMyAdmin (bug #1075, YP-90B)**: MySQL/MariaDB Infomaniak exige `PRIMARY KEY (id)` explicite avec la colonne `AUTO_INCREMENT` (un `INDEX` secondaire ne suffit pas). SQL corrigé pour `notifications`, `notification_reads`, `app_settings`. Ordre: notifications → notification_reads → app_settings. Même défaut dans la migration Prisma `20261210000000` et dans `docs/sql-yp-92b-behavior-reports.sql` (`behavior_reports`).
+- **Lesson Prisma (YP-90B fix, schema-only)**: toute relation nommée (ex. `@relation("NotificationAuthor")`) doit porter le même nom des deux côtés. Côté `Notification.author` était nommé, côté `User.notifications` anonyme → erreurs miroir "missing opposite relation field". Correctif: `notifications Notification[] @relation("NotificationAuthor")` dans `User`. `@relation` est une annotation pure: aucune migration requise. Scope strict exigé: uniquement `schema.prisma`.
 - Schema lesson (YP-78A): verify `class_id` nullability per model — `Evaluation.class_id` non-nullable; Observations/Suivis/BehaviorReport nullable.
 - Passation convention (ref: `capability_reports`): export → réimport as active records (new owner/class) + copy into year archive; defensive `?? []` reads. Validated for behavior_reports.
 - Archiving: `StudentArchive.data` JSON additive keys (`behavior_reports` added); missing key → empty list.
@@ -39,7 +40,7 @@
 
 ## Open questions & assumptions
 
-- **Déploiement en cours (YP-90B)**: SQL notifications reçait le correctif #1075 — à rejouer sur Infomaniak dans l'ordre notifications → notification_reads → app_settings. Bloc `_prisma_migrations` précédent reste valable. Correctifs encore à appliquer/fournir: SQL `behavior_reports` (YP-92B, même lacune PK) et migration Prisma `20261210000000` (correction de fichier hors périmètre, en attente de validation utilisateur).
+- **Déploiement YP-90B**: bloqueur Prisma résolu (correction relation `"NotificationAuthor"`); à relancer. SQL notifications à rejouer sur Infomaniak avec correctif #1075 dans l'ordre notifications → notification_reads → app_settings. Correctifs en attente: SQL `behavior_reports` (YP-92B, lacune PK) et migration Prisma `20261210000000` (correction de fichier hors périmètre, en attente de validation utilisateur).
 - À vérifier en déploiement: YP-88C SQL exécuté (`SHOW COLUMNS FROM carnet_notes;`); lignes `_prisma_migrations`; `academy_url` seedé; tests fonctionnels à deux comptes (A propriétaire, B invité lecture puis écriture).
 - YP-90B: alias read-state untraceable (bell sans compteur persistant); notifications d'incident manuelles en V1; ~20 dernières affichées; les éditions ne re-notifient pas.
 - YP-89B: validation user requise pour fusion partage + `class_team_members`; droits de suppression invité en écriture en attente.
