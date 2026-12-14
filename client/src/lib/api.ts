@@ -2220,6 +2220,27 @@ export interface NotificationCenterSettings {
   academy_url: string;
 }
 
+// YP-93D : notification collaborative (une ligne par destinataire).
+// Champs renvoyés par GET /api/collaboration-notifications ; le contenu
+// (title/body) est générique côté serveur, sans donnée sensible.
+export interface CollaborationNotificationItem {
+  id: number;
+  recipient_user_id: number;
+  sender_user_id: number;
+  class_id: number;
+  student_id: number | null;
+  module: string;
+  record_id: number;
+  action: string;
+  title: string;
+  body: string;
+  link: string | null;
+  read_at: string | null;
+  created_at: string;
+  updated_at: string;
+  read?: boolean;
+}
+
 export interface NotificationInput {
   title?: string;
   message?: string;
@@ -2236,6 +2257,12 @@ export const notificationsApi = {
   markRead: (id: number) => request<{ ok: boolean }>(`/notifications/${id}/read`, { method: 'PUT' }),
   markAllRead: () => request<{ ok: boolean }>('/notifications/read-all', { method: 'PUT' }),
   getSettings: () => request<NotificationCenterSettings>('/notifications/settings'),
+
+  // YP-93D : notifications collaboratives (une ligne par destinataire).
+  // Source distincte des annonces administrateur ; fusion visuelle côté client.
+  listCollaborative: () => request<CollaborationNotificationItem[]>('/collaboration-notifications'),
+  markCollaborativeRead: (id: number) => request<{ ok: boolean }>(`/collaboration-notifications/${id}/read`, { method: 'PUT' }),
+  markAllCollaborativeRead: () => request<{ ok: boolean }>('/collaboration-notifications/read-all', { method: 'PUT' }),
 
   // Administration (réservée au rôle admin côté serveur)
   adminList: () => request<NotificationItem[]>('/notifications/admin/all'),
