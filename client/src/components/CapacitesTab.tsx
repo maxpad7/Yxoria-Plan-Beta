@@ -3,12 +3,13 @@ import { Plus, Pencil, Trash2, X, Loader2, FileText, FileDown, ArrowLeft } from 
 import { studentCapabilitiesApi, type StudentCapabilityReportItem } from '@/lib/api';
 import { TRANSVERSAL_CAPABILITIES, CAPABILITY_PREDEFINED_TEXTS } from '@/lib/transversal-capabilities';
 import { PDF_PRINT_FOOTER_CSS, pdfPrintFooterHtml, PDF_PAGE_MARGIN_BOTTOM } from '@/lib/pdf-footer';
+import NotifyColleaguesButton, { newNotifyIntention } from '@/components/NotifyColleaguesButton';
 import { highlightRecordCard } from '@/lib/deep-link';
 
 // YP-68 v2 : liste compacte des bilans, détail à la demande, filtre par semestre,
 // titre facultatif, exports PDF (bilan / semestre / historique complet).
 export default function CapacitesTab({
-  studentId, schoolYearId, studentName, onError, highlightRecordId,
+  studentId, schoolYearId, studentName, onError, highlightRecordId, studentClassId,
 }: {
   studentId: number;
   schoolYearId: number | null;
@@ -16,6 +17,9 @@ export default function CapacitesTab({
   onError: (msg: string) => void;
   // YP-93E1 : enregistrement ciblé par une notification collaborative.
   highlightRecordId?: number | null;
+  // YP-93F2 : classe réelle de l'élève (le bilan n'a pas de class_id propre —
+  // le serveur dérive et revérifie la classe à partir de l'élève).
+  studentClassId?: number | null;
 }) {
   const [reports, setReports] = useState<StudentCapabilityReportItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -32,6 +36,13 @@ export default function CapacitesTab({
   const [deletingId, setDeletingId] = useState<number | null>(null);
   const [openReportId, setOpenReportId] = useState<number | null>(null);
   const [exportModalOpen, setExportModalOpen] = useState(false);
+
+  // YP-93F2 : notification volontaire des collègues après sauvegarde confirmée.
+  // Le bilan n'a pas de class_id direct : c'est la classe de l'élève qui compte
+  // (le serveur la dérive et la revérifie — ne jamais en inventer une).
+  const [notifyTarget, setNotifyTarget] = useState<{ record_id: number; class_id: number | null } | null>(null);
+  const [notifyAction, setNotifyAction] = useState<'created' | 'updated'>('created');
+  const [notifyIntention, setNotifyIntention] = useState('');
 
   const loadReports = useCallback(async () => {
     setLoading(true);
@@ -123,9 +134,19 @@ export default function CapacitesTab({
         learning_strategies: texts.learning_strategies ?? '',
       };
       if (formOpen?.id) {
-        await studentCapabilitiesApi.update(formOpen.id, body);
+        const saved = await studentCapabilitiesApi.update(formOpen.id, body);
+        if (saved?.id) {
+          setNotifyTarget({ record_id: saved.id, class_id: studentClassId ?? null });
+          setNotifyAction('updated');
+          setNotifyIntention(newNotifyIntention());
+        }
       } else {
-        await studentCapabilitiesApi.create(body);
+        const saved = await studentCapabilitiesApi.create(body);
+        if (saved?.id) {
+          setNotifyTarget({ record_id: saved.id, class_id: studentClassId ?? null });
+          setNotifyAction('created');
+          setNotifyIntention(newNotifyIntention());
+        }
       }
       setFormOpen(null);
       await loadReports();
@@ -255,6 +276,17 @@ export default function CapacitesTab({
           </button>
         </div>
       </div>
+
+      {/* YP-93F2 : notification volontaire des collègues après sauvegarde */}
+      {notifyTarget && notifyIntention && (
+        <NotifyColleaguesButton
+          module="capability"
+          targets={[notifyTarget]}
+          action={notifyAction}
+          intentionId={notifyIntention}
+          onDismiss={() => setNotifyTarget(null)}
+        />
+      )}
 
       {/* Filtre par semestre (affichage uniquement) */}
       <div className="flex items-center gap-2">

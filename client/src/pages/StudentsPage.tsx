@@ -747,7 +747,7 @@ function StudentDossier({
             />
           )}
           {tab === 'capacites' && (
-            <CapacitesTab studentId={student.id} schoolYearId={schoolYearId} studentName={`${student.lastname} ${student.firstname}`} onError={onError} highlightRecordId={highlightRecordId} />
+            <CapacitesTab studentId={student.id} schoolYearId={schoolYearId} studentName={`${student.lastname} ${student.firstname}`} onError={onError} highlightRecordId={highlightRecordId} studentClassId={student.class_id ?? null} />
           )}
           {tab === 'comportement' && (
             <StudentBehaviorTab

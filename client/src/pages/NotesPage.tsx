@@ -22,6 +22,7 @@ import {
 } from '@/lib/api';
 import { useSchoolYear } from '@/lib/school-year-context';
 import { parseRecordId, DeepLinkBanner, highlightRecordCard, type DeepLinkStatus } from '@/lib/deep-link';
+import NotifyColleaguesButton, { newNotifyIntention } from '@/components/NotifyColleaguesButton';
 import { useNotesPref } from '@/lib/notes-preferences';
 import StudentAvatar from '@/components/StudentAvatar';
 import { OTHER_DISCIPLINE, DEFAULT_DISCIPLINES } from '@/lib/schedule-types';
@@ -138,6 +139,13 @@ export default function NotesPage() {
   // Modals
   const [modalOpen, setModalOpen] = useState(false);
   const [editingEval, setEditingEval] = useState<EvaluationItem | null>(null);
+
+  // YP-93F2 : notification volontaire des collègues après sauvegarde confirmée.
+  // Uniquement création de l'évaluation / modification de ses informations
+  // générales — jamais la saisie des notes (handleSaveGrades) ni les compensations.
+  const [notifyTarget, setNotifyTarget] = useState<{ record_id: number; class_id: number | null } | null>(null);
+  const [notifyAction, setNotifyAction] = useState<'created' | 'updated'>('created');
+  const [notifyIntention, setNotifyIntention] = useState('');
   const [modalPrefill, setModalPrefill] = useState<EvaluationModalPrefill | null>(null);
   const [deleteConfirm, setDeleteConfirm] = useState<number | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -515,10 +523,22 @@ export default function NotesPage() {
         const existingGrades = editingEval.grades ?? [];
         const norm = { ...updated, grades: updated.grades ?? existingGrades } as EvaluationItem;
         setEvaluations((prev) => prev.map((e) => (e.id === norm.id ? norm : e)));
+        // YP-93F2 : modification des informations générales → action 'updated'.
+        if (updated?.id) {
+          setNotifyTarget({ record_id: updated.id, class_id: updated.class_id ?? body.class_id });
+          setNotifyAction('updated');
+          setNotifyIntention(newNotifyIntention());
+        }
       } else {
         const created = await evaluationsApi.create({ ...body, school_year_id: activeYearId ?? null });
         const norm = { ...created, grades: created.grades ?? [] } as EvaluationItem;
         setEvaluations((prev) => [norm, ...prev]);
+        // YP-93F2 : création confirmée → action 'created'.
+        if (created?.id) {
+          setNotifyTarget({ record_id: created.id, class_id: created.class_id ?? body.class_id });
+          setNotifyAction('created');
+          setNotifyIntention(newNotifyIntention());
+        }
       }
       setModalOpen(false);
       setEditingEval(null);
@@ -789,6 +809,16 @@ export default function NotesPage() {
       }
     >
       <DeepLinkBanner status={deepLinkStatus} />
+      {/* YP-93F2 : notification volontaire des collègues après sauvegarde */}
+      {notifyTarget && notifyIntention && (
+        <NotifyColleaguesButton
+          module="evaluation"
+          targets={[notifyTarget]}
+          action={notifyAction}
+          intentionId={notifyIntention}
+          onDismiss={() => setNotifyTarget(null)}
+        />
+      )}
       {error && (
         <div className="mb-6 rounded-xl border border-danger-200 bg-danger-50 px-4 py-3 text-sm text-danger-700">
           {error}

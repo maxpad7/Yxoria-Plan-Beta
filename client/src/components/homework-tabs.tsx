@@ -12,6 +12,7 @@ import {
 } from '@/lib/api';
 import { DEFAULT_DISCIPLINES, OTHER_DISCIPLINE } from '@/lib/schedule-types';
 import ConfirmDialog from '@/components/ConfirmDialog';
+import NotifyColleaguesButton, { newNotifyIntention } from '@/components/NotifyColleaguesButton';
 import { PDF_PRINT_FOOTER_CSS, pdfPrintFooterHtml, PDF_PAGE_MARGIN_BOTTOM } from '@/lib/pdf-footer';
 
 const HOMEWORK_DAYS = ['Lundi', 'Mardi', 'Mercredi', 'Jeudi', 'Vendredi'] as const;
@@ -202,6 +203,13 @@ export function FicheTab(props: FicheTabProps) {
   const [ficheOptions, setFicheOptions] = useState<FicheOptionsState>(defaultFicheOptions);
   const [optionsLoaded, setOptionsLoaded] = useState(false);
 
+  // YP-93F2 : notification volontaire des collègues après sauvegarde confirmée.
+  // Liée au devoir précis créé/modifié (ID confirmé), jamais à la classe/semaine
+  // seuls ; les différenciations ne déclenchent rien (flux saveOverride etc.).
+  const [notifyTarget, setNotifyTarget] = useState<{ record_id: number; class_id: number | null } | null>(null);
+  const [notifyAction, setNotifyAction] = useState<'created' | 'updated'>('created');
+  const [notifyIntention, setNotifyIntention] = useState('');
+
   const weekStartStr = formatDate(weekStart);
 
   // Group homeworks by day
@@ -288,9 +296,20 @@ export function FicheTab(props: FicheTabProps) {
         tracking: editingHw?.tracking ?? [],
         carried_over: editingHw?.carried_over ?? false,
       };
-      if (editingHw) await homeworkApi.update(editingHw.id, body);
-      else await homeworkApi.create(body);
+      let saved: HomeworkItem | undefined;
+      if (editingHw) {
+        saved = await homeworkApi.update(editingHw.id, body);
+      } else {
+        saved = await homeworkApi.create(body);
+      }
       setModalOpen(false);
+      // YP-93F2 : offre de notification UNIQUEMENT après confirmation serveur,
+      // liée au devoir réellement enregistré (ID retourné par l'API).
+      if (saved?.id) {
+        setNotifyTarget({ record_id: saved.id, class_id: saved.class_id ?? selectedClassId });
+        setNotifyAction(editingHw ? 'updated' : 'created');
+        setNotifyIntention(newNotifyIntention());
+      }
       await loadHomeworks();
     } catch { /* ignore */ } finally { setSaving(false); }
   }
@@ -452,6 +471,17 @@ export function FicheTab(props: FicheTabProps) {
             )}
           </div>
         </div>
+      )}
+
+      {/* YP-93F2 : notification volontaire des collègues après sauvegarde */}
+      {notifyTarget && notifyIntention && (
+        <NotifyColleaguesButton
+          module="homework"
+          targets={[notifyTarget]}
+          action={notifyAction}
+          intentionId={notifyIntention}
+          onDismiss={() => setNotifyTarget(null)}
+        />
       )}
 
       {/* Delete confirmation (YP-05) */}

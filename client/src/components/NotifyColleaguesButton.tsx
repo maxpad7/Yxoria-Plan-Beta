@@ -2,9 +2,16 @@ import { useEffect, useRef, useState } from 'react';
 import { AlertCircle, Bell, CheckCircle2, Loader2, X } from 'lucide-react';
 import { notificationsApi } from '@/lib/api';
 
-// YP-93F1 : bouton « Notifier mes collègues » — action volontaire, jamais
+// YP-93F1/F2 : bouton « Notifier mes collègues » — action volontaire, jamais
 // automatique, toujours liée à des enregistrements précis (IDs confirmés).
-export type CollabNotifyModule = 'observation' | 'tracking' | 'absence';
+export type CollabNotifyModule =
+  | 'observation'
+  | 'tracking'
+  | 'absence'
+  | 'homework'
+  | 'evaluation'
+  | 'capability'
+  | 'behavior';
 
 export interface NotifyTarget {
   record_id: number;
@@ -18,6 +25,10 @@ interface NotifyColleaguesButtonProps {
   // Identifiant d'intention : change à chaque sauvegarde → nouvelles clés
   // d'idempotence (une clé par intention, conservée en cas d'erreur réseau).
   intentionId: string;
+  // Classes réellement autorisées en écriture par l'utilisateur (YP-93F2 :
+  // n'apparaît pas sur les classes non gérées — lectures/alias restent refusés
+  // côté serveur de toute façon).
+  canManage?: boolean;
   onDismiss: () => void;
 }
 
@@ -36,7 +47,7 @@ export function newNotifyIntention(): string {
   return generateKey();
 }
 
-export default function NotifyColleaguesButton({ module, targets, action, intentionId, onDismiss }: NotifyColleaguesButtonProps) {
+export default function NotifyColleaguesButton({ module, targets, action, intentionId, canManage = true, onDismiss }: NotifyColleaguesButtonProps) {
   const [phase, setPhase] = useState<Phase>('idle');
   const [message, setMessage] = useState('');
   const keysRef = useRef<Map<number, string>>(new Map());
@@ -50,6 +61,7 @@ export default function NotifyColleaguesButton({ module, targets, action, intent
   }, [intentionId]);
 
   // class_id NULL = donnée personnelle → jamais notifiable (le serveur refuse aussi).
+  if (!canManage) return null;
   if (targets.length === 0 || targets.some((t) => !t.class_id || !Number.isInteger(t.record_id) || t.record_id <= 0)) return null;
 
   async function send() {

@@ -16,6 +16,7 @@ import { useSchoolYear } from '@/lib/school-year-context';
 import ConfirmDialog from '@/components/ConfirmDialog';
 import { highlightRecordCard } from '@/lib/deep-link';
 import { PDF_PRINT_FOOTER_CSS, pdfPrintFooterHtml, PDF_PAGE_MARGIN_BOTTOM } from '@/lib/pdf-footer';
+import NotifyColleaguesButton, { newNotifyIntention } from '@/components/NotifyColleaguesButton';
 
 interface StudentBehaviorTabProps {
   studentId: number;
@@ -97,6 +98,13 @@ export default function StudentBehaviorTab({ studentId, studentName, className, 
   const [deleteTarget, setDeleteTarget] = useState<BehaviorReportItem | null>(null);
   const [deleting, setDeleting] = useState(false);
 
+  // YP-93F2 : notification volontaire des collègues après sauvegarde confirmée.
+  // Le class_id transmis est celui du bilan réellement enregistré ;
+  // le serveur le revérifie (élément → classe → visibilité → droits).
+  const [notifyTarget, setNotifyTarget] = useState<{ record_id: number; class_id: number | null } | null>(null);
+  const [notifyAction, setNotifyAction] = useState<'created' | 'updated'>('created');
+  const [notifyIntention, setNotifyIntention] = useState('');
+
   const load = useCallback(async () => {
     setLoading(true);
     try {
@@ -174,15 +182,16 @@ export default function StudentBehaviorTab({ studentId, studentName, className, 
     setSaving(true);
     try {
       const author = user ? `${user.firstname} ${user.lastname}` : '';
+      let savedReport: BehaviorReportItem | undefined;
       if (editingId !== null) {
-        await behaviorReportsApi.update(editingId, {
+        savedReport = await behaviorReportsApi.update(editingId, {
           report_date: formDate,
           type: formType,
           content: formContent,
           important_for_replacement: formImportant,
         });
       } else {
-        await behaviorReportsApi.create({
+        savedReport = await behaviorReportsApi.create({
           student_id: studentId,
           report_date: formDate,
           type: formType,
@@ -193,6 +202,13 @@ export default function StudentBehaviorTab({ studentId, studentName, className, 
         });
       }
       closeForm();
+      // YP-93F2 : offre de notification UNIQUEMENT après confirmation serveur.
+      // Aucun contenu du bilan n'est transmis — module + id + classe seulement.
+      if (savedReport?.id) {
+        setNotifyTarget({ record_id: savedReport.id, class_id: savedReport.class_id ?? null });
+        setNotifyAction(editingId !== null ? 'updated' : 'created');
+        setNotifyIntention(newNotifyIntention());
+      }
       await load();
     } catch (err) {
       onError(err instanceof Error ? err.message : 'Erreur lors de l\'enregistrement');
@@ -301,6 +317,17 @@ export default function StudentBehaviorTab({ studentId, studentName, className, 
           </button>
         )}
       </div>
+
+      {/* YP-93F2 : notification volontaire des collègues après sauvegarde */}
+      {notifyTarget && notifyIntention && (
+        <NotifyColleaguesButton
+          module="behavior"
+          targets={[notifyTarget]}
+          action={notifyAction}
+          intentionId={notifyIntention}
+          onDismiss={() => setNotifyTarget(null)}
+        />
+      )}
 
       {/* Filtres cumulables : texte, dates, type */}
       <div className="flex flex-wrap items-end gap-3 rounded-2xl border border-slate-200 bg-white p-3 shadow-sm">
