@@ -21,6 +21,7 @@ import {
   COMPENSATION_MEASURES, hasActiveMeasures, compensationSummary,
 } from '@/lib/api';
 import { useSchoolYear } from '@/lib/school-year-context';
+import { parseRecordId, DeepLinkBanner, highlightRecordCard, type DeepLinkStatus } from '@/lib/deep-link';
 import { useNotesPref } from '@/lib/notes-preferences';
 import StudentAvatar from '@/components/StudentAvatar';
 import { OTHER_DISCIPLINE, DEFAULT_DISCIPLINES } from '@/lib/schedule-types';
@@ -148,6 +149,9 @@ export default function NotesPage() {
 
   const [searchParams, setSearchParams] = useSearchParams();
 
+  // YP-93E2 : état du deep-link notification → évaluation exacte (?eval=<id>).
+  const [deepLinkStatus, setDeepLinkStatus] = useState<DeepLinkStatus>('ok');
+
   const loadClasses = useCallback(async () => {
     try {
       const data = await classesApi.list(activeYearId ?? undefined);
@@ -182,15 +186,28 @@ export default function NotesPage() {
 
   useRefreshOnFocus(loadEvaluations);
 
-  // Deep link from the dashboard widget: /evaluations?eval=<id> opens grade entry directly.
+  // Deep link from the dashboard widget or a collaborative notification:
+  // /notes?eval=<id> opens grade entry directly. YP-93E2 : messages explicites
+  // (invalide / supprimé) via les helpers partagés deep-link.
   useEffect(() => {
     const evalParam = searchParams.get('eval');
     if (!evalParam || loading || evaluations.length === 0) return;
-    const ev = evaluations.find((e) => e.id === Number(evalParam));
+    const parsed = parseRecordId(evalParam);
+    if (parsed.id === null) {
+      setDeepLinkStatus('invalid');
+      setSearchParams({}, { replace: true });
+      return;
+    }
+    const ev = evaluations.find((e) => e.id === parsed.id);
     if (ev) {
       setSelectedClassId(ev.class_id);
       handleSelectDiscipline(displayDiscipline(ev.discipline, ev.custom_discipline));
       openGradeEntry(ev);
+      highlightRecordCard(parsed.id);
+    } else {
+      // L'évaluation n'existe plus ou n'est pas visible pour le lecteur
+      // (filtre serveur) — même message, jamais d'indice de plus.
+      setDeepLinkStatus('missing');
     }
     setSearchParams({}, { replace: true });
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -771,6 +788,7 @@ export default function NotesPage() {
         </div>
       }
     >
+      <DeepLinkBanner status={deepLinkStatus} />
       {error && (
         <div className="mb-6 rounded-xl border border-danger-200 bg-danger-50 px-4 py-3 text-sm text-danger-700">
           {error}

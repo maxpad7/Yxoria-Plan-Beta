@@ -1,17 +1,18 @@
-import { useState, useEffect, useCallback, useMemo } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import {
   BookCheck, Check, CheckCheck, XCircle, FileDown, Pencil as PencilIcon,
 } from 'lucide-react';
 import AppLayout from '@/components/AppLayout';
 import { useSchoolYear } from '@/lib/school-year-context';
+import { parseRecordId, DeepLinkBanner, highlightRecordCard, type DeepLinkStatus } from '@/lib/deep-link';
 import {
   homeworkApi, classesApi, studentsApi,
   type HomeworkItem, type ClassItem, type StudentItem,
 } from '@/lib/api';
 import {
   FicheTab, DiffTab,
-  getNextWeekMonday, addDays, formatDate, HOMEWORK_DAYS, HOMEWORK_TYPES,
+  getNextWeekMonday, addDays, formatDate, getWeekStartFromDate, HOMEWORK_DAYS, HOMEWORK_TYPES,
 } from '@/components/homework-tabs';
 import { useRefreshOnFocus } from '@/lib/use-refresh-on-focus';
 
@@ -19,7 +20,7 @@ type Tab = 'fiche' | 'differenciation' | 'suivi';
 
 export default function HomeworkPage() {
   const { activeYearId, schoolYears } = useSchoolYear();
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
 
   const [classes, setClasses] = useState<ClassItem[]>([]);
   const [students, setStudents] = useState<StudentItem[]>([]);
@@ -29,12 +30,26 @@ export default function HomeworkPage() {
   const [tab, setTab] = useState<Tab>('fiche');
   const [loading, setLoading] = useState(true);
 
+  // YP-93E2 : deep-link notification → devoir exact (classe + semaine réelle + record_id).
+  const deepLink = useMemo(() => ({
+    cls: parseRecordId(searchParams.get('class')),
+    week: searchParams.get('week'),
+    record: parseRecordId(searchParams.get('record_id')),
+  }), [searchParams]);
+  const deepLinkActive = deepLink.cls.id !== null && deepLink.record.id !== null;
+  const deepLinkConsumedRef = useRef(false);
+  const initialClassAppliedRef = useRef(false);
+  const [deepLinkStatus, setDeepLinkStatus] = useState<DeepLinkStatus>('ok');
+
   const weekStartStr = formatDate(weekStart);
   const activeYear = schoolYears.find((y) => y.id === activeYearId) ?? null;
   const selectedClassName = classes.find((c) => c.id === selectedClassId)?.name ?? '';
 
   // Load classes
   const loadClasses = useCallback(async () => {
+    // En deep-link : ne pas préselectionner une classe de l'année du lecteur (YP-86J),
+    // la classe du devoir est imposée par l'effet deep-link.
+    if (deepLinkActive) { setLoading(false); return; }
     try {
       const data = await classesApi.list(activeYearId ?? undefined);
       setClasses(data);
@@ -48,7 +63,7 @@ export default function HomeworkPage() {
         setSelectedClassId(primary ? primary.id : data[0].id);
       }
     } catch { setClasses([]); }
-  }, [activeYearId, searchParams, selectedClassId]);
+  }, [activeYearId, searchParams, selectedClassId, deepLinkActive]);
 
   const loadStudents = useCallback(async () => {
     if (!selectedClassId) { setStudents([]); return; }
@@ -60,6 +75,16 @@ export default function HomeworkPage() {
     // Ne plus exiger activeYearId : un devoir créé sans année active (school_year_id null)
     // doit rester visible ; on filtre sur l'année seulement si elle est définie.
     if (!selectedClassId) { setHomeworks([]); setLoading(false); return; }
+    // En deep-link : ne pas filtrer par l'année du lecteur (YP-86J).
+    if (deepLinkActive) {
+      setLoading(true);
+      try {
+        const data = await homeworkApi.list({ class_id: selectedClassId, week_start: weekStartStr });
+        setHomeworks(data);
+      } catch { setHomeworks([]); }
+      finally { setLoading(false); }
+      return;
+    }
     setLoading(true);
     try {
       const data = await homeworkApi.list({
@@ -70,11 +95,62 @@ export default function HomeworkPage() {
       setHomeworks(data);
     } catch { setHomeworks([]); }
     finally { setLoading(false); }
-  }, [selectedClassId, activeYearId, weekStartStr]);
+  }, [selectedClassId, activeYearId, weekStartStr, deepLinkActive]);
 
   useEffect(() => { loadClasses(); }, [loadClasses]);
   useEffect(() => { loadStudents(); }, [loadStudents]);
   useEffect(() => { loadHomeworks(); }, [loadHomeworks]);
+
+  // YP-93E2 : effet deep-link unique — classe, semaine réelle du devoir, puis
+  // vérification de l'enregistrement dans la charge filtrée côté serveur.
+  useEffect(() => {
+    if (deepLinkConsumedRef.current) return;
+    // Paramètres invalides (ids non numériques, semaine absente) → message explicite.
+    if (searchParams.get('class') !== null && deepLink.cls.id === null) {
+      deepLinkConsumedRef.current = true;
+      setDeepLinkStatus('invalid');
+      setSearchParams({}, { replace: true });
+      return;
+    }
+    if (searchParams.get('record_id') !== null && deepLink.record.id === null) {
+      deepLinkConsumedRef.current = true;
+      setDeepLinkStatus('invalid');
+      setSearchParams({}, { replace: true });
+      return;
+    }
+    if (!deepLinkActive) return;
+    const weekParam = deepLink.week;
+    if (!weekParam || Number.isNaN(getWeekStartFromDate(weekParam).getTime())) {
+      deepLinkConsumedRef.current = true;
+      setDeepLinkStatus('invalid');
+      setSearchParams({}, { replace: true });
+      return;
+    }
+    // Attendre la fin réelle du chargement (pas de délai fixe, §15).
+    if (loading) return;
+    deepLinkConsumedRef.current = true;
+    setSelectedClassId(deepLink.cls.id);
+    setWeekStart(getWeekStartFromDate(weekParam));
+    const targetId = deepLink.record.id as number;
+    // Vérification différée : la liste de devoirs de la classe/semaine ciblées
+    // est rechargée par les effets ci-dessus ; on vérifie dedans (serveur = autorité).
+    const check = async () => {
+      try {
+        const data = await homeworkApi.list({ class_id: deepLink.cls.id as number, week_start: formatDate(getWeekStartFromDate(weekParam)) });
+        const found = data.some((h) => h.id === targetId);
+        if (found) {
+          setDeepLinkStatus('ok');
+          highlightRecordCard(targetId);
+        } else {
+          setDeepLinkStatus('missing');
+        }
+      } catch {
+        setDeepLinkStatus('revoked');
+      }
+    };
+    check();
+    setSearchParams({}, { replace: true });
+  }, [deepLink, deepLinkActive, loading, searchParams, setSearchParams]);
 
   useRefreshOnFocus(() => {
     loadClasses();
@@ -126,6 +202,7 @@ export default function HomeworkPage() {
       title="Devoirs"
       subtitle="Préparez la fiche de devoirs de la semaine"
     >
+      <DeepLinkBanner status={deepLinkStatus} />
       {/* Tabs */}
       <div className="mb-6 flex gap-1 border-b border-slate-200">
         <button onClick={() => setTab('fiche')}

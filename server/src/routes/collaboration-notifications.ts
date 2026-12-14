@@ -94,6 +94,8 @@ interface NotifyBody {
 
 interface RecordCheck {
   studentId: number | null;
+  // YP-93E2 : semaine réelle de l'enregistrement (devoirs) pour le deep-link.
+  weekStart?: string | null;
 }
 
 /**
@@ -111,7 +113,7 @@ async function verifyRecord(
     case 'homework': {
       const r = await p.homework.findUnique({ where: { id: recordId } });
       if (!r || r.class_id !== classId) return null;
-      return { studentId: null };
+      return { studentId: null, weekStart: r.week_start };
     }
     case 'evaluation': {
       const r = await p.evaluation.findUnique({ where: { id: recordId } });
@@ -260,7 +262,7 @@ router.post('/', async (req: AuthedRequest, res: Response) => {
     }
 
     const template = action === 'updated' ? UPDATED_TEMPLATES[moduleValue] : NOTIFICATION_TEMPLATES[moduleValue];
-    const link = buildLink(moduleValue, recordId, classId, check.studentId);
+    const link = buildLink(moduleValue, recordId, classId, check.studentId, check.weekStart);
 
     await (prisma as any).collaborationNotification.createMany({
       data: recipients.map((recipientId: number) => ({
@@ -285,12 +287,14 @@ router.post('/', async (req: AuthedRequest, res: Response) => {
   }
 });
 
-function buildLink(module: CollabModule, recordId: number, classId: number, studentId: number | null): string {
-  // YP-93E1 : deep-links précis (record_id) pour les 5 modules centrés sur l'élève ;
-  // les autres modules gardent leurs liens de base (YP-93E2/E3, YP-93F).
+function buildLink(module: CollabModule, recordId: number, classId: number, studentId: number | null, weekStart?: string | null): string {
+  // YP-93E1 : deep-links précis (record_id) pour les 5 modules centrés sur l'élève.
+  // YP-93E2 : devoirs (classe + semaine réelle + enregistrement) et évaluations (id exact).
   switch (module) {
     case 'homework':
-      return `/devoirs?class=${classId}`;
+      return weekStart
+        ? `/devoirs?class=${classId}&week=${weekStart}&record_id=${recordId}`
+        : `/devoirs?class=${classId}&record_id=${recordId}`;
     case 'evaluation':
       return `/notes?eval=${recordId}`;
     case 'observation':

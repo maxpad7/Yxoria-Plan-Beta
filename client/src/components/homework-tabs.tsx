@@ -384,7 +384,7 @@ export function FicheTab(props: FicheTabProps) {
                         const typeInfo = HOMEWORK_TYPES.find((t) => t.value === hw.homework_type);
                         const TypeIcon = typeInfo?.icon ?? PencilIcon;
                         return (
-                          <div key={hw.id} className="group rounded-lg p-3 cursor-pointer transition hover:shadow-md"
+                          <div key={hw.id} data-record-id={hw.id} className="group rounded-lg p-3 cursor-pointer transition hover:shadow-md"
                             style={{ backgroundColor: hw.bg_color, border: `2px solid ${hw.border_color}` }}
                             onClick={() => openEditHomework(hw)}>
                             <div className="flex items-center justify-between mb-1">
@@ -915,7 +915,7 @@ export function DiffTab(props: DiffTabProps) {
                       const override = getOverride(hw.id);
                       const isHidden = override?.is_hidden;
                       return (
-                        <div key={hw.id} className="group rounded-lg p-3 transition hover:shadow-md relative"
+                        <div key={hw.id} data-record-id={hw.id} className="group rounded-lg p-3 transition hover:shadow-md relative"
                           style={{ backgroundColor: hw.bg_color, border: `2px solid ${hw.border_color}`, opacity: isHidden ? 0.4 : 1 }}>
                           {isHidden && (
                             <div className="absolute inset-0 flex items-center justify-center">
