@@ -219,15 +219,19 @@ router.post('/', async (req: AuthedRequest, res: Response) => {
       return res.status(400).json({ error: 'Identifiants invalides' });
     }
 
-    // Anti-doublon (double-clic) : clé d'idempotence facultative. Une même
-    // clé renvoie la réponse d'origine sans recréer ; une nouvelle clé
-    // (re-notification ultérieure du même enregistrement) reste autorisée.
+    // YP-93H : cohérence d'intention. La clé identifie une intention d'envoi ;
+    // elle ne doit jamais être réutilisée pour une AUTRE opération (module,
+    // record ou action différents) — refus explicite plutôt qu'une réponse
+    // idempotente trompeuse. Une même opération répétée → already_sent.
     const idempotencyKey = typeof body.idempotency_key === 'string' ? body.idempotency_key.slice(0, 100) : '';
     if (idempotencyKey) {
-      const existing = await (prisma as any).collaborationNotification.findFirst({
-        where: { sender_user_id: senderUserId, module: moduleValue, record_id: recordId, idempotency_key: idempotencyKey } as never,
+      const reused = await (prisma as any).collaborationNotification.findFirst({
+        where: { sender_user_id: senderUserId, idempotency_key: idempotencyKey } as never,
       });
-      if (existing) {
+      if (reused && (reused.module !== moduleValue || reused.record_id !== recordId || reused.action !== action)) {
+        return res.status(409).json({ error: "Clé d'idempotence déjà utilisée pour une autre notification" });
+      }
+      if (reused) {
         return res.json({ created: 0, already_sent: true });
       }
     }
@@ -264,23 +268,47 @@ router.post('/', async (req: AuthedRequest, res: Response) => {
     const template = action === 'updated' ? UPDATED_TEMPLATES[moduleValue] : NOTIFICATION_TEMPLATES[moduleValue];
     const link = buildLink(moduleValue, recordId, classId, check.studentId, check.weekStart);
 
-    await (prisma as any).collaborationNotification.createMany({
-      data: recipients.map((recipientId: number) => ({
-        recipient_user_id: recipientId,
-        sender_user_id: senderUserId,
-        class_id: classId,
-        student_id: check.studentId,
-        module: moduleValue,
-        record_id: recordId,
-        action,
-        title: template.title,
-        body: template.body,
-        link,
-        idempotency_key: idempotencyKey || null,
-      })) as never,
-    });
-
-    return res.status(201).json({ created: recipients.length, recipients });
+    // YP-93H : insertion atomique. La contrainte unique MySQL
+    // (sender_user_id, recipient_user_id, idempotency_key) garantit qu'une
+    // même intention ne crée qu'une ligne par destinataire, même si deux
+    // requêtes portant la même clé passent simultanément le contrôle
+    // applicatif ci-dessus (course). La transaction évite tout envoi partiel
+    // entre destinataires.
+    try {
+      await (prisma as any).$transaction(
+        (prisma as any).collaborationNotification.createMany({
+          data: recipients.map((recipientId: number) => ({
+            recipient_user_id: recipientId,
+            sender_user_id: senderUserId,
+            class_id: classId,
+            student_id: check.studentId,
+            module: moduleValue,
+            record_id: recordId,
+            action,
+            title: template.title,
+            body: template.body,
+            link,
+            idempotency_key: idempotencyKey || null,
+          })) as never,
+        }),
+      );
+      return res.status(201).json({ created: recipients.length, recipients });
+    } catch (txErr) {
+      // Course perdue contre une requête simultanée portant la même clé :
+      // les notifications de cette intention existent déjà (vérifié en base
+      // avant d'annoncer already_sent — jamais sans preuve réelle).
+      // Code lu par typage canard pour couvrir aussi le client mémoire.
+      const errCode = (txErr as { code?: string } | null)?.code;
+      if (errCode === 'P2002' && idempotencyKey) {
+        const alreadyThere = await (prisma as any).collaborationNotification.findFirst({
+          where: { sender_user_id: senderUserId, module: moduleValue, record_id: recordId, idempotency_key: idempotencyKey } as never,
+        });
+        if (alreadyThere) {
+          return res.json({ created: 0, already_sent: true });
+        }
+      }
+      throw txErr;
+    }
   } catch (err) {
     console.error('Create collaboration notification error:', err);
     return res.status(500).json({ error: 'Erreur serveur' });

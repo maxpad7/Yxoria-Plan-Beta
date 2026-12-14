@@ -2210,6 +2210,20 @@ class MemoryCollaborationNotificationModel {
   }
 
   async create({ data }: { data: Omit<CollaborationNotificationRecord, 'id' | 'created_at' | 'updated_at'> }): Promise<CollaborationNotificationRecord> {
+    // YP-93H : reflète la contrainte unique MySQL (sender, recipient,
+    // idempotency_key). Plusieurs clés NULL coexistent (comportement MySQL).
+    if (data.idempotency_key !== null && data.idempotency_key !== undefined) {
+      const dup = Array.from(this.records.values()).find(
+        (r) => r.sender_user_id === data.sender_user_id
+          && r.recipient_user_id === data.recipient_user_id
+          && r.idempotency_key === data.idempotency_key,
+      );
+      if (dup) {
+        const err = new Error('Unique constraint failed') as Error & { code?: string };
+        err.code = 'P2002';
+        throw err;
+      }
+    }
     const id = this.nextId++;
     const now = new Date();
     const record: CollaborationNotificationRecord = { id, ...data, created_at: now, updated_at: now };
@@ -2218,8 +2232,27 @@ class MemoryCollaborationNotificationModel {
   }
 
   async createMany({ data }: { data: Omit<CollaborationNotificationRecord, 'id' | 'created_at' | 'updated_at'>[] }): Promise<{ count: number }> {
+    // YP-93H : transaction sémantique — validation complète AVANT insertion,
+    // puis insertion en une passe synchrone. Un doublon d'intention rejette
+    // tout l'appel (aucun envoi partiel), comme MySQL avec $transaction.
     for (const item of data) {
-      await this.create({ data: item });
+      if (item.idempotency_key !== null && item.idempotency_key !== undefined) {
+        const dup = Array.from(this.records.values()).find(
+          (r) => r.sender_user_id === item.sender_user_id
+            && r.recipient_user_id === item.recipient_user_id
+            && r.idempotency_key === item.idempotency_key,
+        );
+        if (dup) {
+          const err = new Error('Unique constraint failed') as Error & { code?: string };
+          err.code = 'P2002';
+          throw err;
+        }
+      }
+    }
+    const now = new Date();
+    for (const item of data) {
+      const record: CollaborationNotificationRecord = { id: this.nextId++, ...item, created_at: now, updated_at: now };
+      this.records.set(record.id, record);
     }
     return { count: data.length };
   }
@@ -3842,6 +3875,11 @@ export interface MemoryPrismaClient {
   schoolYear: MemorySchoolYearModel;
   $connect: () => Promise<void>;
   $disconnect: () => Promise<void>;
+  // YP-93H : sémantique transactionnelle minimale pour la route des
+  // notifications collaboratives. Les modèles mémoire valident déjà la
+  // contrainte unique AVANT d'écrire (pas d'envoi partiel) ; l'exécution
+  // séquentielle ici est donc équivalente pour ce cas d'usage.
+  $transaction: <T>(operations: T | Promise<T> | (T | Promise<T>)[]) => Promise<T[]>;
   observation: MemoryObservationModel;
   absence: MemoryAbsenceModel;
   homework: MemoryHomeworkModel;
@@ -3930,5 +3968,9 @@ export function createMemoryClient(): MemoryPrismaClient {
     appSetting: new MemoryAppSettingModel(),
     $connect: async () => {},
     $disconnect: async () => {},
+    $transaction: async <T,>(ops: T | Promise<T> | (T | Promise<T>)[]): Promise<T[]> => {
+      const list = Array.isArray(ops) ? ops : [ops];
+      return Promise.all(list.map((op) => Promise.resolve(op)));
+    },
   };
 }

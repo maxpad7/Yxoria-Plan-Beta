@@ -25,6 +25,7 @@ CREATE TABLE IF NOT EXISTS `collaboration_notifications` (
   `updated_at` DATETIME(3) NOT NULL,
 
   PRIMARY KEY (`id`),
+  UNIQUE INDEX `collab_notifications_intent_unique` (`sender_user_id`, `recipient_user_id`, `idempotency_key`),
   INDEX `collaboration_notifications_recipient_user_id_read_at_idx`(`recipient_user_id`, `read_at`),
   INDEX `collaboration_notifications_recipient_user_id_created_at_idx`(`recipient_user_id`, `created_at`),
   INDEX `collaboration_notifications_class_id_idx`(`class_id`),
@@ -41,7 +42,8 @@ CREATE TABLE IF NOT EXISTS `collaboration_notifications` (
 
 -- ─────────────────────────────────────────────────────────────────────
 -- Vérifications après exécution (les 4 requêtes doivent refléter la
--- structure ci-dessus, notamment PRIMARY sur id et 4 index secondaires) :
+-- structure ci-dessus, notamment PRIMARY sur id, l'index UNIQUE
+-- collab_notifications_intent_unique et 4 index secondaires) :
 
 -- SHOW COLUMNS FROM collaboration_notifications;
 -- SHOW INDEX FROM collaboration_notifications;

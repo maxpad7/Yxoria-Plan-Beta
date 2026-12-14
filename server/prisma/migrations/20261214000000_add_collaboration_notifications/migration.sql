@@ -32,6 +32,7 @@ CREATE TABLE `collaboration_notifications` (
   `updated_at` DATETIME(3) NOT NULL,
 
   PRIMARY KEY (`id`),
+  UNIQUE INDEX `collab_notifications_intent_unique` (`sender_user_id`, `recipient_user_id`, `idempotency_key`),
   INDEX `collaboration_notifications_recipient_user_id_read_at_idx`(`recipient_user_id`, `read_at`),
   INDEX `collaboration_notifications_recipient_user_id_created_at_idx`(`recipient_user_id`, `created_at`),
   INDEX `collaboration_notifications_class_id_idx`(`class_id`),

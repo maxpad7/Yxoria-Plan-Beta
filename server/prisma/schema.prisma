@@ -999,5 +999,12 @@ model CollaborationNotification {
   @@index([recipient_user_id, created_at])
   @@index([class_id])
   @@index([module, record_id])
+  // YP-93H : garantie atomique d'idempotence. Une même intention (même clé)
+  // ne peut créer qu'une ligne par destinataire, même en requêtes simultanées
+  // (course détectée par MySQL, gérée en P2002 côté route). Une clé NULL
+  // (aucune clé) n'est jamais considérée comme un doublon — comportement
+  // MySQL : plusieurs NULL coexistent dans un index unique. Une nouvelle
+  // intention (nouvelle clé) reste toujours autorisée.
+  @@unique([sender_user_id, recipient_user_id, idempotency_key], map: "collab_notifications_intent_unique")
   @@map("collaboration_notifications")
 }
