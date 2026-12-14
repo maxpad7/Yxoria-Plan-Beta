@@ -31,8 +31,13 @@ export default function NotificationCenter() {
   const [academyUrl, setAcademyUrl] = useState('https://academy.yxoria.ch');
   const [loading, setLoading] = useState(false);
   const panelRef = useRef<HTMLDivElement>(null);
+  const inFlightRef = useRef(false);
 
   const refresh = useCallback(async () => {
+    // Garde anti-concurrence : jamais deux requêtes simultanées
+    // (montage + interval + visibilitychange peuvent se chevaucher).
+    if (inFlightRef.current) return;
+    inFlightRef.current = true;
     try {
       const [items, settings] = await Promise.all([
         notificationsApi.list(),
@@ -41,16 +46,37 @@ export default function NotificationCenter() {
       setNotifications(items);
       if (settings?.academy_url) setAcademyUrl(settings.academy_url);
     } catch {
-      // En cas d'erreur, le panneau reste accessible avec l'URL par défaut.
+      // En cas d'erreur, l'état courant est conservé (cloche et panneau restent cohérents).
     } finally {
+      inFlightRef.current = false;
       setLoading(false);
     }
   }, []);
 
-  // Chargement initial + à chaque ouverture du panneau.
+  // Chargement initial.
   useEffect(() => {
     setLoading(true);
     refresh();
+  }, [refresh]);
+
+  // Rafraîchissement périodique : la cloche réagit sans ouvrir le panneau.
+  // Appel sauté quand l'onglet est masqué (pas d'appel inutile en arrière-plan) :
+  // le retour sur l'onglet est couvert par l'écouteur visibilitychange ci-dessous.
+  useEffect(() => {
+    const interval = setInterval(() => {
+      if (document.visibilityState !== 'visible') return;
+      refresh();
+    }, 60_000);
+    return () => clearInterval(interval);
+  }, [refresh]);
+
+  // Retour sur l'onglet : actualisation immédiate.
+  useEffect(() => {
+    function handleVisibility() {
+      if (document.visibilityState === 'visible') refresh();
+    }
+    document.addEventListener('visibilitychange', handleVisibility);
+    return () => document.removeEventListener('visibilitychange', handleVisibility);
   }, [refresh]);
 
   useEffect(() => {
@@ -107,7 +133,9 @@ export default function NotificationCenter() {
       <button
         onClick={handleOpen}
         className={`relative flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-sm font-medium transition ${
-          open
+          unreadCount > 0
+            ? 'border-primary-300 bg-primary-50 text-primary-700 hover:bg-primary-100 hover:border-primary-400'
+            : open
             ? 'border-primary-300 bg-primary-50 text-primary-700'
             : 'border-slate-200 bg-white text-slate-700 hover:bg-primary-50 hover:border-primary-300 hover:text-primary-700'
         }`}
