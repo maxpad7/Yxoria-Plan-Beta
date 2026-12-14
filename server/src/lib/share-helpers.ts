@@ -199,3 +199,44 @@ export async function getPermissionForClass(
   }
   return best;
 }
+
+/**
+ * YP-93C : destinataires d'une notification collaborative pour une classe —
+ * le propriétaire de la classe + les destinataires de partages acceptés
+ * couvrant cette classe. L'expéditeur est exclu, doublons éliminés.
+ * Les comptes Alias ne sont pas des comptes (ils opèrent sous le jeton du
+ * propriétaire) : ils ne figurent jamais dans cette liste.
+ * class_team_members volontairement ignoré : seuls les partages Yxoria
+ * actifs (target_school_year_id non null, cf. getAccessibleShares) comptent.
+ */
+export async function getCollaborationRecipients(
+  classId: number,
+  senderUserId: number,
+): Promise<number[]> {
+  const cls = await (prisma as any).class.findUnique({
+    where: { id: classId },
+    select: { id: true, user_id: true },
+  });
+  if (!cls) return [];
+
+  const recipients = new Set<number>([cls.user_id]);
+
+  const acceptedShares = await (prisma as any).share.findMany({
+    where: { target_school_year_id: { not: null } },
+    select: { id: true, recipient_user_id: true },
+  });
+  if (acceptedShares.length > 0) {
+    const shareIds = acceptedShares.map((s: { id: number }) => s.id);
+    const shareClasses = await (prisma as any).shareClass.findMany({
+      where: { share_id: { in: shareIds }, class_id: classId },
+      select: { share_id: true },
+    });
+    const coveredShareIds = new Set(shareClasses.map((sc: { share_id: number }) => sc.share_id));
+    for (const s of acceptedShares) {
+      if (coveredShareIds.has(s.id)) recipients.add(s.recipient_user_id);
+    }
+  }
+
+  recipients.delete(senderUserId);
+  return Array.from(recipients);
+}

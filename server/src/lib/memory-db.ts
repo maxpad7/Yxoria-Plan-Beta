@@ -2130,6 +2130,129 @@ class MemoryBehaviorReportModel {
   }
 }
 
+// YP-93C : notifications collaboratives ciblées.
+export interface CollaborationNotificationRecord {
+  id: number;
+  recipient_user_id: number;
+  sender_user_id: number;
+  class_id: number;
+  student_id: number | null;
+  module: string;
+  record_id: number;
+  action: string;
+  title: string;
+  body: string;
+  link: string | null;
+  idempotency_key: string | null;
+  read_at: Date | null;
+  created_at: Date;
+  updated_at: Date;
+}
+
+interface CollaborationNotificationWhere {
+  recipient_user_id?: number;
+  read_at?: Date | null;
+  sender_user_id?: number;
+  module?: string;
+  record_id?: number;
+  idempotency_key?: string;
+}
+
+class MemoryCollaborationNotificationModel {
+  private records: Map<number, CollaborationNotificationRecord> = new Map();
+  private nextId = 1;
+
+  async findMany(args?: {
+    where?: CollaborationNotificationWhere;
+    orderBy?: { [key: string]: 'asc' | 'desc' }[];
+    take?: number;
+  }): Promise<CollaborationNotificationRecord[]> {
+    let results = Array.from(this.records.values());
+    const w = args?.where;
+    if (w?.recipient_user_id !== undefined) results = results.filter((r) => r.recipient_user_id === w.recipient_user_id);
+    if (w?.read_at !== undefined) {
+      if (w.read_at === null) results = results.filter((r) => r.read_at === null);
+      else results = results.filter((r) => r.read_at !== null);
+    }
+    if (w?.sender_user_id !== undefined) results = results.filter((r) => r.sender_user_id === w.sender_user_id);
+    if (w?.module !== undefined) results = results.filter((r) => r.module === w.module);
+    if (w?.record_id !== undefined) results = results.filter((r) => r.record_id === w.record_id);
+    if (w?.idempotency_key !== undefined) results = results.filter((r) => r.idempotency_key === w.idempotency_key);
+
+    if (args?.orderBy && args.orderBy.length > 0) {
+      for (const order of args.orderBy) {
+        const key = Object.keys(order)[0];
+        const dir = order[key];
+        results.sort((a, b) => {
+          const av = (a[key as keyof CollaborationNotificationRecord] as string | number | Date | null) ?? 0;
+          const bv = (b[key as keyof CollaborationNotificationRecord] as string | number | Date | null) ?? 0;
+          const aVal = av instanceof Date ? av.getTime() : av;
+          const bVal = bv instanceof Date ? bv.getTime() : bv;
+          if (aVal < bVal) return dir === 'asc' ? -1 : 1;
+          if (aVal > bVal) return dir === 'asc' ? 1 : -1;
+          return 0;
+        });
+      }
+    }
+
+    if (args?.take !== undefined && args.take > 0) results = results.slice(0, args.take);
+    return results;
+  }
+
+  async findFirst(args?: { where?: CollaborationNotificationWhere }): Promise<CollaborationNotificationRecord | null> {
+    const results = await this.findMany(args);
+    return results[0] ?? null;
+  }
+
+  async findUnique({ where }: { where: { id?: number } }): Promise<CollaborationNotificationRecord | null> {
+    if (where.id !== undefined) return this.records.get(where.id) ?? null;
+    return null;
+  }
+
+  async create({ data }: { data: Omit<CollaborationNotificationRecord, 'id' | 'created_at' | 'updated_at'> }): Promise<CollaborationNotificationRecord> {
+    const id = this.nextId++;
+    const now = new Date();
+    const record: CollaborationNotificationRecord = { id, ...data, created_at: now, updated_at: now };
+    this.records.set(id, record);
+    return record;
+  }
+
+  async createMany({ data }: { data: Omit<CollaborationNotificationRecord, 'id' | 'created_at' | 'updated_at'>[] }): Promise<{ count: number }> {
+    for (const item of data) {
+      await this.create({ data: item });
+    }
+    return { count: data.length };
+  }
+
+  async update({ where, data }: { where: { id: number }; data: Partial<Omit<CollaborationNotificationRecord, 'id' | 'created_at' | 'updated_at'>> }): Promise<CollaborationNotificationRecord> {
+    const record = this.records.get(where.id);
+    if (!record) throw new Error('Record not found');
+    const updated: CollaborationNotificationRecord = { ...record, ...data, updated_at: new Date() };
+    this.records.set(record.id, updated);
+    return updated;
+  }
+
+  async updateMany({ where, data }: { where: CollaborationNotificationWhere; data: Partial<Pick<CollaborationNotificationRecord, 'read_at'>> }): Promise<{ count: number }> {
+    let count = 0;
+    for (const [id, record] of this.records) {
+      const matchRecipient = where.recipient_user_id === undefined || record.recipient_user_id === where.recipient_user_id;
+      const matchUnread = where.read_at === null ? record.read_at === null : true;
+      if (matchRecipient && matchUnread) {
+        this.records.set(id, { ...record, ...data, updated_at: new Date() });
+        count++;
+      }
+    }
+    return { count };
+  }
+
+  async delete({ where }: { where: { id: number } }): Promise<CollaborationNotificationRecord> {
+    const record = this.records.get(where.id);
+    if (!record) throw new Error('Record not found');
+    this.records.delete(record.id);
+    return record;
+  }
+}
+
 export interface CompensationRecord {
   id: number;
   user_id: number;
@@ -3752,6 +3875,7 @@ export interface MemoryPrismaClient {
   replacementReport: MemoryReplacementReportModel;
   studentCapabilityReport: MemoryStudentCapabilityReportModel;
   behaviorReport: MemoryBehaviorReportModel;
+  collaborationNotification: MemoryCollaborationNotificationModel;
   notification: MemoryNotificationModel;
   notificationRead: MemoryNotificationReadModel;
   appSetting: MemoryAppSettingModel;
@@ -3800,6 +3924,7 @@ export function createMemoryClient(): MemoryPrismaClient {
     replacementReport: withGenericCrud(new MemoryReplacementReportModel()),
     studentCapabilityReport: withGenericCrud(new MemoryStudentCapabilityReportModel()),
     behaviorReport: withGenericCrud(new MemoryBehaviorReportModel()),
+    collaborationNotification: new MemoryCollaborationNotificationModel(),
     notification: new MemoryNotificationModel(),
     notificationRead: new MemoryNotificationReadModel(),
     appSetting: new MemoryAppSettingModel(),

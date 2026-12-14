@@ -52,6 +52,8 @@ model User {
   aliases              UserAlias[]
   notifications        Notification[]      @relation("NotificationAuthor")
   notificationReads    NotificationRead[]
+  collabNotificationsReceived CollaborationNotification[] @relation("CollabNotificationRecipient")
+  collabNotificationsSent     CollaborationNotification[] @relation("CollabNotificationSender")
 
   @@map("users")
 }
@@ -156,6 +158,7 @@ model Class {
   carnetNotes     CarnetNote[]
   daySummaries    DaySummary[]
   behaviorReports BehaviorReport[]
+  collabNotifications CollaborationNotification[]
 
   @@map("classes")
 }
@@ -203,6 +206,7 @@ model Student {
   interviews  Interview[]
   capabilityReports StudentCapabilityReport[]
   behaviorReports   BehaviorReport[]
+  collabNotifications CollaborationNotification[]
 
   @@map("students")
 }
@@ -963,4 +967,37 @@ model BehaviorReport {
   @@index([student_id])
   @@index([user_id])
   @@map("behavior_reports")
+}
+
+// YP-93C : notifications collaboratives ciblées (une ligne par destinataire),
+// totalement séparées des annonces administrateur (model Notification).
+// Le serveur calcule les destinataires via les partages acceptés ; contenu
+// générique côté serveur (jamais de donnée sensible dans title/body).
+model CollaborationNotification {
+  id                Int       @id @default(autoincrement())
+  recipient_user_id Int
+  sender_user_id    Int
+  class_id          Int
+  student_id        Int?
+  module            String    @db.VarChar(30) // homework | evaluation | observation | tracking | absence | capability | behavior | interview | carnet_note | carnet_summary
+  record_id         Int
+  action            String    @default("created") @db.VarChar(20) // created | updated
+  title             String    @db.VarChar(200)
+  body              String    @db.Text
+  link              String?   @db.VarChar(500)
+  idempotency_key   String?   @db.VarChar(100)
+  read_at           DateTime?
+  created_at        DateTime  @default(now())
+  updated_at        DateTime  @updatedAt
+
+  recipient User     @relation("CollabNotificationRecipient", fields: [recipient_user_id], references: [id], onDelete: Cascade)
+  sender    User     @relation("CollabNotificationSender", fields: [sender_user_id], references: [id], onDelete: Cascade)
+  class     Class    @relation(fields: [class_id], references: [id], onDelete: Cascade)
+  student   Student? @relation(fields: [student_id], references: [id], onDelete: Cascade)
+
+  @@index([recipient_user_id, read_at])
+  @@index([recipient_user_id, created_at])
+  @@index([class_id])
+  @@index([module, record_id])
+  @@map("collaboration_notifications")
 }
