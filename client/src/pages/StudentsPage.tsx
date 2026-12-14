@@ -38,6 +38,8 @@ import ClassListModal from '@/components/ClassListModal';
 import TrombinoscopeModal from '@/components/TrombinoscopeModal';
 import InterviewCommentsSection from '@/components/InterviewCommentsSection';
 import { useRefreshOnFocus } from '@/lib/use-refresh-on-focus';
+import { useSearchParams } from 'react-router-dom';
+import { DeepLinkBanner, parseRecordId, type DeepLinkStatus } from '@/lib/deep-link';
 
 const GENDER_OPTIONS = [
   { value: '', label: '—' },
@@ -71,6 +73,17 @@ export default function StudentsPage() {
   const [deleteConfirm, setDeleteConfirm] = useState<number | null>(null);
 
   const [editingStudent, setEditingStudent] = useState<StudentItem | null>(null);
+
+  // YP-93E1 : deep-link depuis une notification → dossier élève, onglet
+  // Capacités ou Comportement, enregistrement ciblé.
+  const [searchParams, setSearchParams] = useSearchParams();
+  const deepLinkStudent = searchParams.get('student');
+  const deepLinkTabParam = searchParams.get('tab');
+  const deepLinkRecord = searchParams.get('record_id');
+  const deepLinkConsumedRef = useRef(false);
+  const [deepLinkStatus, setDeepLinkStatus] = useState<DeepLinkStatus>('ok');
+  const [deepLinkTab, setDeepLinkTab] = useState<DossierTab | null>(null);
+  const [highlightRecordId, setHighlightRecordId] = useState<number | null>(null);
   const [creatingStudent, setCreatingStudent] = useState<{ classId: number } | null>(null);
   const [showImport, setShowImport] = useState(false);
   const [listClass, setListClass] = useState<{ id: number; name: string } | null>(null);
@@ -99,6 +112,54 @@ export default function StudentsPage() {
   useEffect(() => { loadData(); }, [loadData]);
 
   useRefreshOnFocus(loadData);
+
+  // YP-93E1 : attend la fin du chargement (pas de délai fixe) ; les ids de la
+  // notification ne sont pas une autorisation — la visibilité reste décidée
+  // par le serveur via les classes partagées.
+  useEffect(() => {
+    if (!deepLinkStudent || deepLinkConsumedRef.current) return;
+    const consume = (status: DeepLinkStatus) => {
+      deepLinkConsumedRef.current = true;
+      setDeepLinkStatus(status);
+      setSearchParams({}, { replace: true });
+    };
+    if (deepLinkTabParam !== 'capacites' && deepLinkTabParam !== 'comportement') {
+      consume('invalid');
+      return;
+    }
+    const studentIdNum = Number(deepLinkStudent);
+    const recordParsed = parseRecordId(deepLinkRecord);
+    if (!Number.isInteger(studentIdNum) || recordParsed.invalid) {
+      consume('invalid');
+      return;
+    }
+    if (loading) return;
+    const found = students.find((s) => s.id === studentIdNum);
+    if (found) {
+      deepLinkConsumedRef.current = true;
+      setEditingStudent(found);
+      setDeepLinkTab(deepLinkTabParam);
+      setHighlightRecordId(recordParsed.id);
+      setSearchParams({}, { replace: true });
+      return;
+    }
+    // Le dossier n'affiche que les classes actives du lecteur : on interroge
+    // l'API directement avant de conclure à une perte d'accès (multi-années,
+    // leçon YP-86J).
+    studentsApi.list().then((all) => {
+      const full = all.find((s) => s.id === studentIdNum);
+      if (full) {
+        deepLinkConsumedRef.current = true;
+        setEditingStudent(full);
+        setDeepLinkTab(deepLinkTabParam);
+        setHighlightRecordId(recordParsed.id);
+        setSearchParams({}, { replace: true });
+      } else {
+        consume('revoked');
+      }
+    }).catch(() => consume('revoked'));
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [deepLinkStudent, deepLinkTabParam, deepLinkRecord, loading, students]);
 
   const filteredStudents = students.filter((s) => {
     if (!search.trim()) return true;
@@ -158,7 +219,9 @@ export default function StudentsPage() {
         classItem={activeClasses.find((c) => c.id === editingStudent.class_id) ?? null}
         yearName={activeYear?.name ?? '—'}
         schoolYearId={activeYearId ?? null}
-        onBack={async () => { setEditingStudent(null); await loadData(); }}
+        initialTab={deepLinkTab}
+        highlightRecordId={highlightRecordId}
+        onBack={async () => { setEditingStudent(null); setDeepLinkTab(null); setHighlightRecordId(null); await loadData(); }}
         onError={(msg) => setError(msg)}
       />
     );
@@ -244,6 +307,8 @@ export default function StudentsPage() {
           onError={(msg) => setError(msg)}
         />
       )}
+
+      {deepLinkStatus !== 'ok' && <DeepLinkBanner status={deepLinkStatus} />}
 
       <div className="mb-6 relative max-w-sm">
         <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
@@ -424,17 +489,19 @@ export default function StudentsPage() {
 // ============================================================
 
 function StudentDossier({
-  student, classItem, yearName, schoolYearId, onBack, onError,
+  student, classItem, yearName, schoolYearId, initialTab, highlightRecordId, onBack, onError,
 }: {
   student: StudentItem;
   classItem: ClassItem | null;
   yearName: string;
   schoolYearId: number | null;
+  initialTab?: DossierTab | null;
+  highlightRecordId?: number | null;
   onBack: () => void;
   onError: (msg: string) => void;
 }) {
   const { alias, canAccess } = useAuth();
-  const [tab, setTab] = useState<DossierTab>('info');
+  const [tab, setTab] = useState<DossierTab>(initialTab ?? 'info');
   const [contacts, setContacts] = useState<StudentContactItem[]>([]);
   const [supports, setSupports] = useState<StudentSupportItem[]>([]);
   const [interviews, setInterviews] = useState<InterviewItem[]>([]);
@@ -680,7 +747,7 @@ function StudentDossier({
             />
           )}
           {tab === 'capacites' && (
-            <CapacitesTab studentId={student.id} schoolYearId={schoolYearId} studentName={`${student.lastname} ${student.firstname}`} onError={onError} />
+            <CapacitesTab studentId={student.id} schoolYearId={schoolYearId} studentName={`${student.lastname} ${student.firstname}`} onError={onError} highlightRecordId={highlightRecordId} />
           )}
           {tab === 'comportement' && (
             <StudentBehaviorTab
@@ -688,6 +755,7 @@ function StudentDossier({
               studentName={`${student.firstname} ${student.lastname}`}
               className={classItem?.name ?? ''}
               onError={onError}
+              highlightRecordId={highlightRecordId}
             />
           )}
         </>

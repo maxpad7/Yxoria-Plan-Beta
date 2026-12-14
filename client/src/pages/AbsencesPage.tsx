@@ -1,4 +1,5 @@
-import { useState, useEffect, useCallback, useMemo } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import {
   CalendarX, Plus, Search, Trash2, Pencil, FileDown, X,
   BookOpen, Users, ArrowLeft, ChevronRight, Clock, Stethoscope,
@@ -14,6 +15,7 @@ import {
   computeAbsenceHalfDays, formatAbsenceHalfDays,
 } from '@/lib/api';
 import { useRefreshOnFocus } from '@/lib/use-refresh-on-focus';
+import { DeepLinkBanner, highlightRecordCard, parseRecordId, type DeepLinkStatus } from '@/lib/deep-link';
 import StudentAvatar from '@/components/StudentAvatar';
 
 const ABSENCE_REASONS = [
@@ -70,6 +72,16 @@ type View = 'classes' | 'students' | 'student-detail';
 
 export default function AbsencesPage() {
   const { activeYearId, schoolYears } = useSchoolYear();
+  const [searchParams, setSearchParams] = useSearchParams();
+
+  // YP-93E1 : deep-link depuis une notification collaborative (record_id présent).
+  const initialRecordId = searchParams.get('record_id');
+  const deepLinkActive = initialRecordId !== null;
+  const parsedRecordId = parseRecordId(initialRecordId);
+  const initialLinkClassId = searchParams.get('class_id');
+  const initialLinkStudentId = searchParams.get('student_id');
+  const [deepLinkStatus, setDeepLinkStatus] = useState<DeepLinkStatus>('ok');
+  const deepLinkConsumedRef = useRef(false);
 
   const [classes, setClasses] = useState<ClassItem[]>([]);
   const [students, setStudents] = useState<StudentItem[]>([]);
@@ -94,7 +106,9 @@ export default function AbsencesPage() {
     try {
       const data = await classesApi.list(activeYearId ?? undefined);
       setClasses(data);
-      // Préselection : classe principale si elle existe, sinon aucune sélection (comportement inchangé).
+      // Préselection : classe principale si elle existe, sinon aucune sélection
+      // (comportement inchangé — sautée en deep-link, la classe vient de l'URL).
+      if (deepLinkActive) return;
       if (data.length > 0) {
         const primary = data.find((c) => !('shared' in c && c.shared) && c.is_primary === true);
         if (primary) {
@@ -105,7 +119,7 @@ export default function AbsencesPage() {
     } catch {
       setClasses([]);
     }
-  }, [activeYearId]);
+  }, [activeYearId, deepLinkActive]);
 
   const loadStudents = useCallback(async () => {
     if (!selectedClassId) {
@@ -124,7 +138,8 @@ export default function AbsencesPage() {
     setLoading(true);
     try {
       const data = await absencesApi.list({
-        school_year_id: activeYearId ?? undefined,
+        // YP-93E1 deep-link : pas de filtre d'année du lecteur (leçon YP-86J).
+        ...(deepLinkActive ? {} : { school_year_id: activeYearId ?? undefined }),
         ...(selectedStudentId ? { student_id: selectedStudentId } : {}),
       });
       setAbsences(data);
@@ -133,13 +148,73 @@ export default function AbsencesPage() {
     } finally {
       setLoading(false);
     }
-  }, [activeYearId, selectedStudentId]);
+  }, [activeYearId, selectedStudentId, deepLinkActive]);
 
   useEffect(() => { loadClasses(); }, [loadClasses]);
   useEffect(() => { loadStudents(); }, [loadStudents]);
   useEffect(() => { loadAbsences(); }, [loadAbsences]);
 
   useRefreshOnFocus(loadAbsences);
+
+  // YP-93E1 : deep-link depuis une notification. Attend classes + élèves + absences
+  // (pas de délai fixe), vérifie la visibilité puis surligne la carte ciblée.
+  useEffect(() => {
+    if (!deepLinkActive || deepLinkConsumedRef.current) return;
+    if (parsedRecordId.invalid) {
+      setDeepLinkStatus('invalid');
+      deepLinkConsumedRef.current = true;
+      setSearchParams({}, { replace: true });
+      return;
+    }
+    const classIdNum = initialLinkClassId ? Number(initialLinkClassId) : null;
+    const studentIdNum = initialLinkStudentId ? Number(initialLinkStudentId) : null;
+    if (classIdNum === null || !Number.isInteger(classIdNum)
+      || (initialLinkStudentId !== null && (studentIdNum === null || !Number.isInteger(studentIdNum)))) {
+      setDeepLinkStatus('invalid');
+      deepLinkConsumedRef.current = true;
+      setSearchParams({}, { replace: true });
+      return;
+    }
+    if (classes.length === 0) return; // classes pas encore chargées
+    const targetClass = classes.find((c) => c.id === classIdNum);
+    if (!targetClass) {
+      setDeepLinkStatus('revoked');
+      deepLinkConsumedRef.current = true;
+      setSearchParams({}, { replace: true });
+      return;
+    }
+    if (selectedClassId !== classIdNum) {
+      setSelectedClassId(classIdNum);
+      setSelectedStudentId(null);
+      setView('students');
+      return;
+    }
+    if (students.length === 0) return; // élèves pas encore chargés
+    const targetStudentId = studentIdNum
+      ?? absences.find((a) => a.id === parsedRecordId.id)?.student_id
+      ?? null;
+    const targetStudent = targetStudentId ? students.find((s) => s.id === targetStudentId) : null;
+    if (!targetStudent) {
+      setDeepLinkStatus(studentIdNum !== null ? 'revoked' : 'missing');
+      deepLinkConsumedRef.current = true;
+      setSearchParams({}, { replace: true });
+      return;
+    }
+    if (selectedStudentId !== targetStudent.id) {
+      setSelectedStudentId(targetStudent.id);
+      setView('student-detail');
+      return;
+    }
+    if (loading) return; // absences pas terminées de charger
+    deepLinkConsumedRef.current = true;
+    if (absences.some((a) => a.id === parsedRecordId.id)) {
+      highlightRecordCard(parsedRecordId.id!);
+    } else {
+      setDeepLinkStatus('missing');
+    }
+    setSearchParams({}, { replace: true });
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [deepLinkActive, classes, students, absences, loading, selectedClassId, selectedStudentId]);
 
   function handleSelectClass(id: number) {
     setSelectedClassId(id);
@@ -326,6 +401,7 @@ ${pdfPrintFooterHtml()}
       }
     >
       {/* Breadcrumb */}
+      <DeepLinkBanner status={deepLinkStatus} />
       <div className="mb-4 flex items-center gap-1.5 text-sm">
         <button
           onClick={() => { setView('classes'); setSelectedClassId(null); setSelectedStudentId(null); }}
@@ -582,7 +658,7 @@ ${pdfPrintFooterHtml()}
                 const rStyle = REASON_STYLES[abs.reason] ?? REASON_STYLES['Autre'];
                 const dispReason = displayReason(abs.reason, abs.custom_reason);
                 return (
-                  <div key={abs.id} className="group rounded-xl border border-slate-200 bg-white p-4 shadow-sm transition hover:shadow-md">
+                  <div key={abs.id} data-record-id={abs.id} className="group rounded-xl border border-slate-200 bg-white p-4 shadow-sm transition hover:shadow-md">
                     <div className="flex items-start justify-between gap-3 mb-3">
                       <div className="flex items-center gap-2 flex-wrap">
                         <span className="text-sm font-semibold text-slate-800">{abs.absence_date}</span>

@@ -189,4 +189,13 @@
   .schedule-grid-wrapper {
     @apply relative isolate;
   }
+
+  /* YP-93E1 : surbrillance temporaire d'un enregistrement atteint via une
+     notification collaborative (bordure + halo sur la couleur primaire du thème). */
+  .deep-link-highlight {
+    border-color: var(--color-primary-500, #3b82f6) !important;
+    background-color: color-mix(in srgb, var(--color-primary-500, #3b82f6) 5%, #fff);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-primary-500, #3b82f6) 20%, transparent);
+    transition: box-shadow 0.5s ease, border-color 0.5s ease, background-color 0.5s ease;
+  }
 }

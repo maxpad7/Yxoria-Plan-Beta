@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo, useCallback } from 'react';
+import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import {
   Plus, Loader2, FileDown, Search, X, CheckSquare, Pencil, Trash2,
   Megaphone, CalendarDays,
@@ -14,6 +14,7 @@ import {
 import { useAuth } from '@/lib/auth-context';
 import { useSchoolYear } from '@/lib/school-year-context';
 import ConfirmDialog from '@/components/ConfirmDialog';
+import { highlightRecordCard } from '@/lib/deep-link';
 import { PDF_PRINT_FOOTER_CSS, pdfPrintFooterHtml, PDF_PAGE_MARGIN_BOTTOM } from '@/lib/pdf-footer';
 
 interface StudentBehaviorTabProps {
@@ -21,6 +22,8 @@ interface StudentBehaviorTabProps {
   studentName: string;
   className: string;
   onError: (msg: string) => void;
+  // YP-93E1 : enregistrement ciblé par une notification collaborative.
+  highlightRecordId?: number | null;
 }
 
 function todayISO(): string {
@@ -66,7 +69,7 @@ const BEHAVIOR_PDF_CSS = `
   @media print { body { margin: 0; } ${PDF_PAGE_MARGIN_BOTTOM} }
 `;
 
-export default function StudentBehaviorTab({ studentId, studentName, className, onError }: StudentBehaviorTabProps) {
+export default function StudentBehaviorTab({ studentId, studentName, className, onError, highlightRecordId }: StudentBehaviorTabProps) {
   const { user } = useAuth();
   const { activeYearId } = useSchoolYear();
   const [reports, setReports] = useState<BehaviorReportItem[]>([]);
@@ -107,6 +110,15 @@ export default function StudentBehaviorTab({ studentId, studentName, className, 
   }, [studentId, onError]);
 
   useEffect(() => { load(); }, [load]);
+
+  // YP-93E1 : surbrillance de l'enregistrement visé (une seule fois, après chargement).
+  const highlightDoneRef = useRef(false);
+  useEffect(() => {
+    if (highlightRecordId == null || highlightDoneRef.current || loading) return;
+    if (!reports.some((r) => r.id === highlightRecordId)) return;
+    highlightDoneRef.current = true;
+    highlightRecordCard(highlightRecordId);
+  }, [highlightRecordId, reports, loading]);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -394,6 +406,7 @@ export default function StudentBehaviorTab({ studentId, studentName, className, 
             return (
               <div
                 key={r.id}
+                data-record-id={r.id}
                 className={`rounded-2xl border bg-white p-4 shadow-sm transition ${selectMode && selected ? 'border-primary-500 ring-2 ring-primary-200' : 'border-slate-200'}`}
               >
                 <div className="flex items-start justify-between gap-3">

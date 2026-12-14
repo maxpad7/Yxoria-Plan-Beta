@@ -1,18 +1,21 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { Plus, Pencil, Trash2, X, Loader2, FileText, FileDown, ArrowLeft } from 'lucide-react';
 import { studentCapabilitiesApi, type StudentCapabilityReportItem } from '@/lib/api';
 import { TRANSVERSAL_CAPABILITIES, CAPABILITY_PREDEFINED_TEXTS } from '@/lib/transversal-capabilities';
 import { PDF_PRINT_FOOTER_CSS, pdfPrintFooterHtml, PDF_PAGE_MARGIN_BOTTOM } from '@/lib/pdf-footer';
+import { highlightRecordCard } from '@/lib/deep-link';
 
 // YP-68 v2 : liste compacte des bilans, détail à la demande, filtre par semestre,
 // titre facultatif, exports PDF (bilan / semestre / historique complet).
 export default function CapacitesTab({
-  studentId, schoolYearId, studentName, onError,
+  studentId, schoolYearId, studentName, onError, highlightRecordId,
 }: {
   studentId: number;
   schoolYearId: number | null;
   studentName: string;
   onError: (msg: string) => void;
+  // YP-93E1 : enregistrement ciblé par une notification collaborative.
+  highlightRecordId?: number | null;
 }) {
   const [reports, setReports] = useState<StudentCapabilityReportItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -43,6 +46,17 @@ export default function CapacitesTab({
   }, [studentId, onError]);
 
   useEffect(() => { loadReports(); }, [loadReports]);
+
+  // YP-93E1 : ouverture directe du bilan visé en vue détail (une seule fois,
+  // après chargement — la surbrillance signale la carte ouverte).
+  const highlightDoneRef = useRef(false);
+  useEffect(() => {
+    if (highlightRecordId == null || highlightDoneRef.current || loading) return;
+    const target = reports.find((r) => r.id === highlightRecordId);
+    if (!target) return;
+    highlightDoneRef.current = true;
+    setOpenReportId(target.id);
+  }, [highlightRecordId, reports, loading]);
 
   const fmtDate = (d: string) => {
     if (!d) return '—';

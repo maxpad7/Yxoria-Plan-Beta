@@ -1,5 +1,6 @@
-import { useState, useEffect, useCallback, useMemo } from 'react';
+import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { useSearchParams } from 'react-router-dom';
+import { DeepLinkBanner, highlightRecordCard, parseRecordId, type DeepLinkStatus } from '@/lib/deep-link';
 import {
   ClipboardCheck, Plus, Search, Trash2, Pencil, FileDown, X,
   BookOpen, Users, ArrowLeft, ChevronRight, CheckCircle2, AlertCircle,
@@ -107,6 +108,13 @@ export default function TrackingPage() {
   const { user } = useAuth();
   const [searchParams, setSearchParams] = useSearchParams();
 
+  // YP-93E1 : deep-link depuis une notification collaborative (record_id présent).
+  const initialRecordId = searchParams.get('record_id');
+  const deepLinkActive = initialRecordId !== null;
+  const parsedRecordId = parseRecordId(initialRecordId);
+  const initialLinkClassId = searchParams.get('class_id');
+  const initialLinkStudentId = searchParams.get('student_id');
+
   const [classes, setClasses] = useState<ClassItem[]>([]);
   const [allStudents, setAllStudents] = useState<StudentItem[]>([]);
   const [classStudents, setClassStudents] = useState<StudentItem[]>([]);
@@ -170,10 +178,13 @@ export default function TrackingPage() {
   const loadTrackings = useCallback(async () => {
     setLoading(true);
     try {
-      const data = await trackingApi.list({ school_year_id: activeYearId ?? undefined });
+      const data = await trackingApi.list({
+        // YP-93E1 deep-link : pas de filtre d'année du lecteur (leçon YP-86J).
+        ...(deepLinkActive ? {} : { school_year_id: activeYearId ?? undefined }),
+      });
       setTrackings(data);
     } catch { setTrackings([]); } finally { setLoading(false); }
-  }, [activeYearId]);
+  }, [activeYearId, deepLinkActive]);
 
   const loadEvaluations = useCallback(async () => {
     try {
@@ -227,6 +238,69 @@ export default function TrackingPage() {
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [searchParams]);
+
+  // YP-93E1 : deep-link depuis une notification. Attend classes + élèves + suivis
+  // (pas de délai fixe), vérifie la visibilité puis surligne la carte ciblée.
+  const [deepLinkStatus, setDeepLinkStatus] = useState<DeepLinkStatus>('ok');
+  const deepLinkConsumedRef = useRef(false);
+
+  useEffect(() => {
+    if (!deepLinkActive || deepLinkConsumedRef.current) return;
+    if (parsedRecordId.invalid) {
+      setDeepLinkStatus('invalid');
+      deepLinkConsumedRef.current = true;
+      setSearchParams({}, { replace: true });
+      return;
+    }
+    const classIdNum = initialLinkClassId ? Number(initialLinkClassId) : null;
+    const studentIdNum = initialLinkStudentId ? Number(initialLinkStudentId) : null;
+    if (classIdNum === null || !Number.isInteger(classIdNum)
+      || (initialLinkStudentId !== null && (studentIdNum === null || !Number.isInteger(studentIdNum)))) {
+      setDeepLinkStatus('invalid');
+      deepLinkConsumedRef.current = true;
+      setSearchParams({}, { replace: true });
+      return;
+    }
+    if (classes.length === 0) return; // classes pas encore chargées
+    const targetClass = classes.find((c) => c.id === classIdNum);
+    if (!targetClass) {
+      setDeepLinkStatus('revoked');
+      deepLinkConsumedRef.current = true;
+      setSearchParams({}, { replace: true });
+      return;
+    }
+    if (selectedClassId !== classIdNum) {
+      setSelectedClassId(classIdNum);
+      setSelectedStudentId(null);
+      setView('students');
+      return;
+    }
+    if (allStudents.length === 0) return; // élèves pas encore chargés
+    const targetStudent = allStudents.find((s) => s.id === studentIdNum)
+      ?? (studentIdNum === null
+        ? allStudents.find((s) => trackings.some((t) => t.id === parsedRecordId.id && t.student_id === s.id))
+        : undefined);
+    if (!targetStudent) {
+      setDeepLinkStatus(initialLinkStudentId !== null ? 'revoked' : 'missing');
+      deepLinkConsumedRef.current = true;
+      setSearchParams({}, { replace: true });
+      return;
+    }
+    if (selectedStudentId !== targetStudent.id) {
+      setSelectedStudentId(targetStudent.id);
+      setView('student-detail');
+      return;
+    }
+    if (loading) return; // suivis pas terminés de charger
+    deepLinkConsumedRef.current = true;
+    if (trackings.some((t) => t.id === parsedRecordId.id)) {
+      highlightRecordCard(parsedRecordId.id!);
+    } else {
+      setDeepLinkStatus('missing');
+    }
+    setSearchParams({}, { replace: true });
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [deepLinkActive, classes, allStudents, trackings, loading, selectedClassId, selectedStudentId]);
 
   // YP-69 : validation d'un devoir depuis les Suivis — met à jour le tracking du devoir
   // (même source de vérité que Devoirs → Suivi des devoirs), sans copie ni cache.
@@ -858,7 +932,7 @@ ${pdfPrintFooterHtml()}
   function renderStudentTrackingCard(trk: TrackingItem) {
     const stu = studentMap.get(trk.student_id);
     return (
-      <div key={trk.id} className="group rounded-xl border border-slate-200 bg-white p-4 shadow-sm transition hover:shadow-md">
+      <div key={trk.id} data-record-id={trk.id} className="group rounded-xl border border-slate-200 bg-white p-4 shadow-sm transition hover:shadow-md">
         <div className="flex items-center justify-between gap-3">
           <div className="flex items-center gap-3">
             <StudentAvatar student={stu ?? null} size="md" />
@@ -1003,6 +1077,7 @@ ${pdfPrintFooterHtml()}
         {/* Main content */}
         <div className="flex-1 min-w-0">
           {/* Breadcrumb */}
+          <DeepLinkBanner status={deepLinkStatus} />
           <div className="mb-4 flex items-center gap-1.5 text-sm">
             <button
               onClick={showClasses}

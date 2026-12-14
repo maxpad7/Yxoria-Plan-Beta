@@ -286,22 +286,23 @@ router.post('/', async (req: AuthedRequest, res: Response) => {
 });
 
 function buildLink(module: CollabModule, recordId: number, classId: number, studentId: number | null): string {
-  // Deep-links précis seront finalisés dans YP-93E ; liens de base sûrs ici.
+  // YP-93E1 : deep-links précis (record_id) pour les 5 modules centrés sur l'élève ;
+  // les autres modules gardent leurs liens de base (YP-93E2/E3, YP-93F).
   switch (module) {
     case 'homework':
       return `/devoirs?class=${classId}`;
     case 'evaluation':
       return `/notes?eval=${recordId}`;
     case 'observation':
-      return studentId ? `/observations?class_id=${classId}&student_id=${studentId}` : `/observations?class_id=${classId}`;
+      return studentId ? `/observations?class_id=${classId}&student_id=${studentId}&record_id=${recordId}` : `/observations?class_id=${classId}&record_id=${recordId}`;
     case 'tracking':
-      return studentId ? `/suivi?class_id=${classId}&student=${studentId}` : `/suivi?class_id=${classId}`;
+      return studentId ? `/suivi?class_id=${classId}&student_id=${studentId}&record_id=${recordId}` : `/suivi?class_id=${classId}&record_id=${recordId}`;
     case 'absence':
-      return studentId ? `/absences?class_id=${classId}&student_id=${studentId}` : `/absences?class_id=${classId}`;
+      return studentId ? `/absences?class_id=${classId}&student_id=${studentId}&record_id=${recordId}` : `/absences?class_id=${classId}&record_id=${recordId}`;
     case 'capability':
-      return studentId ? `/students?student=${studentId}&tab=capacites` : `/students`;
+      return studentId ? `/students?student=${studentId}&tab=capacites&record_id=${recordId}` : `/students`;
     case 'behavior':
-      return studentId ? `/students?student=${studentId}&tab=comportement` : `/students`;
+      return studentId ? `/students?student=${studentId}&tab=comportement&record_id=${recordId}` : `/students`;
     case 'interview':
       return `/entretien`;
     case 'carnet_note':

@@ -1,5 +1,6 @@
-import { useState, useEffect, useCallback, useMemo } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useSearchParams } from 'react-router-dom';
+import { DeepLinkBanner, highlightRecordCard, parseRecordId, type DeepLinkStatus } from '@/lib/deep-link';
 import {
   ClipboardList, Plus, Search, Trash2, Pencil, FileDown, X,
   BookOpen, CheckCircle2, AlertCircle, TrendingUp, TrendingDown,
@@ -90,7 +91,7 @@ function validationStyle(v: string) {
 type View = 'classes' | 'students' | 'student-detail';
 
 export default function ObservationsPage() {
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const { activeYearId, schoolYears } = useSchoolYear();
   const { user } = useAuth();
 
@@ -117,6 +118,13 @@ export default function ObservationsPage() {
   const [multiSelect, setMultiSelect] = useState(false);
   const [studentSearch, setStudentSearch] = useState('');
   const [studentDropdownOpen, setStudentDropdownOpen] = useState(false);
+
+  // YP-93E1 : deep-link depuis une notification (record_id présent) — chargement
+  // sans filtre d'année du lecteur pour ne pas exclure les données partagées d'une
+  // autre année (leçon YP-86J) et inhibition des presets de création.
+  const initialRecordId = searchParams.get('record_id');
+  const deepLinkActive = initialRecordId !== null;
+  const parsedRecordId = parseRecordId(initialRecordId);
 
   const initialStudentIds = searchParams.get('student_ids');
   const initialStudentId = searchParams.get('student_id');
@@ -154,7 +162,9 @@ export default function ObservationsPage() {
     setLoading(true);
     try {
       const data = await observationsApi.list({
-        school_year_id: activeYearId ?? undefined,
+        // Deep-link : pas de filtre d'année du lecteur (leçon YP-86J) —
+        // la visibilité reste décidée par le serveur via les classes partagées.
+        ...(deepLinkActive ? {} : { school_year_id: activeYearId ?? undefined }),
         ...(selectedStudentId ? { student_id: selectedStudentId } : {}),
       });
       setObservations(data);
@@ -163,7 +173,7 @@ export default function ObservationsPage() {
     } finally {
       setLoading(false);
     }
-  }, [activeYearId, selectedStudentId]);
+  }, [activeYearId, selectedStudentId, deepLinkActive]);
 
   useEffect(() => { loadClasses(); }, [loadClasses]);
   useEffect(() => { loadStudents(); }, [loadStudents]);
@@ -184,6 +194,83 @@ export default function ObservationsPage() {
       setView('student-detail');
     }
   }, [initialStudentId]);
+
+  // YP-93E1 : deep-link depuis une notification collaborative. Attend que les
+  // classes, les élèves et les observations soient chargés (pas de délai fixe),
+  // vérifie la visibilité, sélectionne la classe/l'élève puis surligne la carte.
+  const [deepLinkStatus, setDeepLinkStatus] = useState<DeepLinkStatus>('ok');
+  const deepLinkConsumedRef = useRef(false);
+  const [initialClassApplied, setInitialClassApplied] = useState(false);
+  const [initialStudentApplied, setInitialStudentApplied] = useState(false);
+
+  useEffect(() => {
+    if (!deepLinkActive || deepLinkConsumedRef.current) return;
+    if (parsedRecordId.invalid) {
+      setDeepLinkStatus('invalid');
+      deepLinkConsumedRef.current = true;
+      setSearchParams({}, { replace: true });
+      return;
+    }
+    const classIdNum = initialClassId ? Number(initialClassId) : null;
+    const studentIdNum = initialStudentId ? Number(initialStudentId) : null;
+    if (classIdNum !== null && !Number.isInteger(classIdNum)) {
+      setDeepLinkStatus('invalid');
+      deepLinkConsumedRef.current = true;
+      setSearchParams({}, { replace: true });
+      return;
+    }
+    if (studentIdNum !== null && !Number.isInteger(studentIdNum)) {
+      setDeepLinkStatus('invalid');
+      deepLinkConsumedRef.current = true;
+      setSearchParams({}, { replace: true });
+      return;
+    }
+    // Classes pas encore chargées : on attend (re-render suivant).
+    if (classes.length === 0) return;
+    const targetClass = classIdNum !== null
+      ? classes.find((c) => c.id === classIdNum)
+      : observations.find((o) => o.id === parsedRecordId.id)?.class_id ?? null;
+    // Classe absente des données visibles → partage révoqué.
+    if (targetClass === null && classIdNum !== null) {
+      setDeepLinkStatus('revoked');
+      deepLinkConsumedRef.current = true;
+      setSearchParams({}, { replace: true });
+      return;
+    }
+    if (targetClass === null) return; // observations pas encore chargées
+    if (classIdNum !== null && !initialClassApplied) {
+      setSelectedClassId(classIdNum);
+      setView('students');
+      setInitialClassApplied(true);
+    }
+    // Élèves pas encore chargés pour cette classe : on attend.
+    if (students.length === 0) return;
+    const targetStudentId = studentIdNum
+      ?? observations.find((o) => o.id === parsedRecordId.id)?.student_id
+      ?? null;
+    const targetStudent = targetStudentId ? students.find((s) => s.id === targetStudentId) : null;
+    if (!targetStudent && studentIdNum !== null) {
+      setDeepLinkStatus('revoked');
+      deepLinkConsumedRef.current = true;
+      setSearchParams({}, { replace: true });
+      return;
+    }
+    if (!targetStudent) return; // observations pas encore chargées
+    if (!initialStudentApplied) {
+      setSelectedStudentId(targetStudent.id);
+      setView('student-detail');
+      setInitialStudentApplied(true);
+    }
+    if (loading) return; // observations pas terminées de charger
+    deepLinkConsumedRef.current = true;
+    if (observations.some((o) => o.id === parsedRecordId.id)) {
+      highlightRecordCard(parsedRecordId.id!);
+    } else {
+      setDeepLinkStatus('missing');
+    }
+    setSearchParams({}, { replace: true });
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [deepLinkActive, classes, students, observations, loading]);
 
   function handleSelectClass(id: number) {
     setSelectedClassId(id);
@@ -383,7 +470,9 @@ ${pdfPrintFooterHtml()}
     setForm((prev) => ({ ...prev, [key]: value }));
   }
 
-  const hasPresets = initialStudentIds || initialStudentId || initialDiscipline || initialDate;
+  // Deep-link : les presets de création n'ont jamais de record_id —
+  // on n'ouvre jamais le formulaire quand on vise un enregistrement existant.
+  const hasPresets = !deepLinkActive && (initialStudentIds || initialStudentId || initialDiscipline || initialDate);
 
   useEffect(() => {
     if (hasPresets && students.length > 0 && !modalOpen) {
@@ -476,6 +565,7 @@ ${pdfPrintFooterHtml()}
       }
     >
       {/* Breadcrumb */}
+      <DeepLinkBanner status={deepLinkStatus} />
       <div className="mb-4 flex items-center gap-1.5 text-sm">
         <button
           onClick={() => { setView('classes'); setSelectedClassId(null); setSelectedStudentId(null); }}
@@ -720,7 +810,7 @@ ${pdfPrintFooterHtml()}
                 const dispDisc = obs.discipline === OTHER_DISCIPLINE && obs.custom_discipline
                   ? obs.custom_discipline : obs.discipline;
                 return (
-                  <div key={obs.id} className="group rounded-xl border border-slate-200 bg-white p-4 shadow-sm transition hover:shadow-md">
+                  <div key={obs.id} data-record-id={obs.id} className="group rounded-xl border border-slate-200 bg-white p-4 shadow-sm transition hover:shadow-md">
                     <div className="flex items-start justify-between gap-3 mb-3">
                       <div className="flex items-center gap-2 flex-wrap">
                         <span className="text-sm font-semibold text-slate-800">{dispDisc || '—'}</span>

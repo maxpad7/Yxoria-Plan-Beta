@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { Bell, GraduationCap, Info, RefreshCw, AlertTriangle, CheckCheck, ExternalLink, Pin, Loader2, Users, AlertCircle } from 'lucide-react';
 import { notificationsApi, type NotificationItem, type NotificationType, type CollaborationNotificationItem } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
@@ -96,6 +97,7 @@ const FILTERS: { id: FilterId; label: string; empty: string }[] = [
 
 export default function NotificationCenter() {
   const { alias } = useAuth();
+  const navigate = useNavigate();
   const [open, setOpen] = useState(false);
   const [adminItems, setAdminItems] = useState<NotificationItem[]>([]);
   const [collabItems, setCollabItems] = useState<CollaborationNotificationItem[]>([]);
@@ -394,9 +396,20 @@ export default function NotificationCenter() {
                     {n.link && (
                       <a
                         href={n.link}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        onClick={(e) => e.stopPropagation()}
+                        // YP-93E1 : lien interne (chemin d'application) → navigation
+                        // React Router dans la même page ; lien externe (annonces)
+                        // → nouvel onglet, inchangé.
+                        target={n.link.startsWith('/') ? undefined : '_blank'}
+                        rel={n.link.startsWith('/') ? undefined : 'noopener noreferrer'}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          if (n.link!.startsWith('/')) {
+                            e.preventDefault();
+                            handleMarkRead(n);
+                            setOpen(false);
+                            navigate(n.link!);
+                          }
+                        }}
                         className="mt-1.5 inline-flex items-center gap-1 text-xs font-medium text-primary-600 hover:text-primary-700"
                       >
                         <ExternalLink className="h-3 w-3" />
