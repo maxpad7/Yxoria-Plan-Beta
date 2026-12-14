@@ -24,6 +24,7 @@ import {
 import { OTHER_DISCIPLINE, DEFAULT_DISCIPLINES } from '@/lib/schedule-types';
 import { useRefreshOnFocus } from '@/lib/use-refresh-on-focus';
 import StudentAvatar from '@/components/StudentAvatar';
+import NotifyColleaguesButton, { newNotifyIntention } from '@/components/NotifyColleaguesButton';
 import { CompensationBadge } from '@/components/CompensationBadge';
 
 const STATUS_OPTIONS = [
@@ -148,6 +149,13 @@ export default function TrackingPage() {
 
   const [includeMissingInPdf, setIncludeMissingInPdf] = useState(true);
   const [savingHwId, setSavingHwId] = useState<number | null>(null);
+
+  // YP-93F1 : notification volontaire des collègues après sauvegarde confirmée.
+  // Batch (multi/classe) : une notification PAR enregistrement créé (§10),
+  // jamais un record_id arbitraire.
+  const [notifyTargets, setNotifyTargets] = useState<{ record_id: number; class_id: number | null }[]>([]);
+  const [notifyAction, setNotifyAction] = useState<'created' | 'updated'>('created');
+  const [notifyIntention, setNotifyIntention] = useState('');
 
   const loadClasses = useCallback(async () => {
     try {
@@ -402,16 +410,30 @@ export default function TrackingPage() {
         important_for_replacement: form.important_for_replacement,
       };
 
+      let savedIds: number[] = [];
+      let action: 'created' | 'updated' = 'created';
       if (editingTrk) {
-        await trackingApi.update(editingTrk.id, { ...commonBody, student_id: form.student_id });
+        const saved = await trackingApi.update(editingTrk.id, { ...commonBody, student_id: form.student_id });
+        if (saved?.id) savedIds = [saved.id];
+        action = 'updated';
       } else if (form.mode === 'multi' && form.student_ids.length > 0) {
-        await trackingApi.create({ ...commonBody, student_ids: form.student_ids });
+        const saved = await trackingApi.create({ ...commonBody, student_ids: form.student_ids });
+        savedIds = (Array.isArray(saved) ? saved : [saved]).map((t) => t?.id).filter((v): v is number => typeof v === 'number');
       } else if (form.mode === 'class' && form.class_id) {
-        await trackingApi.create({ ...commonBody, student_ids: classStudents.map((s) => s.id) });
+        const saved = await trackingApi.create({ ...commonBody, student_ids: classStudents.map((s) => s.id) });
+        savedIds = (Array.isArray(saved) ? saved : [saved]).map((t) => t?.id).filter((v): v is number => typeof v === 'number');
       } else if (form.mode === 'single' && form.student_id) {
-        await trackingApi.create({ ...commonBody, student_id: form.student_id });
+        const saved = await trackingApi.create({ ...commonBody, student_id: form.student_id });
+        if (saved && !Array.isArray(saved) && saved.id) savedIds = [saved.id];
       }
       setModalOpen(false);
+      // YP-93F1 : offre de notification UNIQUEMENT après confirmation de la
+      // sauvegarde, une entrée par enregistrement réellement créé/modifié.
+      if (savedIds.length > 0) {
+        setNotifyTargets(savedIds.map((id) => ({ record_id: id, class_id: form.class_id })));
+        setNotifyAction(action);
+        setNotifyIntention(newNotifyIntention());
+      }
       await loadTrackings();
     } catch { /* ignore */ } finally { setSaving(false); }
   }
@@ -1076,7 +1098,18 @@ ${pdfPrintFooterHtml()}
 
         {/* Main content */}
         <div className="flex-1 min-w-0">
-          {/* Breadcrumb */}
+          {/* YP-93F1 : notification volontaire des collègues après sauvegarde */}
+      {notifyTargets.length > 0 && notifyIntention && (
+        <NotifyColleaguesButton
+          module="tracking"
+          targets={notifyTargets}
+          action={notifyAction}
+          intentionId={notifyIntention}
+          onDismiss={() => setNotifyTargets([])}
+        />
+      )}
+
+      {/* Breadcrumb */}
           <DeepLinkBanner status={deepLinkStatus} />
           <div className="mb-4 flex items-center gap-1.5 text-sm">
             <button

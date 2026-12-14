@@ -16,6 +16,7 @@ import {
 } from '@/lib/api';
 import { useRefreshOnFocus } from '@/lib/use-refresh-on-focus';
 import { DeepLinkBanner, highlightRecordCard, parseRecordId, type DeepLinkStatus } from '@/lib/deep-link';
+import NotifyColleaguesButton, { newNotifyIntention } from '@/components/NotifyColleaguesButton';
 import StudentAvatar from '@/components/StudentAvatar';
 
 const ABSENCE_REASONS = [
@@ -101,6 +102,11 @@ export default function AbsencesPage() {
   const [filterDate, setFilterDate] = useState('');
   const [filterYearId, setFilterYearId] = useState<number | ''>('');
   const [searchQuery, setSearchQuery] = useState('');
+
+  // YP-93F1 : notification volontaire des collègues après sauvegarde confirmée.
+  const [notifyTarget, setNotifyTarget] = useState<{ record_id: number; class_id: number | null } | null>(null);
+  const [notifyAction, setNotifyAction] = useState<'created' | 'updated'>('created');
+  const [notifyIntention, setNotifyIntention] = useState('');
 
   const loadClasses = useCallback(async () => {
     try {
@@ -266,9 +272,19 @@ export default function AbsencesPage() {
         remarks: form.remarks,
       };
       if (editingAbs) {
-        await absencesApi.update(editingAbs.id, body);
+        const saved = await absencesApi.update(editingAbs.id, body);
+        if (saved?.id) {
+          setNotifyTarget({ record_id: saved.id, class_id: saved.class_id ?? form.class_id });
+          setNotifyAction('updated');
+          setNotifyIntention(newNotifyIntention());
+        }
       } else {
-        await absencesApi.create(body);
+        const saved = await absencesApi.create(body);
+        if (saved?.id) {
+          setNotifyTarget({ record_id: saved.id, class_id: saved.class_id ?? form.class_id });
+          setNotifyAction('created');
+          setNotifyIntention(newNotifyIntention());
+        }
       }
       setModalOpen(false);
       await loadAbsences();
@@ -427,6 +443,17 @@ ${pdfPrintFooterHtml()}
           </>
         )}
       </div>
+
+      {/* YP-93F1 : notification volontaire des collègues après sauvegarde */}
+      {notifyTarget && notifyIntention && (
+        <NotifyColleaguesButton
+          module="absence"
+          targets={[notifyTarget]}
+          action={notifyAction}
+          intentionId={notifyIntention}
+          onDismiss={() => setNotifyTarget(null)}
+        />
+      )}
 
       {/* Permanent filters bar */}
       <div className="mb-6 rounded-xl border border-slate-200 bg-white p-4 shadow-sm">

@@ -20,6 +20,7 @@ import { useAuth } from '@/lib/auth-context';
 import { DEFAULT_DISCIPLINES, OTHER_DISCIPLINE } from '@/lib/schedule-types';
 import { useRefreshOnFocus } from '@/lib/use-refresh-on-focus';
 import StudentAvatar from '@/components/StudentAvatar';
+import NotifyColleaguesButton, { newNotifyIntention } from '@/components/NotifyColleaguesButton';
 
 
 const VALIDATION_OPTIONS = [
@@ -118,6 +119,11 @@ export default function ObservationsPage() {
   const [multiSelect, setMultiSelect] = useState(false);
   const [studentSearch, setStudentSearch] = useState('');
   const [studentDropdownOpen, setStudentDropdownOpen] = useState(false);
+
+  // YP-93F1 : notification volontaire des collègues après sauvegarde confirmée.
+  const [notifyTargets, setNotifyTargets] = useState<{ record_id: number; class_id: number | null }[]>([]);
+  const [notifyAction, setNotifyAction] = useState<'created' | 'updated'>('created');
+  const [notifyIntention, setNotifyIntention] = useState('');
 
   // YP-93E1 : deep-link depuis une notification (record_id présent) — chargement
   // sans filtre d'année du lecteur pour ne pas exclure les données partagées d'une
@@ -327,6 +333,8 @@ export default function ObservationsPage() {
     if (ids.length === 0 || !form.observation_date) return;
     setSaving(true);
     try {
+      const savedIds: number[] = [];
+      let action: 'created' | 'updated' = 'created';
       for (const sid of ids) {
         const body: ObservationCreateBody = {
           school_year_id: activeYearId ?? null,
@@ -348,12 +356,22 @@ export default function ObservationsPage() {
           important_for_replacement: form.important_for_replacement,
         };
         if (editingObs && ids.length === 1) {
-          await observationsApi.update(editingObs.id, body);
+          const saved = await observationsApi.update(editingObs.id, body);
+          if (saved?.id) savedIds.push(saved.id);
+          action = 'updated';
         } else {
-          await observationsApi.create(body);
+          const saved = await observationsApi.create(body);
+          if (saved?.id) savedIds.push(saved.id);
         }
       }
       setModalOpen(false);
+      // YP-93F1 : offre de notification UNIQUEMENT après confirmation de la
+      // sauvegarde, liée aux enregistrements réellement créés/modifiés.
+      if (savedIds.length > 0) {
+        setNotifyTargets(savedIds.map((id) => ({ record_id: id, class_id: form.class_id })));
+        setNotifyAction(action);
+        setNotifyIntention(newNotifyIntention());
+      }
       await loadObservations();
     } catch {
       // ignore
@@ -591,6 +609,17 @@ ${pdfPrintFooterHtml()}
           </>
         )}
       </div>
+
+      {/* YP-93F1 : notification volontaire des collègues après sauvegarde */}
+      {notifyTargets.length > 0 && notifyIntention && (
+        <NotifyColleaguesButton
+          module="observation"
+          targets={notifyTargets}
+          action={notifyAction}
+          intentionId={notifyIntention}
+          onDismiss={() => setNotifyTargets([])}
+        />
+      )}
 
       {/* Permanent filters bar */}
       <div className="mb-6 rounded-xl border border-slate-200 bg-white p-4 shadow-sm">

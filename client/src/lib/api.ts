@@ -2241,6 +2241,21 @@ export interface CollaborationNotificationItem {
   read?: boolean;
 }
 
+// YP-93F1 : notification volontaire des collègues après une sauvegarde confirmée.
+export interface CollaborationNotifyBody {
+  module: 'observation' | 'tracking' | 'absence';
+  record_id: number;
+  class_id: number;
+  action?: 'created' | 'updated';
+  idempotency_key?: string;
+}
+
+export interface CollaborationNotifyResponse {
+  created: number;
+  recipients?: number[];
+  already_sent?: boolean;
+}
+
 export interface NotificationInput {
   title?: string;
   message?: string;
@@ -2263,6 +2278,11 @@ export const notificationsApi = {
   listCollaborative: () => request<CollaborationNotificationItem[]>('/collaboration-notifications'),
   markCollaborativeRead: (id: number) => request<{ ok: boolean }>(`/collaboration-notifications/${id}/read`, { method: 'PUT' }),
   markAllCollaborativeRead: () => request<{ ok: boolean }>('/collaboration-notifications/read-all', { method: 'PUT' }),
+
+  // YP-93F1 : envoi volontaire (bouton « Notifier mes collègues »). Le serveur
+  // revérifie visibilité, droits et destinataires ; idempotent via la clé.
+  notifyCollaborative: (body: CollaborationNotifyBody) =>
+    request<CollaborationNotifyResponse>('/collaboration-notifications', { method: 'POST', body: JSON.stringify(body) }),
 
   // Administration (réservée au rôle admin côté serveur)
   adminList: () => request<NotificationItem[]>('/notifications/admin/all'),
