@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { useLocation, useNavigate } from 'react-router-dom';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { Handshake, Pencil, Plus, Search, Trash2, Users, X } from 'lucide-react';
 import AppLayout from '@/components/AppLayout';
 import ConfirmDialog from '@/components/ConfirmDialog';
@@ -7,6 +7,7 @@ import InterviewCommentsSection from '@/components/InterviewCommentsSection';
 import AutoTextarea from '@/components/AutoTextarea';
 import { useAuth } from '@/lib/auth-context';
 import { useSchoolYear } from '@/lib/school-year-context';
+import { parseRecordId, DeepLinkBanner, highlightRecordCard, type DeepLinkStatus } from '@/lib/deep-link';
 import {
   interviewsApi, classesApi, studentsApi,
   type InterviewItem, type ClassItem, type StudentItem,
@@ -74,6 +75,11 @@ export default function InterviewPage() {
   const [deleting, setDeleting] = useState(false);
   const [otherDetail, setOtherDetail] = useState('');
 
+  // YP-93E3 : deep-link notification → entretien exact (?interview=<id>).
+  const [searchParams, setSearchParams] = useSearchParams();
+  const deepLinkConsumedRef = useRef(false);
+  const [deepLinkStatus, setDeepLinkStatus] = useState<DeepLinkStatus>('ok');
+
   const loadClasses = useCallback(async () => {
     try {
       const data = await classesApi.list(activeYearId ?? undefined);
@@ -105,6 +111,36 @@ export default function InterviewPage() {
   useEffect(() => { loadInterviews(); }, [loadInterviews]);
 
   useRefreshOnFocus(loadInterviews);
+
+  // YP-93E3 : deep-link notification → carte de l'entretien visé. La carte affiche
+  // déjà tout le contenu en consultation (le bouton d'édition, lui, reste régi par
+  // can_edit) : on cible et on surligne, jamais le formulaire. L'API ne filtre pas
+  // par année du lecteur (YP-86J) — la visibilité reste décidée par le serveur.
+  useEffect(() => {
+    if (deepLinkConsumedRef.current) return;
+    const raw = searchParams.get('interview');
+    if (raw === null) return;
+    const parsed = parseRecordId(raw);
+    if (parsed.id === null) {
+      deepLinkConsumedRef.current = true;
+      setDeepLinkStatus('invalid');
+      setSearchParams({}, { replace: true });
+      return;
+    }
+    // Attendre la fin réelle du chargement (pas de délai fixe).
+    if (loading) return;
+    deepLinkConsumedRef.current = true;
+    const target = interviews.find((it) => it.id === parsed.id);
+    if (target) {
+      setDeepLinkStatus('ok');
+      highlightRecordCard(parsed.id);
+    } else {
+      // Introuvable ou non visible pour le lecteur (filtre serveur) —
+      // même message, jamais d'indice supplémentaire.
+      setDeepLinkStatus('missing');
+    }
+    setSearchParams({}, { replace: true });
+  }, [searchParams, loading, interviews, setSearchParams]);
 
   // Ouverture directe de la fiche depuis l'horaire (YP-36 P2)
   useEffect(() => {
@@ -251,6 +287,7 @@ export default function InterviewPage() {
         </button>
       }
     >
+      <DeepLinkBanner status={deepLinkStatus} />
       {/* Search */}
       <div className="mb-6 flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-3 shadow-sm">
         <Search className="h-4 w-4 text-slate-400" />
@@ -285,7 +322,7 @@ export default function InterviewPage() {
             const cls = it.class_id ? classMap.get(it.class_id) : null;
             const cardTeamLabels = (cls?.team ?? []).map((m) => (m.name.trim() ? `${m.role} — ${m.name.trim()}` : m.role));
             return (
-              <div key={it.id} className="group rounded-xl border border-slate-200 bg-white p-4 shadow-sm transition hover:shadow-md">
+              <div key={it.id} data-record-id={it.id} className="group rounded-xl border border-slate-200 bg-white p-4 shadow-sm transition hover:shadow-md">
                 <div className="flex items-start justify-between gap-3 mb-2">
                   <div className="flex items-center gap-3">
                     <StudentAvatar student={stu ?? null} size="md" />

@@ -41,8 +41,10 @@ export function DeepLinkBanner({ status }: { status: DeepLinkStatus }) {
 
 // Surbrillance temporaire (~4 s) de la carte de l'enregistrement ciblé.
 // Retente brièvement : la carte peut être rendue juste après l'appel.
-export function highlightRecordCard(recordId: number): void {
-  const selector = `[data-record-id="${recordId}"]`;
+// scopeSelector optionnel : désambiguïse deux espaces d'identifiants distincts
+// (ex. notes vs résumés du Carnet, même identifiant = deux objets).
+export function highlightRecordCard(recordId: number, scopeSelector?: string): void {
+  const selector = `${scopeSelector ?? ''}[data-record-id="${recordId}"]`;
   const tryApply = (attempt: number) => {
     const el = document.querySelector(selector);
     if (el) {

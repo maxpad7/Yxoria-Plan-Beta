@@ -308,10 +308,13 @@ function buildLink(module: CollabModule, recordId: number, classId: number, stud
     case 'behavior':
       return studentId ? `/students?student=${studentId}&tab=comportement&record_id=${recordId}` : `/students`;
     case 'interview':
-      return `/entretien`;
+      return `/entretien?interview=${recordId}`;
     case 'carnet_note':
+      // YP-93E3 : notes rapides et résumés ont des identifiants indépendants
+      // → deux paramètres distincts pour une navigation non ambiguë.
+      return `/carnet?note_id=${recordId}&class_id=${classId}`;
     case 'carnet_summary':
-      return `/carnet?class_id=${classId}`;
+      return `/carnet?summary_id=${recordId}&class_id=${classId}`;
     default:
       return '/';
   }

@@ -1,10 +1,12 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { BookHeart, CalendarDays, CheckSquare, FileDown, Pencil, Plus, Search, StickyNote, Trash2, X } from 'lucide-react';
 import AppLayout from '@/components/AppLayout';
 import ConfirmDialog from '@/components/ConfirmDialog';
 import { carnetApi, daySummariesApi, classesApi, type CarnetNoteItem, type DaySummaryItem, type ClassItem, type SharedClass } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
 import { useSchoolYear } from '@/lib/school-year-context';
+import { parseRecordId, DeepLinkBanner, highlightRecordCard, type DeepLinkStatus } from '@/lib/deep-link';
 import { useRefreshOnFocus } from '@/lib/use-refresh-on-focus';
 import { PDF_PRINT_FOOTER_CSS, pdfPrintFooterHtml, PDF_PAGE_MARGIN_BOTTOM } from '@/lib/pdf-footer';
 
@@ -52,6 +54,22 @@ const EMPTY_PDF_CSS_SUMMARY = 'Aucun résumé sélectionné.';
 export default function CarnetPage() {
   const { user } = useAuth();
   const { activeYearId } = useSchoolYear();
+
+  // YP-93E3 : deep-link notification → note rapide ou résumé de journée exacts.
+  // Deux paramètres distincts (?note_id= / ?summary_id=) : identifiants indépendants.
+  const [searchParams, setSearchParams] = useSearchParams();
+  const deepLinkConsumedRef = useRef(false);
+  const [deepLinkStatus, setDeepLinkStatus] = useState<DeepLinkStatus>('ok');
+  const deepLink = useMemo(() => ({
+    note: parseRecordId(searchParams.get('note_id')),
+    summary: parseRecordId(searchParams.get('summary_id')),
+    classId: parseRecordId(searchParams.get('class_id')),
+  }), [searchParams]);
+  const deepLinkType = deepLink.note.id !== null ? 'note' : deepLink.summary.id !== null ? 'summary' : null;
+  const deepLinkId = deepLinkType === 'note' ? deepLink.note.id : deepLinkType === 'summary' ? deepLink.summary.id : null;
+  const deepLinkInvalid =
+    (searchParams.get('note_id') !== null && deepLink.note.id === null) ||
+    (searchParams.get('summary_id') !== null && deepLink.summary.id === null);
 
   // ─── Notes rapides ───
   const [notes, setNotes] = useState<CarnetNoteItem[]>([]);
@@ -164,6 +182,43 @@ export default function CarnetPage() {
     loadNotes();
     loadSummaries();
   }, [loadNotes, loadSummaries]);
+
+  // YP-93E3 : effet deep-link unique — attends la fin réelle des deux chargements
+  // (pas de délai fixe), neutralise temporairement les filtres locaux qui
+  // masqueraient la cible (états non persistés : aucune préférence effacée),
+  // puis vérifie la présence de l'enregistrement dans la charge servie par le
+  // serveur (les données personnelles class_id=null n'y figurent jamais pour
+  // un autre enseignant — aucune autorisation par l'URL).
+  useEffect(() => {
+    if (deepLinkConsumedRef.current) return;
+    if (deepLinkInvalid) {
+      deepLinkConsumedRef.current = true;
+      setDeepLinkStatus('invalid');
+      setSearchParams({}, { replace: true });
+      return;
+    }
+    if (deepLinkType === null) return;
+    if (loading || summLoading) return;
+    deepLinkConsumedRef.current = true;
+    // Neutralisation temporaire des filtres : la cible doit être visible.
+    if (deepLink.classId.id !== null) setFilterClass(deepLink.classId.id);
+    setFilterType(deepLinkType === 'note' ? 'notes' : 'summaries');
+    setFilterDateFrom('');
+    setFilterDateTo('');
+    setFilterAuthor('all');
+    setSearch('');
+    const targetId = deepLinkId as number;
+    const present = deepLinkType === 'note'
+      ? notes.some((n) => n.id === targetId && n.class_id !== null)
+      : summaries.some((s) => s.id === targetId && s.class_id !== null);
+    if (present) {
+      setDeepLinkStatus('ok');
+      highlightRecordCard(targetId, deepLinkType === 'note' ? '[data-record-type="note"] ' : '[data-record-type="summary"] ');
+    } else {
+      setDeepLinkStatus('missing');
+    }
+    setSearchParams({}, { replace: true });
+  }, [deepLink, deepLinkInvalid, deepLinkType, deepLinkId, loading, summLoading, notes, summaries, setSearchParams]);
 
   useRefreshOnFocus(() => {
     loadNotes();
@@ -517,6 +572,7 @@ export default function CarnetPage() {
         </>
       }
     >
+      <DeepLinkBanner status={deepLinkStatus} />
       <div className="relative mb-2 max-w-md">
         <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
         <input
@@ -731,6 +787,8 @@ export default function CarnetPage() {
                 return (
                   <div
                     key={note.id}
+                    data-record-id={note.id}
+                    data-record-type="note"
                     className={`group rounded-2xl border bg-white p-4 shadow-sm transition hover:shadow-md ${selectMode && isSelected ? 'border-primary-300 ring-1 ring-primary-200' : 'border-slate-200'}`}
                   >
                     {selectMode && (
@@ -901,6 +959,8 @@ export default function CarnetPage() {
                 return (
                   <div
                     key={summary.id}
+                    data-record-id={summary.id}
+                    data-record-type="summary"
                     className={`group rounded-2xl border bg-white p-4 shadow-sm transition hover:shadow-md ${selectMode && isSelected ? 'border-primary-300 ring-1 ring-primary-200' : 'border-slate-200'}`}
                   >
                     {selectMode && (
