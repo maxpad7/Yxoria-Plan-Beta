@@ -2243,7 +2243,7 @@ export interface CollaborationNotificationItem {
 
 // YP-93F1 : notification volontaire des collègues après une sauvegarde confirmée.
 export interface CollaborationNotifyBody {
-  module: 'observation' | 'tracking' | 'absence' | 'homework' | 'evaluation' | 'capability' | 'behavior';
+  module: 'observation' | 'tracking' | 'absence' | 'homework' | 'evaluation' | 'capability' | 'behavior' | 'interview' | 'carnet_note' | 'carnet_summary';
   record_id: number;
   class_id: number;
   action?: 'created' | 'updated';

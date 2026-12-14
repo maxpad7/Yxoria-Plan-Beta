@@ -4,6 +4,7 @@ import { BookHeart, CalendarDays, CheckSquare, FileDown, Pencil, Plus, Search, S
 import AppLayout from '@/components/AppLayout';
 import ConfirmDialog from '@/components/ConfirmDialog';
 import { carnetApi, daySummariesApi, classesApi, type CarnetNoteItem, type DaySummaryItem, type ClassItem, type SharedClass } from '@/lib/api';
+import NotifyColleaguesButton, { newNotifyIntention } from '@/components/NotifyColleaguesButton';
 import { useAuth } from '@/lib/auth-context';
 import { useSchoolYear } from '@/lib/school-year-context';
 import { parseRecordId, DeepLinkBanner, highlightRecordCard, type DeepLinkStatus } from '@/lib/deep-link';
@@ -83,6 +84,15 @@ export default function CarnetPage() {
 
   // YP-88C : formulaire « Note de classe »
   const [classFormOpen, setClassFormOpen] = useState(false);
+
+  // YP-93F3 : notification volontaire des collègues après sauvegarde confirmée.
+  // Modules serveur distincts carnet_note / carnet_summary (IDs indépendants).
+  // Une note ou un résumé personnel (class_id null) n'est jamais notifiable :
+  // le class_id vient TOUJOURS de la réponse de sauvegarde (changement de classe
+  // géré, §17), jamais d'un état React périmé.
+  const [notifyTarget, setNotifyTarget] = useState<{ module: 'carnet_note' | 'carnet_summary'; record_id: number; class_id: number | null } | null>(null);
+  const [notifyAction, setNotifyAction] = useState<'created' | 'updated'>('created');
+  const [notifyIntention, setNotifyIntention] = useState('');
   const [classFormContent, setClassFormContent] = useState('');
   const [classFormImportant, setClassFormImportant] = useState(false);
   const [classFormClassId, setClassFormClassId] = useState<number | ''>('');
@@ -247,7 +257,7 @@ export default function CarnetPage() {
     if (!content || creatingClassNote) return;
     try {
       setCreatingClassNote(true);
-      await carnetApi.create({
+      const saved = await carnetApi.create({
         content,
         important_for_replacement: classFormImportant,
         class_id: classFormClassId === '' ? null : classFormClassId,
@@ -256,6 +266,11 @@ export default function CarnetPage() {
       setClassFormImportant(false);
       setClassFormClassId('');
       setClassFormOpen(false);
+      if (saved?.id) {
+        setNotifyTarget({ module: 'carnet_note', record_id: saved.id, class_id: saved.class_id ?? null });
+        setNotifyAction('created');
+        setNotifyIntention(newNotifyIntention());
+      }
       await loadNotes();
     } catch (err) {
       const message = err instanceof Error ? err.message : '';
@@ -282,7 +297,14 @@ export default function CarnetPage() {
     if (!content) return;
     try {
       setSaving(true);
-      await carnetApi.update(editId, { content, important_for_replacement: editImportant });
+      const saved = await carnetApi.update(editId, { content, important_for_replacement: editImportant });
+      // YP-93F3 : la classe notifiée est celle réellement enregistrée ;
+      // une note devenue personnelle (class_id null) n'affiche pas le bouton.
+      if (saved?.id) {
+        setNotifyTarget({ module: 'carnet_note', record_id: saved.id, class_id: saved.class_id ?? null });
+        setNotifyAction('updated');
+        setNotifyIntention(newNotifyIntention());
+      }
       cancelEdit();
       await loadNotes();
     } catch {
@@ -313,12 +335,17 @@ export default function CarnetPage() {
     try {
       setCreatingSummary(true);
       setSummError('');
-      await daySummariesApi.create({
+      const saved = await daySummariesApi.create({
         summary_date: newDate,
         content,
         class_id: newSummaryClassId === '' ? null : newSummaryClassId,
       });
       setNewSummary('');
+      if (saved?.id) {
+        setNotifyTarget({ module: 'carnet_summary', record_id: saved.id, class_id: saved.class_id ?? null });
+        setNotifyAction('created');
+        setNotifyIntention(newNotifyIntention());
+      }
       await loadSummaries();
     } catch (err) {
       const message = err instanceof Error ? err.message : '';
@@ -349,7 +376,12 @@ export default function CarnetPage() {
     try {
       setSavingSummary(true);
       setSummError('');
-      await daySummariesApi.update(editSummId, { content });
+      const saved = await daySummariesApi.update(editSummId, { content });
+      if (saved?.id) {
+        setNotifyTarget({ module: 'carnet_summary', record_id: saved.id, class_id: saved.class_id ?? null });
+        setNotifyAction('updated');
+        setNotifyIntention(newNotifyIntention());
+      }
       cancelEditSummary();
       await loadSummaries();
     } catch {
@@ -644,6 +676,17 @@ export default function CarnetPage() {
           </button>
         )}
       </div>
+
+      {/* YP-93F3 : notification volontaire des collègues après sauvegarde */}
+      {notifyTarget && notifyIntention && (
+        <NotifyColleaguesButton
+          module={notifyTarget.module}
+          targets={[{ record_id: notifyTarget.record_id, class_id: notifyTarget.class_id }]}
+          action={notifyAction}
+          intentionId={notifyIntention}
+          onDismiss={() => setNotifyTarget(null)}
+        />
+      )}
 
       <div className="grid grid-cols-1 items-start gap-8 lg:grid-cols-2">
         {/* ═══ Section 1 : Notes rapides (colonne droite sur grand écran) ═══ */}

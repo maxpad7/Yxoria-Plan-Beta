@@ -11,7 +11,10 @@ export type CollabNotifyModule =
   | 'homework'
   | 'evaluation'
   | 'capability'
-  | 'behavior';
+  | 'behavior'
+  | 'interview'
+  | 'carnet_note'
+  | 'carnet_summary';
 
 export interface NotifyTarget {
   record_id: number;

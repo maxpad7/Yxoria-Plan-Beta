@@ -8,6 +8,7 @@ import AutoTextarea from '@/components/AutoTextarea';
 import { useAuth } from '@/lib/auth-context';
 import { useSchoolYear } from '@/lib/school-year-context';
 import { parseRecordId, DeepLinkBanner, highlightRecordCard, type DeepLinkStatus } from '@/lib/deep-link';
+import NotifyColleaguesButton, { newNotifyIntention } from '@/components/NotifyColleaguesButton';
 import {
   interviewsApi, classesApi, studentsApi,
   type InterviewItem, type ClassItem, type StudentItem,
@@ -69,6 +70,13 @@ export default function InterviewPage() {
 
   const [modalOpen, setModalOpen] = useState(false);
   const [editingId, setEditingId] = useState<number | null>(null);
+
+  // YP-93F3 : notification volontaire des collègues après sauvegarde confirmée.
+  // L'entretien passe par les règles de partage existantes ; les commentaires
+  // (flux distinct) ne déclenchent jamais le bouton.
+  const [notifyTarget, setNotifyTarget] = useState<{ record_id: number; class_id: number | null } | null>(null);
+  const [notifyAction, setNotifyAction] = useState<'created' | 'updated'>('created');
+  const [notifyIntention, setNotifyIntention] = useState('');
   const [form, setForm] = useState<InterviewForm>(emptyForm());
 
   const [deleteTarget, setDeleteTarget] = useState<InterviewItem | null>(null);
@@ -254,12 +262,20 @@ export default function InterviewPage() {
         report: form.report,
         important_for_replacement: form.important_for_replacement,
       };
+      let saved: InterviewItem | undefined;
       if (editingId) {
-        await interviewsApi.update(editingId, body);
+        saved = await interviewsApi.update(editingId, body);
       } else {
-        await interviewsApi.create(body);
+        saved = await interviewsApi.create(body);
       }
       setModalOpen(false);
+      // YP-93F3 : offre de notification UNIQUEMENT après confirmation serveur,
+      // avec l'ID réellement retourné et la classe réellement enregistrée.
+      if (saved?.id) {
+        setNotifyTarget({ record_id: saved.id, class_id: saved.class_id ?? null });
+        setNotifyAction(editingId ? 'updated' : 'created');
+        setNotifyIntention(newNotifyIntention());
+      }
       await loadInterviews();
     } catch { /* ignore */ } finally { setSaving(false); }
   }
@@ -288,6 +304,16 @@ export default function InterviewPage() {
       }
     >
       <DeepLinkBanner status={deepLinkStatus} />
+      {/* YP-93F3 : notification volontaire des collègues après sauvegarde */}
+      {notifyTarget && notifyIntention && (
+        <NotifyColleaguesButton
+          module="interview"
+          targets={[notifyTarget]}
+          action={notifyAction}
+          intentionId={notifyIntention}
+          onDismiss={() => setNotifyTarget(null)}
+        />
+      )}
       {/* Search */}
       <div className="mb-6 flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-3 shadow-sm">
         <Search className="h-4 w-4 text-slate-400" />
