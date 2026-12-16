@@ -275,7 +275,10 @@ router.post('/', async (req: AuthedRequest, res: Response) => {
     // applicatif ci-dessus (course). La transaction évite tout envoi partiel
     // entre destinataires.
     try {
-      await (prisma as any).$transaction(
+      // Forme tableau de $transaction (Prisma 5) : la promesse createMany
+      // doit être passée DANS un tableau, sinon Prisma appelle .map sur un
+      // argument non itérable (HTTP 500 "n.map is not a function", YP-93I).
+      await (prisma as any).$transaction([
         (prisma as any).collaborationNotification.createMany({
           data: recipients.map((recipientId: number) => ({
             recipient_user_id: recipientId,
@@ -291,7 +294,7 @@ router.post('/', async (req: AuthedRequest, res: Response) => {
             idempotency_key: idempotencyKey || null,
           })) as never,
         }),
-      );
+      ]);
       return res.status(201).json({ created: recipients.length, recipients });
     } catch (txErr) {
       // Course perdue contre une requête simultanée portant la même clé :
