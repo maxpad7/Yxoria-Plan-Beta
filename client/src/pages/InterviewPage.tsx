@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
-import { Handshake, FileDown, Pencil, Plus, Search, Trash2, Users, X, CheckSquare } from 'lucide-react';
+import { ChevronRight, FileDown, Folder, Handshake, Pencil, Plus, RotateCcw, Search, Trash2, Users, X, CheckSquare } from 'lucide-react';
 import AppLayout from '@/components/AppLayout';
 import ConfirmDialog from '@/components/ConfirmDialog';
 import InterviewCommentsSection from '@/components/InterviewCommentsSection';
@@ -22,6 +22,11 @@ function formatDateFr(dateStr: string): string {
   if (isNaN(d.getTime())) return dateStr;
   const formatted = d.toLocaleDateString('fr-CH', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
   return formatted.charAt(0).toUpperCase() + formatted.slice(1);
+}
+
+// Recherche insensible à la casse ET aux accents (YP-94D).
+function normalizeText(s: string): string {
+  return s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
 }
 
 interface InterviewForm {
@@ -55,6 +60,11 @@ function emptyForm(): InterviewForm {
   };
 }
 
+// YP-94D : vues de navigation — dossiers Classes → Élèves → Entretiens (défaut)
+// ou vue « Tous les entretiens ». Regroupements purement visuels en mémoire :
+// aucune donnée n'est déplacée ni réattribuée.
+type View = 'classes' | 'class' | 'student' | 'all';
+
 export default function InterviewPage() {
   const { user } = useAuth();
   const { activeYearId } = useSchoolYear();
@@ -68,6 +78,16 @@ export default function InterviewPage() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [search, setSearch] = useState('');
+
+  const [view, setView] = useState<View>('classes');
+  const [openClassId, setOpenClassId] = useState<number | null>(null);
+  const [openStudentId, setOpenStudentId] = useState<number | null>(null);
+
+  // Filtres cumulables (vue Tous les entretiens)
+  const [filterClassId, setFilterClassId] = useState('');
+  const [filterStudentId, setFilterStudentId] = useState('');
+  const [filterFrom, setFilterFrom] = useState('');
+  const [filterTo, setFilterTo] = useState('');
 
   const [modalOpen, setModalOpen] = useState(false);
   const [editingId, setEditingId] = useState<number | null>(null);
@@ -127,10 +147,118 @@ export default function InterviewPage() {
 
   useRefreshOnFocus(loadInterviews);
 
-  // YP-93E3 : deep-link notification → carte de l'entretien visé. La carte affiche
-  // déjà tout le contenu en consultation (le bouton d'édition, lui, reste régi par
-  // can_edit) : on cible et on surligne, jamais le formulaire. L'API ne filtre pas
-  // par année du lecteur (YP-86J) — la visibilité reste décidée par le serveur.
+  const studentMap = useMemo(() => new Map(students.map((s) => [s.id, s])), [students]);
+  const classMap = useMemo(() => new Map(classes.map((c) => [c.id, c])), [classes]);
+
+  // YP-94D : regroupement en mémoire des entretiens autorisés, par class_id réel.
+  // Un entretien sans classe actuelle (class_id null ou classe non visible,
+  // ex. historique) reste accessible dans le dossier « Sans classe actuelle ».
+  const classFolders = useMemo(() => {
+    const byClass = new Map<number, InterviewItem[]>();
+    const historical: InterviewItem[] = [];
+    for (const it of interviews) {
+      if (it.class_id !== null && classMap.has(it.class_id)) {
+        const list = byClass.get(it.class_id) ?? [];
+        list.push(it);
+        byClass.set(it.class_id, list);
+      } else {
+        historical.push(it);
+      }
+    }
+    return { byClass, historical };
+  }, [interviews, classMap]);
+
+  const studentName = useCallback(
+    (id: number) => {
+      const stu = studentMap.get(id);
+      return stu ? `${stu.firstname} ${stu.lastname}` : 'Élève inconnu';
+    },
+    [studentMap],
+  );
+
+  // Tri commun : plus récent d'abord, second critère stable (heure puis id).
+  const sortDesc = useCallback(
+    (items: InterviewItem[]) =>
+      [...items].sort(
+        (a, b) =>
+          b.interview_date.localeCompare(a.interview_date) ||
+          b.interview_time.localeCompare(a.interview_time) ||
+          b.id - a.id,
+      ),
+    [],
+  );
+
+  // YP-94D : filtres cumulables (ET) sur les données déjà autorisées par le serveur.
+  const dateRangeInvalid = filterFrom !== '' && filterTo !== '' && filterFrom > filterTo;
+
+  const filteredAll = useMemo(() => {
+    let results = interviews;
+    if (filterClassId !== '') {
+      const cid = parseInt(filterClassId, 10);
+      results = results.filter((it) => it.class_id === cid);
+    }
+    if (filterStudentId !== '') {
+      const sid = parseInt(filterStudentId, 10);
+      results = results.filter((it) => it.student_id === sid);
+    }
+    if (filterFrom !== '') results = results.filter((it) => it.interview_date >= filterFrom);
+    if (filterTo !== '') results = results.filter((it) => it.interview_date <= filterTo);
+    const q = normalizeText(search.trim());
+    if (q) {
+      results = results.filter((it) => {
+        const haystack = normalizeText(
+          [it.main_subject, it.purposes, it.report, it.present_people.replace(/\n/g, ' '), studentName(it.student_id)].join(' '),
+        );
+        return haystack.includes(q);
+      });
+    }
+    return sortDesc(results);
+  }, [interviews, filterClassId, filterStudentId, filterFrom, filterTo, search, sortDesc, studentName]);
+
+  const hasActiveFilters = filterClassId !== '' || filterStudentId !== '' || filterFrom !== '' || filterTo !== '' || search.trim() !== '';
+
+  function resetFilters() {
+    setFilterClassId('');
+    setFilterStudentId('');
+    setFilterFrom('');
+    setFilterTo('');
+    setSearch('');
+  }
+
+  // Élèves concernés par les entretiens d'une classe (au moins un entretien).
+  const studentsOfClass = useCallback(
+    (classId: number | 'historical') => {
+      const list = classId === 'historical' ? classFolders.historical : classFolders.byClass.get(classId) ?? [];
+      const byStudent = new Map<number, InterviewItem[]>();
+      for (const it of list) {
+        const arr = byStudent.get(it.student_id) ?? [];
+        arr.push(it);
+        byStudent.set(it.student_id, arr);
+      }
+      return Array.from(byStudent.entries())
+        .map(([sid, items]) => ({
+          studentId: sid,
+          name: studentName(sid),
+          student: studentMap.get(sid) ?? null,
+          interviews: sortDesc(items),
+        }))
+        .sort((a, b) => a.name.localeCompare(b.name, 'fr'));
+    },
+    [classFolders, studentMap, studentName, sortDesc],
+  );
+
+  function goTo(view: View, classId: number | null = null, studentId: number | null = null) {
+    setView(view);
+    setOpenClassId(classId);
+    setOpenStudentId(studentId);
+    // YP-94D : la sélection ne survit pas à un changement de dossier.
+    setSelectMode(false);
+    setSelectedIds(new Set());
+    setPdfError(null);
+  }
+
+  // YP-93E3 : deep-link notification → ouverture automatique du bon dossier
+  // (classe puis élève de l'entretien visé), surlignage de la carte.
   useEffect(() => {
     if (deepLinkConsumedRef.current) return;
     const raw = searchParams.get('interview');
@@ -148,6 +276,15 @@ export default function InterviewPage() {
     const target = interviews.find((it) => it.id === parsed.id);
     if (target) {
       setDeepLinkStatus('ok');
+      // Navigation dans le dossier de l'élève, jamais la liste générale.
+      const cls = target.class_id !== null ? classMap.get(target.class_id) : undefined;
+      if (cls) {
+        setView('student');
+        setOpenClassId(cls.id);
+        setOpenStudentId(target.student_id);
+      } else {
+        setView('all');
+      }
       highlightRecordCard(parsed.id);
     } else {
       // Introuvable ou non visible pour le lecteur (filtre serveur) —
@@ -155,6 +292,7 @@ export default function InterviewPage() {
       setDeepLinkStatus('missing');
     }
     setSearchParams({}, { replace: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [searchParams, loading, interviews, setSearchParams]);
 
   // Ouverture directe de la fiche depuis l'horaire (YP-36 P2)
@@ -168,35 +306,11 @@ export default function InterviewPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [location.state, interviews]);
 
-  const studentMap = useMemo(() => new Map(students.map((s) => [s.id, s])), [students]);
-  const classMap = useMemo(() => new Map(classes.map((c) => [c.id, c])), [classes]);
-
   const formClassTeam = useMemo(() => {
     if (!form.class_id) return [];
     const cls = classes.find((c) => c.id === form.class_id);
     return (cls?.team ?? []).map((m, i) => ({ id: i, label: m.name.trim() ? `${m.role} — ${m.name.trim()}` : m.role }));
   }, [form.class_id, classes]);
-
-  const sortedInterviews = useMemo(() => {
-    let results = [...interviews];
-    const q = search.trim().toLowerCase();
-    if (q) {
-      results = results.filter((it) => {
-        const stu = studentMap.get(it.student_id);
-        return (
-          it.main_subject.toLowerCase().includes(q) ||
-          it.purposes.toLowerCase().includes(q) ||
-          it.report.toLowerCase().includes(q) ||
-          (stu && `${stu.firstname} ${stu.lastname}`.toLowerCase().includes(q))
-        );
-      });
-    }
-    return results.sort((a, b) => {
-      const dateCmp = b.interview_date.localeCompare(a.interview_date);
-      if (dateCmp !== 0) return dateCmp;
-      return b.interview_time.localeCompare(a.interview_time) || (b.id - a.id);
-    });
-  }, [interviews, search, studentMap]);
 
   function updateForm<K extends keyof InterviewForm>(key: K, value: InterviewForm[K]) {
     setForm((prev) => ({ ...prev, [key]: value }));
@@ -225,9 +339,17 @@ export default function InterviewPage() {
     }
   }
 
-  function openNewInterview() {
+  function openNewInterview(prefill?: { studentId?: number; classId?: number | null }) {
     setEditingId(null);
-    setForm(emptyForm());
+    const f = emptyForm();
+    if (prefill?.studentId) {
+      const stu = studentMap.get(prefill.studentId);
+      f.student_id = prefill.studentId;
+      f.class_id = stu ? stu.class_id : prefill.classId ?? null;
+    } else if (prefill?.classId !== undefined) {
+      f.class_id = prefill.classId ?? null;
+    }
+    setForm(f);
     setOtherDetail('');
     setModalOpen(true);
   }
@@ -276,8 +398,7 @@ export default function InterviewPage() {
         saved = await interviewsApi.create(body);
       }
       setModalOpen(false);
-      // YP-93F3 : offre de notification UNIQUEMENT après confirmation serveur,
-      // avec l'ID réellement retourné et la classe réellement enregistrée.
+      // YP-93F3 : notification UNIQUEMENT après confirmation serveur.
       if (saved?.id) {
         setNotifyTarget({ record_id: saved.id, class_id: saved.class_id ?? null });
         setNotifyAction(editingId ? 'updated' : 'created');
@@ -334,21 +455,21 @@ export default function InterviewPage() {
     if (!ok) setPdfError("Impossible d'ouvrir la fenêtre d'impression. Autorisez les pop-ups pour ce site.");
   }
 
-  async function exportFiltered() {
+  async function exportFiltered(items: InterviewItem[]) {
     setPdfError(null);
-    try { await loadCommentsFor(sortedInterviews); } catch { /* le PDF reste généré sans commentaires manquants */ }
-    exportPdf(sortedInterviews, 'filtered');
+    try { await loadCommentsFor(items); } catch { /* le PDF reste généré sans commentaires manquants */ }
+    exportPdf(items, 'filtered');
   }
 
-  async function exportSelection() {
+  async function exportSelection(items: InterviewItem[]) {
     setPdfError(null);
-    const items = sortedInterviews.filter((it) => selectedIds.has(it.id));
-    if (items.length === 0) {
+    const selected = items.filter((it) => selectedIds.has(it.id));
+    if (selected.length === 0) {
       setPdfError('Sélectionnez au moins un entretien à exporter.');
       return;
     }
-    try { await loadCommentsFor(items); } catch { /* idem */ }
-    exportPdf(items, 'selection');
+    try { await loadCommentsFor(selected); } catch { /* idem */ }
+    exportPdf(selected, 'selection');
   }
 
   async function exportSingle(it: InterviewItem) {
@@ -371,12 +492,101 @@ export default function InterviewPage() {
     });
   }
 
+  // Carte d'entretien partagée par les vues « Tous » et « Élève ».
+  function renderInterviewCard(it: InterviewItem) {
+    const stu = studentMap.get(it.student_id);
+    const cls = it.class_id ? classMap.get(it.class_id) : null;
+    const cardTeamLabels = (cls?.team ?? []).map((m) => (m.name.trim() ? `${m.role} — ${m.name.trim()}` : m.role));
+    const isSelected = selectMode && selectedIds.has(it.id);
+    return (
+      <div
+        key={it.id}
+        data-record-id={it.id}
+        onClick={selectMode ? () => toggleSelected(it.id) : undefined}
+        className={`group rounded-xl border bg-white p-4 shadow-sm transition hover:shadow-md ${selectMode ? 'cursor-pointer' : ''} ${isSelected ? 'border-primary-500 ring-2 ring-primary-200' : 'border-slate-200'}`}
+      >
+        <div className="flex items-start justify-between gap-3 mb-2">
+          <div className="flex items-center gap-3">
+            {selectMode && (
+              <input
+                type="checkbox"
+                checked={isSelected}
+                onChange={() => toggleSelected(it.id)}
+                onClick={(e) => e.stopPropagation()}
+                aria-label={`Sélectionner l'entretien du ${it.interview_date}`}
+                className="h-5 w-5 rounded border-slate-300 text-primary-600 focus:ring-primary-400"
+              />
+            )}
+            <StudentAvatar student={stu ?? null} size="md" />
+            <div>
+              <h3 className="text-sm font-semibold text-slate-900">{it.main_subject || 'Sans sujet'}</h3>
+              <div className="flex items-center gap-2 text-xs text-slate-500 mt-0.5 flex-wrap">
+                {view !== 'student' && <span>{stu ? `${stu.firstname} ${stu.lastname}` : 'Élève inconnu'}</span>}
+                {cls && <span>· {cls.name}</span>}
+                <span>· {formatDateFr(it.interview_date)}{it.interview_time ? ` · ${it.interview_time}` : ''}</span>
+              </div>
+            </div>
+          </div>
+          <div className="flex items-center gap-0.5 flex-shrink-0">
+            {!selectMode && it.can_edit !== false && (
+              <>
+                <button onClick={() => openEditInterview(it)} className="p-1.5 rounded-lg text-slate-400 hover:text-primary-600 hover:bg-primary-50 transition" title="Modifier" aria-label="Modifier">
+                  <Pencil className="h-4 w-4" />
+                </button>
+                <button onClick={() => setDeleteTarget(it)} className="p-1.5 rounded-lg text-slate-400 hover:text-danger-500 hover:bg-danger-50 transition" title="Supprimer" aria-label="Supprimer">
+                  <Trash2 className="h-4 w-4" />
+                </button>
+              </>
+            )}
+            {!selectMode && (
+              <button onClick={() => exportSingle(it)} className="p-1.5 rounded-lg text-slate-400 hover:text-primary-600 hover:bg-primary-50 transition" title="Exporter en PDF" aria-label="Exporter en PDF">
+                <FileDown className="h-4 w-4" />
+              </button>
+            )}
+          </div>
+        </div>
+        {it.purposes && (
+          <p className="text-sm text-slate-700 whitespace-pre-wrap mt-2"><span className="font-medium text-slate-500">Finalités : </span>{it.purposes}</p>
+        )}
+        {it.report && (
+          <p className="text-sm text-slate-700 whitespace-pre-wrap mt-2">{it.report}</p>
+        )}
+        {it.present_people && (
+          <div className="mt-2 flex items-center gap-1.5 border-t border-slate-100 pt-2 text-xs text-slate-500">
+            <Users className="h-3.5 w-3.5" />
+            <span>Présents : {it.present_people.split('\n').join(', ')}</span>
+          </div>
+        )}
+
+        <InterviewCommentsSection interviewId={it.id} teamLabels={cardTeamLabels} canComment={it.can_comment !== false} canDeleteOthers={it.can_edit === true} />
+      </div>
+    );
+  }
+
+  const openClass = openClassId !== null ? classMap.get(openClassId) ?? null : null;
+  const openStudent = openStudentId !== null ? studentMap.get(openStudentId) ?? null : null;
+
+  // Liste affichée selon la vue courante.
+  const visibleInterviews: InterviewItem[] =
+    view === 'all'
+      ? filteredAll
+      : view === 'student' && openClassId !== null && openStudentId !== null
+        ? (studentsOfClass(openClassId).find((s) => s.studentId === openStudentId)?.interviews ?? [])
+        : [];
+
+  const subtitleByView =
+    view === 'classes'
+      ? 'Planifiez et documentez les entretiens avec les parents et intervenants, classe par classe'
+      : view === 'all'
+        ? 'Tous les entretiens accessibles, avec recherche multicritère'
+        : 'Planifiez et documentez les entretiens avec les parents et intervenants';
+
   return (
     <AppLayout
       title="Entretien"
-      subtitle="Planifiez et documentez les entretiens avec les parents et intervenants, élève par élève"
+      subtitle={subtitleByView}
       actions={
-        <button onClick={openNewInterview} className="btn btn-md btn-primary">
+        <button onClick={() => openNewInterview()} className="btn btn-md btn-primary">
           <Plus className="h-4 w-4" />
           Nouvel entretien
         </button>
@@ -393,133 +603,323 @@ export default function InterviewPage() {
           onDismiss={() => setNotifyTarget(null)}
         />
       )}
-      {/* Search */}
-      <div className="mb-6 flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-3 shadow-sm">
-        <Search className="h-4 w-4 text-slate-400" />
-        <input
-          type="text"
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          placeholder="Rechercher un élève, un sujet, un compte rendu..."
-          className="flex-1 rounded-lg border border-slate-200 px-3 py-1.5 text-sm focus:border-primary-400 focus:outline-none focus:ring-1 focus:ring-primary-400"
-        />
-      </div>
 
-      {/* YP-94C : barre d'export PDF */}
+      {/* YP-94D : bascule de vue + fil d'Ariane */}
       <div className="mb-4 flex flex-wrap items-center gap-2">
-        {!selectMode ? (
-          <>
-            <button onClick={toggleSelectMode} className="btn btn-md btn-secondary">
-              <CheckSquare className="h-4 w-4" />
-              Sélectionner
+        <button
+          onClick={() => goTo('classes')}
+          className={`btn btn-md ${view === 'classes' || view === 'class' || view === 'student' ? 'btn-primary' : 'btn-secondary'}`}
+          aria-current={view !== 'all' ? 'page' : undefined}
+        >
+          <Folder className="h-4 w-4" />
+          Par classes
+        </button>
+        <button
+          onClick={() => goTo('all')}
+          className={`btn btn-md ${view === 'all' ? 'btn-primary' : 'btn-secondary'}`}
+          aria-current={view === 'all' ? 'page' : undefined}
+        >
+          Tous les entretiens
+        </button>
+        {(view === 'class' || view === 'student') && openClass && (
+          <nav aria-label="Fil d'Ariane" className="flex items-center gap-1 text-sm text-slate-500 ml-1 flex-wrap">
+            <ChevronRight className="h-4 w-4 text-slate-300" />
+            <button onClick={() => goTo('class', openClass.id)} className="rounded px-1 py-0.5 font-medium text-slate-700 hover:text-primary-600 hover:bg-primary-50 transition">
+              {openClass.name}
             </button>
-            <button
-              onClick={exportFiltered}
-              disabled={!loading && sortedInterviews.length === 0}
-              className="btn btn-md btn-secondary"
-            >
-              <FileDown className="h-4 w-4" />
-              Exporter les résultats en PDF
-            </button>
-          </>
-        ) : (
-          <>
-            <button onClick={toggleSelectMode} className="btn btn-md btn-secondary">
-              Terminer
-            </button>
-            <button onClick={exportSelection} className="btn btn-md btn-primary">
-              <FileDown className="h-4 w-4" />
-              Exporter la sélection en PDF{selectedIds.size > 0 ? ` (${selectedIds.size})` : ''}
-            </button>
-          </>
+            {view === 'student' && openStudent && (
+              <>
+                <ChevronRight className="h-4 w-4 text-slate-300" />
+                <span className="rounded px-1 py-0.5 font-medium text-slate-900">{openStudent.firstname} {openStudent.lastname}</span>
+              </>
+            )}
+          </nav>
         )}
-        {pdfError && <p className="text-xs text-danger-600">{pdfError}</p>}
       </div>
 
-      {/* List */}
-      {loading ? (
-        <div className="flex items-center justify-center py-12">
-          <div className="h-5 w-5 animate-spin rounded-full border-2 border-slate-200 border-t-primary-500" />
-        </div>
-      ) : sortedInterviews.length === 0 ? (
-        <div className="rounded-2xl border-2 border-dashed border-slate-200 bg-white py-16 text-center">
-          <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-slate-100">
-            <Handshake className="h-7 w-7 text-slate-400" />
-          </div>
-          <p className="mt-4 text-sm font-medium text-slate-600">
-            {search ? 'Aucun entretien ne correspond à la recherche' : 'Aucun entretien'}
-          </p>
-          {!search && <p className="mt-1 text-sm text-slate-400">Créez le premier entretien avec « Nouvel entretien »</p>}
-        </div>
-      ) : (
+      {/* VUE : dossiers de classes */}
+      {view === 'classes' && !loading && (
         <div className="space-y-3">
-          {sortedInterviews.map((it) => {
-            const stu = studentMap.get(it.student_id);
-            const cls = it.class_id ? classMap.get(it.class_id) : null;
-            const cardTeamLabels = (cls?.team ?? []).map((m) => (m.name.trim() ? `${m.role} — ${m.name.trim()}` : m.role));
-            const isSelected = selectMode && selectedIds.has(it.id);
-            return (
-              <div
-                key={it.id}
-                data-record-id={it.id}
-                onClick={selectMode ? () => toggleSelected(it.id) : undefined}
-                className={`group rounded-xl border bg-white p-4 shadow-sm transition hover:shadow-md ${selectMode ? 'cursor-pointer' : ''} ${isSelected ? 'border-primary-500 ring-2 ring-primary-200' : 'border-slate-200'}`}
-              >
-                <div className="flex items-start justify-between gap-3 mb-2">
-                  <div className="flex items-center gap-3">
-                    {selectMode && (
-                      <input
-                        type="checkbox"
-                        checked={isSelected}
-                        onChange={() => toggleSelected(it.id)}
-                        onClick={(e) => e.stopPropagation()}
-                        className="h-5 w-5 rounded border-slate-300 text-primary-600 focus:ring-primary-400"
-                      />
-                    )}
-                    <StudentAvatar student={stu ?? null} size="md" />
-                    <div>
-                      <h3 className="text-sm font-semibold text-slate-900">{it.main_subject || 'Sans sujet'}</h3>
-                      <div className="flex items-center gap-2 text-xs text-slate-500 mt-0.5 flex-wrap">
-                        <span>{stu ? `${stu.firstname} ${stu.lastname}` : 'Élève inconnu'}</span>
-                        {cls && <span>· {cls.name}</span>}
-                        <span>· {formatDateFr(it.interview_date)}{it.interview_time ? ` · ${it.interview_time}` : ''}</span>
-                      </div>
-                    </div>
+          {classes
+            .map((c) => ({ cls: c, items: classFolders.byClass.get(c.id) ?? [] }))
+            .filter(({ items }) => items.length > 0)
+            .sort((a, b) => a.cls.name.localeCompare(b.cls.name, 'fr'))
+            .map(({ cls, items }) => {
+              const studentCount = new Set(items.map((it) => it.student_id)).size;
+              const isShared = cls.user_id !== user?.id;
+              return (
+                <button
+                  key={cls.id}
+                  onClick={() => goTo('class', cls.id)}
+                  className="w-full flex items-center gap-4 rounded-xl border border-slate-200 bg-white p-4 text-left shadow-sm transition hover:shadow-md hover:border-primary-300"
+                >
+                  <div className="flex h-11 w-11 flex-shrink-0 items-center justify-center rounded-xl bg-primary-50">
+                    <Folder className="h-5 w-5 text-primary-600" />
                   </div>
-                  {!selectMode && it.can_edit !== false && (
-                    <div className="flex items-center gap-0.5 opacity-0 group-hover:opacity-100 transition">
-                      <button onClick={() => openEditInterview(it)} className="p-1.5 rounded-lg text-slate-400 hover:text-primary-600 hover:bg-primary-50 transition" title="Modifier">
-                        <Pencil className="h-4 w-4" />
-                      </button>
-                      <button onClick={() => setDeleteTarget(it)} className="p-1.5 rounded-lg text-slate-400 hover:text-danger-500 hover:bg-danger-50 transition" title="Supprimer">
-                        <Trash2 className="h-4 w-4" />
-                      </button>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <h3 className="text-sm font-semibold text-slate-900">{cls.name}</h3>
+                      {isShared && (
+                        <span className="flex items-center gap-1 rounded-full bg-primary-50 px-2 py-0.5 text-[11px] font-medium text-primary-700">
+                          <Users className="h-3 w-3" />
+                          Partagée
+                        </span>
+                      )}
                     </div>
-                  )}
-                  {!selectMode && (
-                    <button onClick={() => exportSingle(it)} className="p-1.5 rounded-lg text-slate-400 hover:text-primary-600 hover:bg-primary-50 transition flex-shrink-0" title="Exporter en PDF">
-                      <FileDown className="h-4 w-4" />
-                    </button>
-                  )}
-                </div>
-                {it.purposes && (
-                  <p className="text-sm text-slate-700 whitespace-pre-wrap mt-2"><span className="font-medium text-slate-500">Finalités : </span>{it.purposes}</p>
-                )}
-                {it.report && (
-                  <p className="text-sm text-slate-700 whitespace-pre-wrap mt-2">{it.report}</p>
-                )}
-                {it.present_people && (
-                  <div className="mt-2 flex items-center gap-1.5 border-t border-slate-100 pt-2 text-xs text-slate-500">
-                    <Users className="h-3.5 w-3.5" />
-                    <span>Présents : {it.present_people.split('\n').join(', ')}</span>
+                    <p className="text-xs text-slate-500 mt-0.5">
+                      {items.length} entretien{items.length > 1 ? 's' : ''} · {studentCount} élève{studentCount > 1 ? 's' : ''} concerné{studentCount > 1 ? 's' : ''}
+                    </p>
                   </div>
-                )}
-
-                <InterviewCommentsSection interviewId={it.id} teamLabels={cardTeamLabels} canComment={it.can_comment !== false} canDeleteOthers={it.can_edit === true} />
+                  <ChevronRight className="h-5 w-5 flex-shrink-0 text-slate-300" />
+                </button>
+              );
+            })}
+          {classFolders.historical.length > 0 && (
+            <button
+              onClick={() => { setView('all'); setFilterClassId(''); setFilterStudentId(''); setSelectMode(false); setSelectedIds(new Set()); }}
+              className="w-full flex items-center gap-4 rounded-xl border border-dashed border-slate-300 bg-slate-50 p-4 text-left transition hover:border-slate-400"
+            >
+              <div className="flex h-11 w-11 flex-shrink-0 items-center justify-center rounded-xl bg-slate-100">
+                <Folder className="h-5 w-5 text-slate-500" />
               </div>
-            );
-          })}
+              <div className="min-w-0 flex-1">
+                <h3 className="text-sm font-semibold text-slate-700">Sans classe actuelle</h3>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  {classFolders.historical.length} entretien{classFolders.historical.length > 1 ? 's' : ''} historique{classFolders.historical.length > 1 ? 's' : ''} · consultables dans « Tous les entretiens »
+                </p>
+              </div>
+              <ChevronRight className="h-5 w-5 flex-shrink-0 text-slate-300" />
+            </button>
+          )}
+          {interviews.length === 0 && (
+            <div className="rounded-2xl border-2 border-dashed border-slate-200 bg-white py-16 text-center">
+              <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-slate-100">
+                <Handshake className="h-7 w-7 text-slate-400" />
+              </div>
+              <p className="mt-4 text-sm font-medium text-slate-600">Aucun entretien</p>
+              <p className="mt-1 text-sm text-slate-400">Créez le premier entretien avec « Nouvel entretien »</p>
+            </div>
+          )}
         </div>
+      )}
+
+      {/* VUE : élèves d'une classe */}
+      {view === 'class' && openClass && !loading && (
+        <div className="space-y-3">
+          <div className="flex items-center justify-between gap-3 flex-wrap">
+            <p className="text-sm text-slate-500">
+              {studentsOfClass(openClass.id).length > 0
+                ? `${studentsOfClass(openClass.id).length} élève${studentsOfClass(openClass.id).length > 1 ? 's' : ''} concerné${studentsOfClass(openClass.id).length > 1 ? 's' : ''} par les entretiens`
+                : 'Aucun entretien pour cette classe'}
+            </p>
+            <button onClick={() => openNewInterview({ classId: openClass.id })} className="btn btn-md btn-secondary">
+              <Plus className="h-4 w-4" />
+              Nouvel entretien dans {openClass.name}
+            </button>
+          </div>
+          {studentsOfClass(openClass.id).map((entry) => (
+            <button
+              key={entry.studentId}
+              onClick={() => goTo('student', openClass.id, entry.studentId)}
+              className="w-full flex items-center gap-4 rounded-xl border border-slate-200 bg-white p-4 text-left shadow-sm transition hover:shadow-md hover:border-primary-300"
+            >
+              <StudentAvatar student={entry.student} size="md" />
+              <div className="min-w-0 flex-1">
+                <h3 className="text-sm font-semibold text-slate-900">{entry.name}</h3>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  {entry.interviews.length} entretien{entry.interviews.length > 1 ? 's' : ''}
+                </p>
+              </div>
+              <ChevronRight className="h-5 w-5 flex-shrink-0 text-slate-300" />
+            </button>
+          ))}
+        </div>
+      )}
+
+      {/* VUE : Tous les entretiens — recherche multicritère */}
+      {view === 'all' && (
+        <>
+          <div className="mb-4 rounded-xl border border-slate-200 bg-white p-4 shadow-sm space-y-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+              <div>
+                <label htmlFor="flt-classe" className="block text-xs font-medium text-slate-600 mb-1">Classe</label>
+                <select
+                  id="flt-classe"
+                  value={filterClassId}
+                  onChange={(e) => { setFilterClassId(e.target.value); setFilterStudentId(''); }}
+                  className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-700 focus:border-primary-400 focus:outline-none focus:ring-1 focus:ring-primary-400"
+                >
+                  <option value="">Toutes les classes</option>
+                  {[...classes].sort((a, b) => a.name.localeCompare(b.name, 'fr')).map((c) => (
+                    <option key={c.id} value={c.id}>{c.user_id !== user?.id ? '👥 ' : ''}{c.name}</option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label htmlFor="flt-eleve" className="block text-xs font-medium text-slate-600 mb-1">Élève</label>
+                <select
+                  id="flt-eleve"
+                  value={filterStudentId}
+                  onChange={(e) => setFilterStudentId(e.target.value)}
+                  className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-700 focus:border-primary-400 focus:outline-none focus:ring-1 focus:ring-primary-400"
+                >
+                  <option value="">Tous les élèves</option>
+                  {Array.from(new Set(
+                    interviews
+                      .filter((it) => filterClassId === '' || it.class_id === parseInt(filterClassId, 10))
+                      .map((it) => it.student_id),
+                  ))
+                    .sort((a, b) => studentName(a).localeCompare(studentName(b), 'fr'))
+                    .map((sid) => (
+                      <option key={sid} value={sid}>{studentName(sid)}</option>
+                    ))}
+                </select>
+              </div>
+              <div>
+                <label htmlFor="flt-from" className="block text-xs font-medium text-slate-600 mb-1">Date de début</label>
+                <input
+                  id="flt-from"
+                  type="date"
+                  value={filterFrom}
+                  onChange={(e) => setFilterFrom(e.target.value)}
+                  className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-700 focus:border-primary-400 focus:outline-none focus:ring-1 focus:ring-primary-400"
+                />
+              </div>
+              <div>
+                <label htmlFor="flt-to" className="block text-xs font-medium text-slate-600 mb-1">Date de fin</label>
+                <input
+                  id="flt-to"
+                  type="date"
+                  value={filterTo}
+                  onChange={(e) => setFilterTo(e.target.value)}
+                  className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-700 focus:border-primary-400 focus:outline-none focus:ring-1 focus:ring-primary-400"
+                />
+              </div>
+            </div>
+            <div className="flex items-center gap-2 flex-wrap">
+              <div className="flex-1 min-w-[200px] flex items-center gap-2 rounded-lg border border-slate-200 px-3 py-1.5">
+                <Search className="h-4 w-4 text-slate-400 flex-shrink-0" />
+                <input
+                  type="text"
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  aria-label="Recherche textuelle"
+                  placeholder="Rechercher un élève, un sujet, un compte rendu, un participant..."
+                  className="flex-1 rounded-lg border-0 py-1 text-sm focus:outline-none focus:ring-0"
+                />
+              </div>
+              {hasActiveFilters && (
+                <button onClick={resetFilters} className="btn btn-md btn-secondary">
+                  <RotateCcw className="h-4 w-4" />
+                  Réinitialiser les filtres
+                </button>
+              )}
+            </div>
+            {dateRangeInvalid && (
+              <p className="text-xs text-danger-600">La date de début est postérieure à la date de fin. Aucun résultat ne peut correspondre.</p>
+            )}
+          </div>
+
+          <div className="mb-4 flex flex-wrap items-center gap-2">
+            {!selectMode ? (
+              <>
+                <p className="text-sm text-slate-500 mr-auto">
+                  {dateRangeInvalid ? 0 : filteredAll.length} entretien{filteredAll.length > 1 ? 's' : ''} trouvé{filteredAll.length > 1 ? 's' : ''}
+                </p>
+                <button onClick={toggleSelectMode} disabled={filteredAll.length === 0} className="btn btn-md btn-secondary">
+                  <CheckSquare className="h-4 w-4" />
+                  Sélectionner
+                </button>
+                <button
+                  onClick={() => exportFiltered(filteredAll)}
+                  disabled={filteredAll.length === 0}
+                  className="btn btn-md btn-secondary"
+                >
+                  <FileDown className="h-4 w-4" />
+                  Exporter les résultats en PDF
+                </button>
+              </>
+            ) : (
+              <>
+                <button onClick={toggleSelectMode} className="btn btn-md btn-secondary">
+                  Terminer
+                </button>
+                <button onClick={() => exportSelection(filteredAll)} className="btn btn-md btn-primary">
+                  <FileDown className="h-4 w-4" />
+                  Exporter la sélection en PDF{selectedIds.size > 0 ? ` (${selectedIds.size})` : ''}
+                </button>
+              </>
+            )}
+            {pdfError && <p className="text-xs text-danger-600 w-full">{pdfError}</p>}
+          </div>
+
+          {loading ? (
+            <div className="flex items-center justify-center py-12">
+              <div className="h-5 w-5 animate-spin rounded-full border-2 border-slate-200 border-t-primary-500" />
+            </div>
+          ) : filteredAll.length === 0 ? (
+            <div className="rounded-2xl border-2 border-dashed border-slate-200 bg-white py-16 text-center">
+              <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-slate-100">
+                <Handshake className="h-7 w-7 text-slate-400" />
+              </div>
+              <p className="mt-4 text-sm font-medium text-slate-600">
+                {dateRangeInvalid
+                  ? 'Dates de la période invalides'
+                  : hasActiveFilters
+                    ? 'Aucun entretien ne correspond aux filtres'
+                    : 'Aucun entretien'}
+              </p>
+            </div>
+          ) : (
+            <div className="space-y-3">{filteredAll.map(renderInterviewCard)}</div>
+          )}
+        </>
+      )}
+
+      {/* VUE : entretiens de l'élève */}
+      {view === 'student' && openClass && openStudentId !== null && (
+        <>
+          <div className="mb-4 flex flex-wrap items-center gap-2">
+            <p className="text-sm text-slate-500 mr-auto">
+              {visibleInterviews.length} entretien{visibleInterviews.length > 1 ? 's' : ''} pour cet élève
+            </p>
+            {!selectMode ? (
+              <button onClick={toggleSelectMode} disabled={visibleInterviews.length === 0} className="btn btn-md btn-secondary">
+                <CheckSquare className="h-4 w-4" />
+                Sélectionner
+              </button>
+            ) : (
+              <>
+                <button onClick={toggleSelectMode} className="btn btn-md btn-secondary">
+                  Terminer
+                </button>
+                <button onClick={() => exportSelection(visibleInterviews)} className="btn btn-md btn-primary">
+                  <FileDown className="h-4 w-4" />
+                  Exporter la sélection en PDF{selectedIds.size > 0 ? ` (${selectedIds.size})` : ''}
+                </button>
+              </>
+            )}
+            <button onClick={() => openNewInterview({ studentId: openStudentId })} className="btn btn-md btn-secondary">
+              <Plus className="h-4 w-4" />
+              Nouvel entretien
+            </button>
+            {pdfError && <p className="text-xs text-danger-600 w-full">{pdfError}</p>}
+          </div>
+          {loading ? (
+            <div className="flex items-center justify-center py-12">
+              <div className="h-5 w-5 animate-spin rounded-full border-2 border-slate-200 border-t-primary-500" />
+            </div>
+          ) : visibleInterviews.length === 0 ? (
+            <div className="rounded-2xl border-2 border-dashed border-slate-200 bg-white py-16 text-center">
+              <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-slate-100">
+                <Handshake className="h-7 w-7 text-slate-400" />
+              </div>
+              <p className="mt-4 text-sm font-medium text-slate-600">Aucun entretien pour cet élève</p>
+            </div>
+          ) : (
+            <div className="space-y-3">{visibleInterviews.map(renderInterviewCard)}</div>
+          )}
+        </>
       )}
 
       {/* Modal */}
