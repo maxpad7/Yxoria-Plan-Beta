@@ -816,6 +816,10 @@ model Interview {
   purposes       String   @default("") @db.Text
   report         String   @default("") @db.Text
   important_for_replacement Boolean?
+  // YP-94G : provenance passation — auteur historique (texte) + clé d'idempotence
+  // (stable par entretien source, unique par compte importateur ; NULL = hors passation)
+  source_author String?  @db.VarChar(255)
+  passation_key String?  @db.VarChar(150)
   created_at     DateTime @default(now())
   updated_at     DateTime @updatedAt
 
@@ -826,6 +830,7 @@ model Interview {
 
   @@index([user_id])
   @@index([student_id])
+  @@unique([user_id, passation_key])
   @@map("interviews")
 }
 

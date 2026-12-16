@@ -5,6 +5,7 @@ import {
   Upload, X, ChevronRight, BookOpen, ClipboardList, CalendarDays,
   Search, ArrowLeft, Printer, Clock, CheckCircle2, AlertCircle,
   Circle, XCircle, TrendingUp, GraduationCap, MessageSquareText,
+  Handshake,
 } from 'lucide-react';
 import {
   passationApi, gradeAdaptedBadgeClass,
@@ -21,7 +22,8 @@ import { normalizeGradingSystem, semesterIsNumeric, roundOfficial, formatOfficia
 import { absenceDayPeriodLabel } from '@/lib/api';
 
 // YP-92B : nouvelle rubrique Comportement (bilans archivés)
-type ArchiveRubric = 'observations' | 'trackings' | 'evaluations' | 'absences' | 'documents' | 'notes' | 'behavior';
+// YP-94G : rubrique Entretiens (entretiens archivés avec commentaires)
+type ArchiveRubric = 'observations' | 'trackings' | 'evaluations' | 'absences' | 'documents' | 'notes' | 'behavior' | 'interviews';
 
 // ============================================================
 // ARCHIVES TAB — hierarchical read-only history
@@ -114,6 +116,7 @@ export function ArchivesTab({ studentId, onError }: {
       { key: 'absences', label: 'Absences', count: data.absences.length, icon: <CalendarDays className="h-5 w-5" />, color: 'bg-orange-50 text-orange-600' },
       { key: 'documents', label: 'Documents', count: selected.documents.length, icon: <FileText className="h-5 w-5" />, color: 'bg-slate-100 text-slate-600' },
       { key: 'behavior', label: 'Comportement', count: (data.behavior_reports ?? []).length, icon: <MessageSquareText className="h-5 w-5" />, color: 'bg-rose-50 text-rose-600' },
+      { key: 'interviews', label: 'Entretiens', count: (data.interviews ?? []).length, icon: <Handshake className="h-5 w-5" />, color: 'bg-teal-50 text-teal-600' },
     ];
 
     return (
@@ -261,6 +264,7 @@ function RubricDetail({ archive, rubric, studentId, onBack, onPrint, onError }: 
     absences: 'Absences',
     documents: 'Documents',
     behavior: 'Comportement',
+    interviews: 'Entretiens',
   };
 
   const icons: Record<ArchiveRubric, React.ReactNode> = {
@@ -271,6 +275,7 @@ function RubricDetail({ archive, rubric, studentId, onBack, onPrint, onError }: 
     absences: <CalendarDays className="h-5 w-5" />,
     documents: <FileText className="h-5 w-5" />,
     behavior: <MessageSquareText className="h-5 w-5" />,
+    interviews: <Handshake className="h-5 w-5" />,
   };
 
   // Build discipline options from data
@@ -293,6 +298,7 @@ function RubricDetail({ archive, rubric, studentId, onBack, onPrint, onError }: 
     if (rubric === 'absences') items = data.absences;
     if (rubric === 'documents') items = archive.documents;
     if (rubric === 'behavior') items = data.behavior_reports ?? [];
+    if (rubric === 'interviews') items = data.interviews ?? [];
 
     let result = [...items];
 
@@ -328,7 +334,7 @@ function RubricDetail({ archive, rubric, studentId, onBack, onPrint, onError }: 
   }, [rubric, data, archive.documents, search, filterDate, filterDiscipline]);
 
   const showDisciplineFilter = rubric === 'observations' || rubric === 'trackings' || rubric === 'evaluations';
-  const showDateFilter = rubric !== 'documents' && rubric !== 'behavior';
+  const showDateFilter = rubric !== 'documents' && rubric !== 'behavior' && rubric !== 'interviews';
 
   return (
     <div className="space-y-6">
@@ -413,6 +419,8 @@ function RubricDetail({ archive, rubric, studentId, onBack, onPrint, onError }: 
         <div className="space-y-3"><AbsencesDetail items={filteredItems} /></div>
       ) : rubric === 'behavior' ? (
         <div className="space-y-3"><BehaviorDetail items={filteredItems} /></div>
+      ) : rubric === 'interviews' ? (
+        <div className="space-y-3"><InterviewsDetail items={filteredItems} /></div>
       ) : (
         <div className="space-y-3"><DocumentsDetail items={filteredItems} studentId={studentId} onError={onError} /></div>
       )}
@@ -428,6 +436,7 @@ function getRubricCount(archive: StudentArchiveDetail, rubric: ArchiveRubric): n
   if (rubric === 'absences') return archive.data.absences.length;
   if (rubric === 'documents') return archive.documents.length;
   if (rubric === 'behavior') return (archive.data.behavior_reports ?? []).length;
+  if (rubric === 'interviews') return (archive.data.interviews ?? []).length;
   return 0;
 }
 
@@ -529,6 +538,63 @@ function NotesArchiveDetail({ archive, onBack, onPrint }: {
 
 function FullItemCard({ children }: { children: React.ReactNode }) {
   return <div className="card p-6">{children}</div>;
+}
+
+// YP-94G : détail des entretiens archivés (lecture seule, participants et
+// commentaires historiques préservés tels qu'exportés).
+function InterviewsDetail({ items }: { items: any[] }) {
+  const sorted = [...items].sort((a, b) => {
+    const byDate = (b.interview_date ?? '').localeCompare(a.interview_date ?? '');
+    if (byDate !== 0) return byDate;
+    return (b.created_at ?? '').localeCompare(a.created_at ?? '');
+  });
+  if (sorted.length === 0) {
+    return <p className="text-sm italic text-slate-400">Aucun entretien archivé.</p>;
+  }
+  return (
+    <>
+      {sorted.map((iv, i) => (
+        <FullItemCard key={i}>
+          <div className="mb-4 flex items-start justify-between gap-3">
+            <div className="flex items-center gap-3">
+              <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-teal-50 text-teal-600">
+                <Handshake className="h-5 w-5" />
+              </div>
+              <div>
+                <p className="text-base font-semibold text-slate-900">{iv.interview_date || '—'}{iv.interview_time ? ` · ${iv.interview_time}` : ''}</p>
+                <p className="text-xs text-slate-500">
+                  {iv.source_author ? `Entretien mené par ${iv.source_author}` : ''}
+                  {iv.source_class_name ? `${iv.source_author ? ' · ' : ''}Classe source : ${iv.source_class_name}` : ''}
+                </p>
+              </div>
+            </div>
+            {iv.important_for_replacement ? (
+              <span className="inline-flex items-center rounded-full border border-rose-200 bg-rose-50 px-2 py-0.5 text-xs font-semibold text-rose-700">Important pour le remplaçant</span>
+            ) : null}
+          </div>
+          <div className="space-y-2 border-t border-slate-100 pt-4">
+            {iv.main_subject ? <DetailField label="Objet" value={iv.main_subject} /> : null}
+            <DetailField label="Participants" value={iv.present_people || '—'} />
+            {iv.purposes ? <DetailField label="Finalités" value={iv.purposes} /> : null}
+            <DetailBlock label="Compte rendu">{iv.report}</DetailBlock>
+            {(iv.comments ?? []).length > 0 && (
+              <div className="mt-3">
+                <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-slate-400">Commentaires ({iv.comments.length})</p>
+                <div className="space-y-2">
+                  {iv.comments.map((c: any, j: number) => (
+                    <div key={j} className="rounded-lg bg-slate-50 p-3 text-sm text-slate-700">
+                      <p className="text-xs font-semibold text-slate-500">{c.author || '—'}{c.role ? ` · ${c.role}` : ''} · {c.comment_date || '—'}{c.comment_time ? ` ${c.comment_time}` : ''}</p>
+                      <p className="mt-1 whitespace-pre-wrap">{c.content}</p>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        </FullItemCard>
+      ))}
+    </>
+  );
 }
 
 // YP-92B : détail des bilans comportementaux archivés (lecture seule).
@@ -902,6 +968,8 @@ function printFullArchive(archive: StudentArchiveDetail) {
     ${data.evaluations.map((e: any) => `<div class="card"><div class="t">${esc(e.title || '—')} — ${fmtDate(e.evaluation_date)}</div><div class="d">${esc(displayDiscipline(e.discipline, e.custom_discipline))} · Coeff. ${e.coefficient ?? 1}</div><div class="f">Résultats: ${(e.grades || []).map((g: any) => gradeText(g)).join(', ') || '—'}${e.remarks ? `<div class="block">${esc(e.remarks)}</div>` : ''}</div></div>`).join('') || '<p class="d">Aucune</p>'}
     <h2>Absences (${data.absences.length})</h2>
     ${data.absences.map((a: any) => `<div class="card"><div class="t">${fmtDate(a.absence_date)} · ${esc(absenceDayPeriodLabel(a.day_period))}</div><div class="d">Motif: ${esc(displayReason(a.reason, a.custom_reason))}</div>${a.remarks ? `<div class="block">${esc(a.remarks)}</div>` : ''}</div>`).join('') || '<p class="d">Aucune</p>'}
+    <h2>Entretiens (${(data.interviews ?? []).length})</h2>
+    ${(data.interviews ?? []).map((iv: any) => `<div class="card"><div class="t">${fmtDate(iv.interview_date)}${iv.interview_time ? ` · ${esc(iv.interview_time)}` : ''}${iv.important_for_replacement ? ' · <b>Important pour le remplaçant</b>' : ''}</div><div class="d">${esc(iv.source_author || '—')}${iv.source_class_name ? ` · Classe source : ${esc(iv.source_class_name)}` : ''}</div><div class="f">${iv.main_subject ? `<b>Objet:</b> ${esc(iv.main_subject)}<br>` : ''}<b>Participants:</b> ${esc(iv.present_people || '—')}${iv.purposes ? `<br><b>Finalités:</b> ${esc(iv.purposes)}` : ''}${iv.report ? `<div class="block">${esc(iv.report)}</div>` : ''}${(iv.comments ?? []).map((c: any) => `<div class="block"><b>${esc(c.author || '—')}${c.role ? ` · ${esc(c.role)}` : ''} — ${fmtDate(c.comment_date)}${c.comment_time ? ` ${esc(c.comment_time)}` : ''}</b><br>${esc(c.content)}</div>`).join('')}</div></div>`).join('') || '<p class="d">Aucun</p>'}
     <h2>Moyennes</h2>
     ${(() => { const np: string[] = []; for (const s of (data.notes ?? [])) { const sa = s as any; np.push(`<div class="card"><div class="t">${semesterLabel(sa.semester)}</div>`); for (const [disc, pair] of Object.entries(sa.disciplines || {})) { const p = pair as any; np.push(`<div class="f">${esc(disc)}: Officielle ${p.official} · Réelle ${p.real}</div>`); } if (sa.overall) { np.push(`<div class="f"><b>Moyenne générale:</b> Officielle ${sa.overall.official} · Réelle ${sa.overall.real}</div>`); } np.push(`</div>`); } return np.join('') || '<p class="d">Aucune</p>'; })()}
     ${pdfPrintFooterHtml()}
@@ -943,6 +1011,11 @@ function printRubric(archive: StudentArchiveDetail, rubric: ArchiveRubric) {
       ((b.report_date ?? '').localeCompare(a.report_date ?? '')) || ((b.created_at ?? '').localeCompare(a.created_at ?? '')));
     const typeLabel: Record<string, string> = { positive: 'Positif', watch: 'À surveiller', incident: 'Incident', information: 'Information' };
     html = sorted.map((r: any) => `<div class="card"><div class="t">${fmtDate(r.report_date)} · ${esc(typeLabel[r.type] ?? r.type ?? 'Information')}${r.important_for_replacement ? ' · <b>Important pour le remplaçant</b>' : ''}</div><div class="d">${esc(r.author || '—')}</div>${r.content ? `<div class="block">${esc(r.content)}</div>` : ''}</div>`).join('');
+  } else if (rubric === 'interviews') {
+    title = 'Entretiens';
+    const sorted = [...(data.interviews ?? [])].sort((a: any, b: any) =>
+      ((b.interview_date ?? '').localeCompare(a.interview_date ?? '')) || ((b.created_at ?? '').localeCompare(a.created_at ?? '')));
+    html = sorted.map((iv: any) => `<div class="card"><div class="t">${fmtDate(iv.interview_date)}${iv.interview_time ? ` · ${esc(iv.interview_time)}` : ''}${iv.important_for_replacement ? ' · <b>Important pour le remplaçant</b>' : ''}</div><div class="d">${esc(iv.source_author || '—')}${iv.source_class_name ? ` · Classe source : ${esc(iv.source_class_name)}` : ''}</div><div class="f">${iv.main_subject ? `<b>Objet:</b> ${esc(iv.main_subject)}<br>` : ''}<b>Participants:</b> ${esc(iv.present_people || '—')}${iv.purposes ? `<br><b>Finalités:</b> ${esc(iv.purposes)}` : ''}${iv.report ? `<div class="block">${esc(iv.report)}</div>` : ''}${(iv.comments ?? []).map((c: any) => `<div class="block"><b>${esc(c.author || '—')}${c.role ? ` · ${esc(c.role)}` : ''} — ${fmtDate(c.comment_date)}${c.comment_time ? ` ${esc(c.comment_time)}` : ''}</b><br>${esc(c.content)}</div>`).join('')}</div></div>`).join('');
   } else if (rubric === 'notes') {
     title = 'Moyennes';
     const notesData = (data.notes ?? []) as any[];
@@ -1083,6 +1156,9 @@ export function ImportPassationModal({ classes, onImported, onCancel, onError }:
                 <span className="rounded-full bg-white px-2 py-0.5 text-xs text-primary-700">{file.summary.absences} abs.</span>
                 <span className="rounded-full bg-white px-2 py-0.5 text-xs text-primary-700">{file.summary.evaluations} éval.</span>
                 <span className="rounded-full bg-white px-2 py-0.5 text-xs text-primary-700">{file.summary.documents} doc.</span>
+                {(file.interviews ?? []).length > 0 && (
+                  <span className="rounded-full bg-white px-2 py-0.5 text-xs text-primary-700">{(file.interviews ?? []).length} entretien{(file.interviews ?? []).length > 1 ? 's' : ''}</span>
+                )}
               </div>
               {file.summary.attention_points.length > 0 && (
                 <div className="mt-2">

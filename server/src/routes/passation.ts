@@ -2,6 +2,7 @@ import { Router, Response } from 'express';
 import prisma from '../lib/prisma.js';
 import { authMiddleware, AuthedRequest } from '../middleware/auth.js';
 import { hasSharedAccess } from '../lib/share-helpers.js';
+import { accessForInterview } from '../lib/interview-access.js';
 
 const router = Router();
 router.use(authMiddleware);
@@ -56,6 +57,9 @@ interface PassationFile {
   capability_reports: any[];
   behavior_reports?: any[];
   notes?: any[];
+  // YP-94G : entretiens (champ additif, absent des fichiers exportés avant YP-94G).
+  // Les commentaires autorisés sont imbriqués dans leur entretien parent.
+  interviews?: PassationInterview[];
   // YP-70 : système d'évaluation de la classe source (optionnel : compatibilité
   // avec les passations exportées avant YP-70, défaut = notes_1_6 historique)
   grading_system?: string;
@@ -66,8 +70,37 @@ interface PassationFile {
     evaluations: number;
     documents: number;
     behavior_reports?: number;
+    interviews?: number;
     attention_points: string[];
   };
+}
+
+// YP-94G : structure d'un entretien exporté dans le fichier .yxoria.
+// passation_key = clé de provenance stable (anti-doublons à l'import).
+interface PassationInterview {
+  source_id: number;
+  passation_key: string;
+  source_author: string;
+  interview_date: string;
+  interview_time: string;
+  main_subject: string;
+  present_people: string;
+  purposes: string;
+  report: string;
+  important_for_replacement: boolean | null;
+  created_at: string;
+  updated_at: string;
+  source_class_name: string;
+  source_school_year_name: string;
+  comments: {
+    source_id: number;
+    author: string;
+    role: string;
+    comment_date: string;
+    comment_time: string;
+    content: string;
+    created_at: string;
+  }[];
 }
 
 function serializeDate(d: Date | string | undefined): string {
@@ -184,6 +217,30 @@ router.get('/:studentId/export', async (req: AuthedRequest, res: Response) => {
       return res.status(403).json({ error: 'Accès non autorisé' });
     }
 
+    // YP-94G : entretiens exportables de l'élève. La confidentialité suit les
+    // règles du module Entretiens : ne sont inclus que les entretiens dont
+    // l'exporteur a l'accès 'full' (créateur ou titulaire de la classe). Les
+    // accès 'view' / 'comment' (équipe, partage READ) ne donnent PAS le droit
+    // de transférer la donnée à un autre compte. Les commentaires sont servis
+    // selon les mêmes droits que la route interview-comments (accès full = tout).
+    const classAccesses = await (async () => {
+      const { getInterviewClassAccesses } = await import('../lib/interview-access.js');
+      return getInterviewClassAccesses(req.user!.userId);
+    })();
+    const interviewRows = await (prisma as any).interview.findMany({
+      where: { student_id: studentId },
+      orderBy: [{ interview_date: 'desc' }, { id: 'desc' }] as never,
+    });
+    const exportableInterviews = interviewRows.filter(
+      (i: any) => accessForInterview(req.user!.userId, i, classAccesses) === 'full',
+    );
+    const interviewsWithComments = await Promise.all(
+      exportableInterviews.map(async (i: any) => ({
+        ...i,
+        comments: await prisma.interviewComment.findMany({ where: { interview_id: i.id } }),
+      })),
+    );
+
     const [contacts, supports, observations, trackings, evaluations, absences, documents, compensations, capabilityReports, behaviorReports] = await Promise.all([
       prisma.studentContact.findMany({ where: { student_id: studentId } }),
       prisma.studentSupport.findMany({ where: { student_id: studentId } }),
@@ -265,6 +322,36 @@ router.get('/:studentId/export', async (req: AuthedRequest, res: Response) => {
       capability_reports: capabilityReports.map((r: any) => ({ ...r, created_at: serializeDate(r.created_at), updated_at: serializeDate(r.updated_at) })),
       // YP-92B : bilans comportementaux (champ additif, absent des fichiers exportés avant YP-92B)
       behavior_reports: behaviorReports.map((r: any) => ({ ...r, created_at: serializeDate(r.created_at), updated_at: serializeDate(r.updated_at) })),
+      // YP-94G : entretiens + commentaires autorisés (champ additif, absent des
+      // fichiers exportés avant YP-94G). Valeurs historiques préservées telles
+      // quelles (participants enregistrés, jamais reconstruits depuis l'équipe).
+      // Année source résolue depuis la classe source (jamais l'ID, qui diffère
+      // entre comptes — leçon YP-86J).
+      interviews: interviewsWithComments.map((i: any) => ({
+        source_id: i.id,
+        passation_key: `iv_${i.id}_${serializeDate(i.created_at)}`,
+        source_author: i.user ? `${i.user.firstname} ${i.user.lastname}`.trim() : '',
+        interview_date: i.interview_date,
+        interview_time: i.interview_time ?? '',
+        main_subject: i.main_subject ?? '',
+        present_people: i.present_people ?? '',
+        purposes: i.purposes ?? '',
+        report: i.report ?? '',
+        important_for_replacement: i.important_for_replacement ?? null,
+        created_at: serializeDate(i.created_at),
+        updated_at: serializeDate(i.updated_at),
+        source_class_name: cls.name,
+        source_school_year_name: sourceYear.name,
+        comments: (i.comments ?? []).map((c: any) => ({
+          source_id: c.id,
+          author: c.author ?? '',
+          role: c.role ?? '',
+          comment_date: c.comment_date ?? '',
+          comment_time: c.comment_time ?? '',
+          content: c.content ?? '',
+          created_at: serializeDate(c.created_at),
+        })),
+      })),
       summary: {
         observations: observations.length,
         trackings: trackings.length,
@@ -272,6 +359,7 @@ router.get('/:studentId/export', async (req: AuthedRequest, res: Response) => {
         evaluations: evalsWithGrades.length,
         documents: documents.length,
         behavior_reports: behaviorReports.length,
+        interviews: interviewsWithComments.length,
         attention_points: [],
       },
     };
@@ -433,6 +521,57 @@ router.post('/import', async (req: AuthedRequest, res: Response) => {
       });
     }
 
+    // 5ter. YP-94G : réimport actif des entretiens + commentaires autorisés.
+    // IDs neufs (les IDs sources ne servent qu'à la provenance) ; user_id =
+    // nouvel enseignant ; auteur historique préservé en texte (source_author).
+    // Idempotence : passation_key unique par compte — un même fichier réimporté
+    // ne duplique rien (les doublons sont ignorés, pas recalculés sur date/contenu).
+    // Validation défensive : le fichier .yxoria est une entrée non fiable.
+    const importedInterviewIds = new Map<number, number>();
+    for (const iv of (passation.interviews ?? []) as any[]) {
+      if (!iv || typeof iv !== 'object') continue;
+      const ivDate = typeof iv.interview_date === 'string' && iv.interview_date.length <= 20 ? iv.interview_date : '';
+      if (!ivDate) continue; // entretien sans date invalide → ignoré (entrée non fiable)
+      const passationKey = typeof iv.passation_key === 'string' && iv.passation_key.length <= 150 ? iv.passation_key : '';
+      if (passationKey) {
+        const dup = await (prisma as any).interview.findFirst({
+          where: { user_id: req.user!.userId, passation_key: passationKey },
+        });
+        if (dup) { importedInterviewIds.set(iv.source_id ?? 0, dup.id); continue; }
+      }
+      const createdInterview = await prisma.interview.create({
+        data: {
+          user_id: req.user!.userId,
+          student_id: newStudent.id,
+          class_id: cls.id,
+          interview_date: ivDate,
+          interview_time: typeof iv.interview_time === 'string' && iv.interview_time.length <= 10 ? iv.interview_time : '',
+          main_subject: typeof iv.main_subject === 'string' ? iv.main_subject.slice(0, 200) : '',
+          present_people: typeof iv.present_people === 'string' ? iv.present_people : '',
+          purposes: typeof iv.purposes === 'string' ? iv.purposes : '',
+          report: typeof iv.report === 'string' ? iv.report : '',
+          important_for_replacement: typeof iv.important_for_replacement === 'boolean' ? iv.important_for_replacement : null,
+          source_author: typeof iv.source_author === 'string' ? iv.source_author.slice(0, 255) : '',
+          passation_key: passationKey || null,
+        },
+      });
+      importedInterviewIds.set(iv.source_id ?? 0, createdInterview.id);
+      for (const c of (iv.comments ?? []) as any[]) {
+        if (!c || typeof c !== 'object' || typeof c.content !== 'string' || !c.content.trim()) continue;
+        await prisma.interviewComment.create({
+          data: {
+            interview_id: createdInterview.id,
+            user_id: req.user!.userId,
+            author: typeof c.author === 'string' ? c.author.slice(0, 150) : '',
+            role: typeof c.role === 'string' && c.role.length <= 60 ? c.role : '',
+            comment_date: typeof c.comment_date === 'string' && c.comment_date.length <= 20 ? c.comment_date : '',
+            comment_time: typeof c.comment_time === 'string' && c.comment_time.length <= 10 ? c.comment_time : '',
+            content: c.content.trim(),
+          },
+        });
+      }
+    }
+
     // 6. Create the archive with all historical pedagogical data
     const archiveData = {
       observations: passation.observations ?? [],
@@ -443,6 +582,8 @@ router.post('/import', async (req: AuthedRequest, res: Response) => {
       supports: (passation.supports ?? []).filter((x: any) => !x.enabled),
       capability_reports: passation.capability_reports ?? [],
       behavior_reports: passation.behavior_reports ?? [],
+      // YP-94G : entretiens archivés (conservation historique, champ additif)
+      interviews: passation.interviews ?? [],
       notes: passation.notes ?? [],
       // YP-70 : restauration additive du système d'évaluation source et des appréciations
       // (grands spread déjà inclus dans evaluations[].grades[]). Défauts = notes_1_6 /

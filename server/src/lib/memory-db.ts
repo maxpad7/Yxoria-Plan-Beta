@@ -3003,6 +3003,9 @@ export interface InterviewRecord {
   purposes: string;
   report: string;
   important_for_replacement: boolean | null;
+  // YP-94G : provenance passation (auteur historique + clé d'idempotence)
+  source_author?: string | null;
+  passation_key?: string | null;
   created_at: Date;
   updated_at: Date;
 }

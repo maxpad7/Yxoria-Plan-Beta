@@ -1808,6 +1808,8 @@ export interface PassationFile {
   documents: PassationDocument[];
   capability_reports?: any[];
   behavior_reports?: any[];
+  // YP-94G : entretiens (champ additif, absent des fichiers exportés avant YP-94G)
+  interviews?: PassationInterviewFile[];
   notes?: ArchivedSemesterAverage[];
   summary: {
     observations: number;
@@ -1816,8 +1818,35 @@ export interface PassationFile {
     evaluations: number;
     documents: number;
     behavior_reports?: number;
+    interviews?: number;
     attention_points: string[];
   };
+}
+
+export interface PassationInterviewFile {
+  source_id: number;
+  passation_key: string;
+  source_author: string;
+  interview_date: string;
+  interview_time: string;
+  main_subject: string;
+  present_people: string;
+  purposes: string;
+  report: string;
+  important_for_replacement: boolean | null;
+  created_at: string;
+  updated_at: string;
+  source_class_name: string;
+  source_school_year_name: string;
+  comments: {
+    source_id: number;
+    author: string;
+    role: string;
+    comment_date: string;
+    comment_time: string;
+    content: string;
+    created_at: string;
+  }[];
 }
 
 export interface PassationDocument {
@@ -1859,6 +1888,7 @@ export interface StudentArchiveDetail {
     compensations: any[];
     supports: any[];
     behavior_reports?: any[];
+    interviews?: PassationInterviewFile[];
     notes?: ArchivedSemesterAverage[];
   };
   summary: PassationFile['summary'];
