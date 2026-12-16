@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
-import { Handshake, Pencil, Plus, Search, Trash2, Users, X } from 'lucide-react';
+import { Handshake, FileDown, Pencil, Plus, Search, Trash2, Users, X, CheckSquare } from 'lucide-react';
 import AppLayout from '@/components/AppLayout';
 import ConfirmDialog from '@/components/ConfirmDialog';
 import InterviewCommentsSection from '@/components/InterviewCommentsSection';
@@ -10,10 +10,11 @@ import { useSchoolYear } from '@/lib/school-year-context';
 import { parseRecordId, DeepLinkBanner, highlightRecordCard, type DeepLinkStatus } from '@/lib/deep-link';
 import NotifyColleaguesButton, { newNotifyIntention } from '@/components/NotifyColleaguesButton';
 import {
-  interviewsApi, classesApi, studentsApi,
-  type InterviewItem, type ClassItem, type StudentItem,
+  interviewsApi, classesApi, studentsApi, interviewCommentsApi,
+  type InterviewItem, type InterviewCommentItem, type ClassItem, type StudentItem,
 } from '@/lib/api';
 import { useRefreshOnFocus } from '@/lib/use-refresh-on-focus';
+import { openInterviewsPdf, type InterviewsPdfData } from '@/lib/interview-pdf';
 import StudentAvatar from '@/components/StudentAvatar';
 
 function formatDateFr(dateStr: string): string {
@@ -82,6 +83,12 @@ export default function InterviewPage() {
   const [deleteTarget, setDeleteTarget] = useState<InterviewItem | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [otherDetail, setOtherDetail] = useState('');
+
+  // YP-94C : mode sélection et export PDF (individuel, multiple, filtré).
+  const [selectMode, setSelectMode] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
+  const [pdfError, setPdfError] = useState<string | null>(null);
+  const [commentsCache, setCommentsCache] = useState<Map<number, InterviewCommentItem[]>>(new Map());
 
   // YP-93E3 : deep-link notification → entretien exact (?interview=<id>).
   const [searchParams, setSearchParams] = useSearchParams();
@@ -292,6 +299,78 @@ export default function InterviewPage() {
 
   const canSave = form.student_id > 0 && !!form.interview_date;
 
+  // YP-94C : les commentaires sont rechargés via la même API sécurisée que
+  // l'affichage (droits serveur inchangés) — un commentaire non autorisé
+  // pour le lecteur n'arrive jamais dans le PDF.
+  const loadCommentsFor = useCallback(async (items: InterviewItem[]) => {
+    const missing = items.filter((it) => !commentsCache.has(it.id));
+    if (missing.length === 0) return;
+    const results = await Promise.all(
+      missing.map(async (it) => {
+        try { return [it.id, await interviewCommentsApi.list(it.id)] as const; }
+        catch { return [it.id, [] as InterviewCommentItem[]] as const; }
+      }),
+    );
+    setCommentsCache((prev) => {
+      const next = new Map(prev);
+      for (const [id, list] of results) next.set(id, list);
+      return next;
+    });
+  }, [commentsCache]);
+
+  function exportPdf(items: InterviewItem[], kind: InterviewsPdfData['kind']) {
+    setPdfError(null);
+    if (items.length === 0) {
+      setPdfError(kind === 'selection' ? 'Sélectionnez au moins un entretien à exporter.' : 'Aucun entretien à exporter.');
+      return;
+    }
+    const ok = openInterviewsPdf({
+      interviews: items,
+      studentMap,
+      classMap,
+      commentsByInterview: commentsCache,
+      kind,
+    });
+    if (!ok) setPdfError("Impossible d'ouvrir la fenêtre d'impression. Autorisez les pop-ups pour ce site.");
+  }
+
+  async function exportFiltered() {
+    setPdfError(null);
+    try { await loadCommentsFor(sortedInterviews); } catch { /* le PDF reste généré sans commentaires manquants */ }
+    exportPdf(sortedInterviews, 'filtered');
+  }
+
+  async function exportSelection() {
+    setPdfError(null);
+    const items = sortedInterviews.filter((it) => selectedIds.has(it.id));
+    if (items.length === 0) {
+      setPdfError('Sélectionnez au moins un entretien à exporter.');
+      return;
+    }
+    try { await loadCommentsFor(items); } catch { /* idem */ }
+    exportPdf(items, 'selection');
+  }
+
+  async function exportSingle(it: InterviewItem) {
+    setPdfError(null);
+    try { await loadCommentsFor([it]); } catch { /* idem */ }
+    exportPdf([it], 'single');
+  }
+
+  function toggleSelectMode() {
+    setSelectMode((prev) => !prev);
+    setSelectedIds(new Set());
+    setPdfError(null);
+  }
+
+  function toggleSelected(id: number) {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id); else next.add(id);
+      return next;
+    });
+  }
+
   return (
     <AppLayout
       title="Entretien"
@@ -326,6 +405,37 @@ export default function InterviewPage() {
         />
       </div>
 
+      {/* YP-94C : barre d'export PDF */}
+      <div className="mb-4 flex flex-wrap items-center gap-2">
+        {!selectMode ? (
+          <>
+            <button onClick={toggleSelectMode} className="btn btn-md btn-secondary">
+              <CheckSquare className="h-4 w-4" />
+              Sélectionner
+            </button>
+            <button
+              onClick={exportFiltered}
+              disabled={!loading && sortedInterviews.length === 0}
+              className="btn btn-md btn-secondary"
+            >
+              <FileDown className="h-4 w-4" />
+              Exporter les résultats en PDF
+            </button>
+          </>
+        ) : (
+          <>
+            <button onClick={toggleSelectMode} className="btn btn-md btn-secondary">
+              Terminer
+            </button>
+            <button onClick={exportSelection} className="btn btn-md btn-primary">
+              <FileDown className="h-4 w-4" />
+              Exporter la sélection en PDF{selectedIds.size > 0 ? ` (${selectedIds.size})` : ''}
+            </button>
+          </>
+        )}
+        {pdfError && <p className="text-xs text-danger-600">{pdfError}</p>}
+      </div>
+
       {/* List */}
       {loading ? (
         <div className="flex items-center justify-center py-12">
@@ -347,10 +457,25 @@ export default function InterviewPage() {
             const stu = studentMap.get(it.student_id);
             const cls = it.class_id ? classMap.get(it.class_id) : null;
             const cardTeamLabels = (cls?.team ?? []).map((m) => (m.name.trim() ? `${m.role} — ${m.name.trim()}` : m.role));
+            const isSelected = selectMode && selectedIds.has(it.id);
             return (
-              <div key={it.id} data-record-id={it.id} className="group rounded-xl border border-slate-200 bg-white p-4 shadow-sm transition hover:shadow-md">
+              <div
+                key={it.id}
+                data-record-id={it.id}
+                onClick={selectMode ? () => toggleSelected(it.id) : undefined}
+                className={`group rounded-xl border bg-white p-4 shadow-sm transition hover:shadow-md ${selectMode ? 'cursor-pointer' : ''} ${isSelected ? 'border-primary-500 ring-2 ring-primary-200' : 'border-slate-200'}`}
+              >
                 <div className="flex items-start justify-between gap-3 mb-2">
                   <div className="flex items-center gap-3">
+                    {selectMode && (
+                      <input
+                        type="checkbox"
+                        checked={isSelected}
+                        onChange={() => toggleSelected(it.id)}
+                        onClick={(e) => e.stopPropagation()}
+                        className="h-5 w-5 rounded border-slate-300 text-primary-600 focus:ring-primary-400"
+                      />
+                    )}
                     <StudentAvatar student={stu ?? null} size="md" />
                     <div>
                       <h3 className="text-sm font-semibold text-slate-900">{it.main_subject || 'Sans sujet'}</h3>
@@ -361,7 +486,7 @@ export default function InterviewPage() {
                       </div>
                     </div>
                   </div>
-                  {it.can_edit !== false && (
+                  {!selectMode && it.can_edit !== false && (
                     <div className="flex items-center gap-0.5 opacity-0 group-hover:opacity-100 transition">
                       <button onClick={() => openEditInterview(it)} className="p-1.5 rounded-lg text-slate-400 hover:text-primary-600 hover:bg-primary-50 transition" title="Modifier">
                         <Pencil className="h-4 w-4" />
@@ -370,6 +495,11 @@ export default function InterviewPage() {
                         <Trash2 className="h-4 w-4" />
                       </button>
                     </div>
+                  )}
+                  {!selectMode && (
+                    <button onClick={() => exportSingle(it)} className="p-1.5 rounded-lg text-slate-400 hover:text-primary-600 hover:bg-primary-50 transition flex-shrink-0" title="Exporter en PDF">
+                      <FileDown className="h-4 w-4" />
+                    </button>
                   )}
                 </div>
                 {it.purposes && (
