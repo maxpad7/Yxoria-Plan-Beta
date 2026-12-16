@@ -2266,7 +2266,7 @@ function exportDossierPdf(
   .dossier-table tr.comp-detail td { background: #f8fafc; font-size: 12px; color: #475569; }
   .sem-block { margin-bottom: 10px; }
   .sem-title { font-weight: 700; color: #1e293b; margin: 12px 0 6px; font-size: 14px; }
-  @media print { body { padding: 16px; } .header { page-break-after: avoid; } .section { page-break-inside: avoid; } ${PDF_PAGE_MARGIN_BOTTOM} }
+  @media print { body { padding: 16px; max-width: 700px; } .header { page-break-after: avoid; } .section-title { page-break-after: avoid; } .contact-card, .support-card, .sem-block, .obs { page-break-inside: avoid; } .dossier-table tr { page-break-inside: avoid; } .dossier-table thead { display: table-header-group; } ${PDF_PAGE_MARGIN_BOTTOM} }
   ${PDF_PRINT_FOOTER_CSS}
 </style>
 </head><body>
