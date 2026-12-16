@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
-import { ChevronRight, FileDown, Folder, Handshake, Pencil, Plus, RotateCcw, Search, Trash2, Users, X, CheckSquare } from 'lucide-react';
+import { Briefcase, ChevronRight, FileDown, Folder, Handshake, Heart, History, Pencil, Plus, RotateCcw, Search, Trash2, Users, X, CheckSquare } from 'lucide-react';
 import AppLayout from '@/components/AppLayout';
 import ConfirmDialog from '@/components/ConfirmDialog';
 import InterviewCommentsSection from '@/components/InterviewCommentsSection';
@@ -103,6 +103,7 @@ export default function InterviewPage() {
   const [deleteTarget, setDeleteTarget] = useState<InterviewItem | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [otherDetail, setOtherDetail] = useState('');
+  const [participantNotice, setParticipantNotice] = useState<string | null>(null);
 
   // YP-94C : mode sélection et export PDF (individuel, multiple, filtré).
   const [selectMode, setSelectMode] = useState(false);
@@ -309,8 +310,32 @@ export default function InterviewPage() {
   const formClassTeam = useMemo(() => {
     if (!form.class_id) return [];
     const cls = classes.find((c) => c.id === form.class_id);
-    return (cls?.team ?? []).map((m, i) => ({ id: i, label: m.name.trim() ? `${m.role} — ${m.name.trim()}` : m.role }));
+    return (cls?.team ?? []).map((m, i) => {
+      const name = m.name.trim();
+      // Valeur enregistrée inchangée (« Fonction — Nom ») pour la conservation
+      // historique ; l'affichage sépare nom (principal) et fonction (secondaire).
+      return { id: i, label: name ? `${m.role} — ${name}` : m.role, name: name || m.role, role: name ? m.role : '' };
+    });
   }, [form.class_id, classes]);
+
+  // YP-94E : participants enregistrés dans l'entretien mais absents de l'équipe
+  // actuelle (professionnel parti, fonction renommée) — affichés et précochés,
+  // jamais effacés silencieusement.
+  const historicalParticipants = useMemo(
+    () =>
+      form.present_people.filter(
+        (p) =>
+          p !== OTHER_LABEL &&
+          !p.startsWith(OTHER_PREFIX) &&
+          !FIXED_PARTICIPANTS.includes(p) &&
+          !formClassTeam.some((m) => m.label === p),
+      ),
+    [form.present_people, formClassTeam],
+  );
+
+  // Classe de l'entretien introuvable dans les classes accessibles (échec de
+  // chargement ou perte d'accès) : message discret, sélection jamais vidée.
+  const teamLoadError = form.class_id !== null && form.class_id !== undefined && !classes.some((c) => c.id === form.class_id);
 
   function updateForm<K extends keyof InterviewForm>(key: K, value: InterviewForm[K]) {
     setForm((prev) => ({ ...prev, [key]: value }));
@@ -351,6 +376,7 @@ export default function InterviewPage() {
     }
     setForm(f);
     setOtherDetail('');
+    setParticipantNotice(null);
     setModalOpen(true);
   }
 
@@ -370,6 +396,7 @@ export default function InterviewPage() {
     });
     const otherLine = (it.present_people ?? '').split('\n').find((l) => l.startsWith(OTHER_PREFIX));
     setOtherDetail(otherLine ? otherLine.slice(OTHER_PREFIX.length) : '');
+    setParticipantNotice(null);
     setModalOpen(true);
   }
 
@@ -949,8 +976,22 @@ export default function InterviewPage() {
                   onChange={(e) => {
                     const sid = parseInt(e.target.value, 10);
                     const stu = students.find((s) => s.id === sid) ?? null;
+                    const newClassId = stu ? stu.class_id : null;
+                    // YP-94E : si des professionnels d'une autre équipe étaient cochés,
+                    // avertir explicitement au lieu de perdre la sélection en silence.
+                    const keptTeam = form.present_people.filter((p) => formClassTeam.some((m) => m.label === p));
+                    if (keptTeam.length > 0 && newClassId !== form.class_id) {
+                      setParticipantNotice(`Participants de l'ancienne classe retirés : ${keptTeam.join(', ')}. Recochez les professionnels de la nouvelle classe si nécessaire.`);
+                    } else {
+                      setParticipantNotice(null);
+                    }
                     setOtherDetail('');
-                    setForm((prev) => ({ ...prev, student_id: sid, class_id: stu ? stu.class_id : null, present_people: [] }));
+                    setForm((prev) => ({
+                      ...prev,
+                      student_id: sid,
+                      class_id: newClassId,
+                      present_people: prev.present_people.filter((p) => !formClassTeam.some((m) => m.label === p)),
+                    }));
                   }}
                   className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-700 focus:border-primary-400 focus:outline-none focus:ring-1 focus:ring-primary-400"
                 >
@@ -999,22 +1040,30 @@ export default function InterviewPage() {
 
               <div>
                 <label className="block text-xs font-medium text-slate-600 mb-1.5">Participants présents</label>
+                {participantNotice && (
+                  <p className="mb-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">{participantNotice}</p>
+                )}
                 <div className="rounded-lg border border-slate-200 divide-y divide-slate-100">
-                  <div className="grid grid-cols-2 gap-x-3 p-2">
-                    {FIXED_PARTICIPANTS.map((label) => (
-                      <label key={label} className={`flex items-center gap-2 px-1.5 py-1.5 text-sm cursor-pointer rounded transition hover:bg-slate-50 ${form.present_people.includes(label) ? 'bg-primary-50' : ''}`}>
-                        <input
-                          type="checkbox"
-                          checked={form.present_people.includes(label)}
-                          onChange={() => togglePresentPerson(label)}
-                          className="h-4 w-4 rounded border-slate-300 text-primary-600 focus:ring-primary-400"
-                        />
-                        <span className="text-slate-700">{label}</span>
-                      </label>
-                    ))}
-                  </div>
+                  {/* YP-94E : groupe Famille et élève */}
                   <div className="p-2">
-                    <label className={`flex items-center gap-2 px-1.5 py-1.5 text-sm cursor-pointer rounded transition hover:bg-slate-50 ${otherChecked ? 'bg-primary-50' : ''}`}>
+                    <p className="flex items-center gap-1.5 px-1.5 pb-1.5 text-[11px] font-semibold uppercase tracking-wide text-slate-400">
+                      <Heart className="h-3.5 w-3.5" />
+                      Famille et élève
+                    </p>
+                    <div className="grid grid-cols-2 gap-x-3">
+                      {FIXED_PARTICIPANTS.map((label) => (
+                        <label key={label} className={`flex items-center gap-2 px-1.5 py-1.5 text-sm cursor-pointer rounded transition hover:bg-slate-50 ${form.present_people.includes(label) ? 'bg-primary-50' : ''}`}>
+                          <input
+                            type="checkbox"
+                            checked={form.present_people.includes(label)}
+                            onChange={() => togglePresentPerson(label)}
+                            className="h-4 w-4 rounded border-slate-300 text-primary-600 focus:ring-primary-400"
+                          />
+                          <span className="text-slate-700">{label}</span>
+                        </label>
+                      ))}
+                    </div>
+                    <label className={`flex items-center gap-2 px-1.5 py-1.5 mt-1 text-sm cursor-pointer rounded transition hover:bg-slate-50 ${otherChecked ? 'bg-primary-50' : ''}`}>
                       <input
                         type="checkbox"
                         checked={otherChecked}
@@ -1029,30 +1078,66 @@ export default function InterviewPage() {
                         value={otherDetail}
                         onChange={(e) => setOtherDetail(e.target.value)}
                         placeholder="Préciser"
+                        aria-label="Préciser l'autre participant"
                         className="mt-1.5 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-700 focus:border-primary-400 focus:outline-none focus:ring-1 focus:ring-primary-400"
                       />
                     )}
                   </div>
-                  {formClassTeam.length > 0 && (
-                    <div className="max-h-48 overflow-y-auto">
-                      {formClassTeam.map((m) => (
-                        <label key={m.id} className={`flex items-center gap-2 px-3 py-2 text-sm cursor-pointer transition hover:bg-slate-50 ${form.present_people.includes(m.label) ? 'bg-primary-50' : ''}`}>
-                          <input
-                            type="checkbox"
-                            checked={form.present_people.includes(m.label)}
-                            onChange={() => togglePresentPerson(m.label)}
-                            className="h-4 w-4 rounded border-slate-300 text-primary-600 focus:ring-primary-400"
-                          />
-                          <span className="text-slate-700">{m.label}</span>
-                        </label>
-                      ))}
-                    </div>
-                  )}
+                  {/* YP-94E : groupe Professionnels de la classe */}
+                  <div className="p-2">
+                    <p className="flex items-center gap-1.5 px-1.5 pb-1.5 text-[11px] font-semibold uppercase tracking-wide text-slate-400">
+                      <Briefcase className="h-3.5 w-3.5" />
+                      Professionnels de la classe
+                    </p>
+                    {teamLoadError ? (
+                      <p className="px-1.5 py-1 text-xs text-slate-400">Impossible de charger l'équipe de cette classe.</p>
+                    ) : formClassTeam.length > 0 ? (
+                      <div className="max-h-48 overflow-y-auto">
+                        {formClassTeam.map((m) => (
+                          <label key={m.id} className={`flex items-center gap-2.5 px-1.5 py-1.5 text-sm cursor-pointer rounded transition hover:bg-slate-50 ${form.present_people.includes(m.label) ? 'bg-primary-50' : ''}`}>
+                            <input
+                              type="checkbox"
+                              checked={form.present_people.includes(m.label)}
+                              onChange={() => togglePresentPerson(m.label)}
+                              className="h-4 w-4 flex-shrink-0 rounded border-slate-300 text-primary-600 focus:ring-primary-400"
+                            />
+                            <span className="min-w-0">
+                              <span className="block text-slate-700 leading-tight">{m.name}</span>
+                              {m.role && <span className="block text-[11px] text-slate-400 leading-tight mt-0.5">{m.role}</span>}
+                            </span>
+                          </label>
+                        ))}
+                      </div>
+                    ) : (
+                      <p className="px-1.5 py-1 text-xs text-slate-400">Aucun professionnel enregistré pour cette classe.</p>
+                    )}
+                    {/* Participants historiques hors équipe actuelle : conservés et précochés */}
+                    {historicalParticipants.length > 0 && (
+                      <div className="mt-2 border-t border-slate-100 pt-2">
+                        <p className="flex items-center gap-1.5 px-1.5 pb-1 text-[11px] font-semibold uppercase tracking-wide text-slate-400">
+                          <History className="h-3.5 w-3.5" />
+                          Autres participants enregistrés
+                        </p>
+                        {historicalParticipants.map((label) => (
+                          <label key={label} className="flex items-center gap-2.5 px-1.5 py-1.5 text-sm cursor-pointer rounded bg-primary-50 transition hover:bg-slate-50">
+                            <input
+                              type="checkbox"
+                              checked
+                              onChange={() => togglePresentPerson(label)}
+                              className="h-4 w-4 flex-shrink-0 rounded border-slate-300 text-primary-600 focus:ring-primary-400"
+                            />
+                            <span className="min-w-0">
+                              <span className="block text-slate-700 leading-tight">{label}</span>
+                              <span className="block text-[11px] text-slate-400 leading-tight mt-0.5">Participant historique</span>
+                            </span>
+                          </label>
+                        ))}
+                      </div>
+                    )}
+                  </div>
                 </div>
                 {!form.student_id ? (
                   <p className="text-xs text-slate-400 mt-1.5">Sélectionnez un élève pour voir aussi les membres de son équipe de classe.</p>
-                ) : formClassTeam.length === 0 ? (
-                  <p className="text-xs text-slate-400 mt-1.5">Aucun membre d'équipe défini pour la classe de cet élève (à configurer dans le module Classes).</p>
                 ) : null}
               </div>
 
