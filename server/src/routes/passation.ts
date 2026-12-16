@@ -230,6 +230,10 @@ router.get('/:studentId/export', async (req: AuthedRequest, res: Response) => {
     const interviewRows = await (prisma as any).interview.findMany({
       where: { student_id: studentId },
       orderBy: [{ interview_date: 'desc' }, { id: 'desc' }] as never,
+      // YP-94I : chargement de la relation user pour résoudre le nom de
+      // l'auteur historique (correctif audit YP-94H : source_author sortait
+      // toujours vide sans ce include).
+      include: { user: { select: { firstname: true, lastname: true } } },
     });
     const exportableInterviews = interviewRows.filter(
       (i: any) => accessForInterview(req.user!.userId, i, classAccesses) === 'full',
@@ -330,7 +334,13 @@ router.get('/:studentId/export', async (req: AuthedRequest, res: Response) => {
       interviews: interviewsWithComments.map((i: any) => ({
         source_id: i.id,
         passation_key: `iv_${i.id}_${serializeDate(i.created_at)}`,
-        source_author: i.user ? `${i.user.firstname} ${i.user.lastname}`.trim() : '',
+        // YP-94I : un entretien déjà issu d'une passation conserve son
+        // auteur historique stocké (le propriétaire actuel n'est jamais
+        // présenté comme auteur) ; sinon résolution depuis le compte,
+        // sans erreur si le compte est indisponible, jamais d'auteur inventé.
+        source_author: (typeof i.source_author === 'string' && i.source_author)
+          ? i.source_author
+          : (i.user ? `${i.user.firstname} ${i.user.lastname}`.trim() : ''),
         interview_date: i.interview_date,
         interview_time: i.interview_time ?? '',
         main_subject: i.main_subject ?? '',
