@@ -45,6 +45,14 @@ router.get('/', async (req: AuthedRequest, res: Response) => {
     const ownWhere: { user_id: number; student_id?: number } = { user_id: req.user!.userId };
     if (studentId !== undefined) ownWhere.student_id = studentId;
 
+    // YP-95A : identifiants des classes propres de l'utilisateur.
+    const ownClassUserIds = new Set<number>(
+      (await (prisma as any).class.findMany({
+        where: { user_id: req.user!.userId },
+        select: { id: true },
+      })).map((c: { id: number }) => c.id),
+    );
+
     const ownRaw = await prisma.interview.findMany({
       where: ownWhere,
       orderBy: [{ interview_date: 'desc' }, { id: 'desc' }] as never,
@@ -76,6 +84,15 @@ router.get('/', async (req: AuthedRequest, res: Response) => {
         orderBy: [{ interview_date: 'desc' }, { id: 'desc' }] as never,
       });
       shared.push(...rows);
+    }
+
+    // YP-95A : propriété de la classe = droit complet (aligné sur POST/PUT, où
+    // targetClass.user_id === userId donne 'full'). Sans ceci, un titulaire
+    // dont l'email n'est pas saisi dans sa propre équipe (ou saisi avec un
+    // rôle non-titulaire) voyait ses entretiens sans can_edit, sauf ceux
+    // récupérés par le canal user_id (=> « seul le premier modifiable »).
+    for (const classId of classAccesses.keys()) {
+      if (ownClassUserIds.has(classId)) classAccesses.set(classId, 'full');
     }
 
     const ownIds = new Set(own.map((i: { id: number }) => i.id));

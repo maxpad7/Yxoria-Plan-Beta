@@ -273,7 +273,7 @@ export default function ScheduleExceptionsPage() {
                         <CalendarX className="h-5 w-5" style={{ color }} />
                       </div>
                       <div className="min-w-0">
-                        <h3 className="font-semibold text-slate-900 truncate">{exc.title}</h3>
+                        <h3 className="font-semibold text-slate-900 truncate">{exc.title || typeLabel(exc.type, exc.custom_type)}</h3>
                         <span
                           className="inline-block mt-0.5 rounded px-1.5 py-0.5 text-[10px] font-medium"
                           style={{ backgroundColor: color + '20', color }}
