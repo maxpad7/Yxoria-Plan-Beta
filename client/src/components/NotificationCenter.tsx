@@ -200,6 +200,32 @@ export default function NotificationCenter() {
   const unreadCount = all.filter((n) => !n.read).length;
   const hasUnreadAdmin = adminItems.some((n) => !n.read);
 
+  // YP-95 : la cloche prend la couleur du type non lu le plus prioritaire.
+  // Règle de priorité déterministe (documentée) :
+  //   1. Important  → rouge (danger)
+  //   2. Mise à jour → vert (success)
+  //   3. Information / notification de collègue → couleur principale du thème
+  // Une seule notification suffit à colorer ; plusieurs non lues = couleur du
+  // premier type de la liste ci-dessus présent parmi elles.
+  const unreadItems = all.filter((n) => !n.read);
+  const bellPriority =
+    unreadItems.some((n) => n.type === 'important') ? 'important'
+    : unreadItems.some((n) => n.type === 'update') ? 'update'
+    : unreadItems.length > 0 ? 'info'
+    : null;
+  const BELL_TONES = {
+    important: 'border-danger-300 bg-danger-50 text-danger-700 hover:bg-danger-100 hover:border-danger-400',
+    update: 'border-success-300 bg-success-50 text-success-700 hover:bg-success-100 hover:border-success-400',
+    info: 'border-primary-300 bg-primary-50 text-primary-700 hover:bg-primary-100 hover:border-primary-400',
+  } as const;
+  const BELL_ICON_TONES = {
+    important: 'text-danger-600',
+    update: 'text-success-600',
+    info: 'text-primary-600',
+  } as const;
+  const bellTone = bellPriority ? BELL_TONES[bellPriority] : null;
+  const bellIconTone = bellPriority ? BELL_ICON_TONES[bellPriority] : '';
+
   // Ordre « Toutes » : obligatoires, épinglées, puis chronologie décroissante
   // (les collaboratives sont mélangées aux annonces normales).
   // Les filtres dédiés gardent aussi la chronologie décroissante.
@@ -278,8 +304,8 @@ export default function NotificationCenter() {
       <button
         onClick={handleOpen}
         className={`relative flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-sm font-medium transition ${
-          unreadCount > 0
-            ? 'border-primary-300 bg-primary-50 text-primary-700 hover:bg-primary-100 hover:border-primary-400'
+          bellTone
+            ? bellTone
             : open
             ? 'border-primary-300 bg-primary-50 text-primary-700'
             : 'border-slate-200 bg-white text-slate-700 hover:bg-primary-50 hover:border-primary-300 hover:text-primary-700'
@@ -287,7 +313,7 @@ export default function NotificationCenter() {
         title="Notifications"
         aria-label={unreadCount > 0 ? `Notifications : ${unreadCount} non lue${unreadCount > 1 ? 's' : ''}` : 'Notifications'}
       >
-        <Bell className={`h-4 w-4 ${unreadCount > 0 ? 'text-primary-600' : ''}`} />
+        <Bell className={`h-4 w-4 ${bellIconTone}`} />
         {unreadCount > 0 && (
           <span
             className="absolute -top-1.5 -right-1.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-error-500 px-1 text-[10px] font-bold text-white"

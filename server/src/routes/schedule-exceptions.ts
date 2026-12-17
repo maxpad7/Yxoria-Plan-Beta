@@ -30,6 +30,9 @@ router.get('/', async (req: AuthedRequest, res: Response) => {
     const schoolYearId = req.query.school_year_id ? parseInt(req.query.school_year_id as string, 10) : undefined;
     const classId = req.query.class_id ? parseInt(req.query.class_id as string, 10) : undefined;
 
+    // YP-95 : pour une classe partagée, la visibilité est portée par la CLASSE
+    // (leçon YP-86J : jamais par l'année du lecteur). Les exceptions de classe
+    // vues via un partage remontent quelle que soit leur année d'origine.
     // All exceptions owned by the current user (personal + class) — single source.
     const ownWhere: Record<string, unknown> = { user_id: req.user!.userId };
     if (schoolYearId !== undefined) ownWhere.school_year_id = schoolYearId;
@@ -53,7 +56,14 @@ router.get('/', async (req: AuthedRequest, res: Response) => {
       const sharedWhere: Record<string, unknown> = {
         class_id: { in: Array.from(accessibleClassIds) },
       };
-      if (classId !== undefined) sharedWhere.class_id = classId;
+      if (classId !== undefined) {
+        sharedWhere.class_id = classId;
+      } else if (schoolYearId !== undefined) {
+        // YP-95 : exception de classe partagée d'une autre année que l'année
+        // active du lecteur — visible par sa classe (déjà garantie par le filtre
+        // class_id ci-dessus) même si son school_year_id diffère ; on ne filtre
+        // donc PAS par school_year_id ici (leçon YP-86J).
+      }
       const items = await prisma.scheduleException.findMany({ where: sharedWhere as any, orderBy: { start_date: 'desc' } });
       sharedExc.push(...(items as any[]).filter((e: any) => e.user_id !== req.user!.userId));
     }

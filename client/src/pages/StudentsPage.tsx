@@ -413,7 +413,12 @@ export default function StudentsPage() {
                               className="flex flex-col items-center w-full"
                             >
                               {student.photo_url ? (
-                                <img src={student.photo_url} alt="" className="h-14 w-14 rounded-full object-cover ring-2 ring-slate-100 mb-2" />
+                                <img
+                                  src={student.photo_url}
+                                  alt=""
+                                  decoding="sync"
+                                  className="h-14 w-14 rounded-full object-cover ring-2 ring-slate-100 mb-2 bg-slate-100"
+                                />
                               ) : (
                                 <div className="flex h-14 w-14 items-center justify-center rounded-full bg-gradient-to-br from-blue-100 to-primary-100 text-blue-700 text-base font-bold mb-2 ring-2 ring-slate-100">
                                   {(student.firstname[0] ?? '') + (student.lastname[0] ?? '')}
@@ -2133,19 +2138,47 @@ function exportDossierPdf(
   })() : '';
 
   // Entretiens (YP-63) : rubrique exportable — date, titre, participants, contenu, décisions.
+  // YP-95 : participants en deux groupes lisibles (Famille et élève / Professionnels),
+  // mêmes conventions que le formulaire Entretiens (FIXED_PARTICIPANTS + « Autre — »).
   const interviewsHtml = has('entretiens') ? `
     <div class="section">
       <div class="section-title">Entretiens</div>
       ${interviews.length === 0
         ? '<p class="empty">Aucun entretien enregistré.</p>'
-        : [...interviews].sort((a, b) => (b.interview_date ?? '').localeCompare(a.interview_date ?? '')).map((itv) => `
+        : [...interviews].sort((a, b) => (b.interview_date ?? '').localeCompare(a.interview_date ?? '')).map((itv) => {
+            const lines = (itv.present_people ?? '').split('\n').map((l) => l.trim()).filter(Boolean);
+            const familyFixed = ['Élève', 'Maman', 'Papa', 'Représentant légal'];
+            const OTHER_PREFIX = 'Autre — ';
+            const family: string[] = [];
+            const professionals: string[] = [];
+            const others: string[] = [];
+            for (const raw of lines) {
+              const isFamily = familyFixed.includes(raw) || raw === 'Autre' || raw.startsWith(OTHER_PREFIX);
+              // Ligne « Fonction — Nom » ou fonction connue de l'équipe = professionnel ;
+              // la distinction fine se fait par la présence d'un tiret cadratin.
+              if (isFamily) {
+                if (raw.startsWith(OTHER_PREFIX)) others.push(raw.slice(OTHER_PREFIX.length));
+                else if (raw !== 'Autre') family.push(raw);
+              } else if (raw.includes(' — ')) {
+                professionals.push(raw);
+              } else {
+                others.push(raw);
+              }
+            }
+            const participantsHtml = [
+              family.length > 0 ? `<p class="sub"><strong>Famille et élève :</strong> ${esc(family.join(', '))}</p>` : '',
+              professionals.length > 0 ? `<p class="sub"><strong>Professionnels :</strong> ${esc(professionals.join(', '))}</p>` : '',
+              others.length > 0 ? `<p class="sub"><strong>Autres participants :</strong> ${esc(others.join(', '))}</p>` : '',
+            ].filter(Boolean).join('');
+            return `
             <div class="contact-card">
               <p><strong>${esc(itv.main_subject || 'Entretien')}</strong></p>
               <p class="sub">${esc(fmtDate(itv.interview_date))}${itv.interview_time ? ` · ${esc(itv.interview_time)}` : ''}</p>
-              ${itv.present_people ? `<p class="sub">Participants : ${esc(itv.present_people)}</p>` : ''}
+              ${participantsHtml ? `<div style="margin-top:4px;">${participantsHtml}</div>` : ''}
               ${itv.purposes ? `<p class="sub">Décisions / objectifs : ${esc(itv.purposes)}</p>` : ''}
               ${itv.report ? `<div class="block">${esc(itv.report)}</div>` : ''}
-            </div>`).join('')}
+            </div>`;
+          }).join('')}
     </div>` : '';
 
   // YP-68 : bilans des capacités transversales (un bloc par bilan, du plus récent au plus ancien).

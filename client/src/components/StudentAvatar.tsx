@@ -79,9 +79,8 @@ export default function StudentAvatar({ student, size = 'md', compact = false, c
       <img
         src={student.photo_url}
         alt={`${student.firstname} ${student.lastname}`}
-        loading="lazy"
-        decoding="async"
-        className={`${baseCls} object-cover ring-2 ring-white/70`}
+        decoding="sync"
+        className={`${baseCls} object-cover ring-2 ring-white/70 bg-slate-100`}
       />
     );
   }

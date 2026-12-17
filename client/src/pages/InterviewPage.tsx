@@ -91,6 +91,9 @@ export default function InterviewPage() {
 
   const [modalOpen, setModalOpen] = useState(false);
   const [editingId, setEditingId] = useState<number | null>(null);
+  // YP-95 : erreur de sauvegarde rendue visible — un refus serveur (droits)
+  // ne peut plus rester silencieux (impossibilité perçue de « modifier »).
+  const [saveError, setSaveError] = useState<string | null>(null);
 
   // YP-93F3 : notification volontaire des collègues après sauvegarde confirmée.
   // L'entretien passe par les règles de partage existantes ; les commentaires
@@ -366,6 +369,7 @@ export default function InterviewPage() {
 
   function openNewInterview(prefill?: { studentId?: number; classId?: number | null }) {
     setEditingId(null);
+    setSaveError(null);
     const f = emptyForm();
     if (prefill?.studentId) {
       const stu = studentMap.get(prefill.studentId);
@@ -382,6 +386,7 @@ export default function InterviewPage() {
 
   function openEditInterview(it: InterviewItem) {
     if (it.can_edit === false) return;
+    setSaveError(null);
     setEditingId(it.id);
     setForm({
       student_id: it.student_id,
@@ -432,7 +437,11 @@ export default function InterviewPage() {
         setNotifyIntention(newNotifyIntention());
       }
       await loadInterviews();
-    } catch { /* ignore */ } finally { setSaving(false); }
+    } catch (err) {
+      // YP-95 : le refus serveur (droits, classe non autorisée, etc.) devient
+      // visible dans la modale au lieu d'un échec silencieux.
+      setSaveError(err instanceof Error ? err.message : 'Erreur lors de la sauvegarde. Vos droits ont peut-être changé — rechargez la page.');
+    } finally { setSaving(false); }
   }
 
   async function handleConfirmDelete() {
@@ -1180,6 +1189,7 @@ export default function InterviewPage() {
             </div>
 
             <div className="sticky bottom-0 z-10 flex items-center justify-end gap-3 border-t border-slate-100 px-6 py-4 bg-white">
+              {saveError && <p className="mr-auto text-xs text-danger-600 max-w-[60%] text-left">{saveError}</p>}
               <button onClick={() => setModalOpen(false)} className="rounded-lg border border-slate-200 px-4 py-2 text-sm font-medium text-slate-600 transition hover:bg-slate-50">
                 Annuler
               </button>

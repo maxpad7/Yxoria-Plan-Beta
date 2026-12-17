@@ -792,6 +792,10 @@ model ClassTeamMember {
   role       String   @db.VarChar(50)
   name       String   @db.VarChar(150)
   email      String   @default("") @db.VarChar(255)
+  // YP-95 : fiche professionnel — téléphone indicatif, jours de travail lun→ven
+  // (sélection multiple, stockée en texte « lun,mar »), champs facultatifs.
+  phone      String   @default("") @db.VarChar(30)
+  work_days  String   @default("") @db.VarChar(60)
   created_at DateTime @default(now())
   updated_at DateTime @updatedAt
 

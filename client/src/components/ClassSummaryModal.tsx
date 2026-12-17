@@ -1,6 +1,17 @@
 import { useEffect, useState } from 'react';
-import { X, Loader2, GraduationCap, Users } from 'lucide-react';
-import { studentsApi, type ClassTeamMemberData, type StudentItem } from '@/lib/api';
+import { X, Loader2, GraduationCap, Users, Phone, Mail, CalendarDays } from 'lucide-react';
+import { studentsApi, WORK_DAY_OPTIONS, type ClassTeamMemberData, type StudentItem } from '@/lib/api';
+
+// YP-95 : libellé lisible des jours de travail (« lun,mer » → « Lun, Mer »).
+export function workDaysLabel(workDays: string | undefined): string {
+  if (!workDays) return '';
+  const map = new Map<string, string>(WORK_DAY_OPTIONS.map((d) => [d.value as string, d.label]));
+  return workDays
+    .split(',')
+    .filter(Boolean)
+    .map((d) => map.get(d.trim().toLowerCase()) ?? d.trim())
+    .join(', ');
+}
 
 // YP-75 — Fiche récapitulative d'une classe : élèves à gauche, enseignants à droite.
 export default function ClassSummaryModal({
@@ -98,10 +109,7 @@ export default function ClassSummaryModal({
               ) : (
                 <ul className="space-y-1.5">
                   {team.map((m, idx) => (
-                    <li key={idx} className="rounded-lg px-2 py-1.5 transition hover:bg-slate-50">
-                      <p className="text-sm text-slate-700">{m.name || '—'}</p>
-                      {m.role && <p className="text-xs text-slate-400">{m.role}</p>}
-                    </li>
+                    <ProfessionalCard key={idx} member={m} canViewDetails />
                   ))}
                 </ul>
               )}
@@ -110,5 +118,61 @@ export default function ClassSummaryModal({
         )}
       </div>
     </div>
+  );
+}
+
+// YP-95 : fiche professionnel cliquable — nom, fonction, téléphone, e-mail et
+// jours de travail (lun→ven). Consultation seule dans la fiche de classe ;
+// la saisie se fait via « Modifier » (équipe de classe).
+function ProfessionalCard({ member, canViewDetails }: { member: ClassTeamMemberData; canViewDetails: boolean }) {
+  const [open, setOpen] = useState(false);
+  const hasDetails = Boolean(member.phone || member.email || member.work_days);
+  return (
+    <li>
+      <button
+        type="button"
+        onClick={() => canViewDetails && setOpen((p) => !p)}
+        disabled={!canViewDetails}
+        className={`w-full text-left rounded-lg px-2 py-1.5 transition ${canViewDetails ? 'hover:bg-slate-50 cursor-pointer' : 'cursor-default'} ${open ? 'bg-slate-50' : ''}`}
+        aria-expanded={open}
+      >
+        <p className="text-sm text-slate-700">{member.name || '—'}</p>
+        {member.role && <p className="text-xs text-slate-400">{member.role}</p>}
+        {open && hasDetails && (
+          <div className="mt-2 space-y-1 border-t border-slate-100 pt-2">
+            {member.phone && (
+              <p className="flex items-center gap-1.5 text-xs text-slate-600">
+                <Phone className="h-3.5 w-3.5 flex-shrink-0 text-slate-400" />
+                <a
+                  href={`tel:${member.phone.replace(/\s+/g, '')}`}
+                  onClick={(e) => e.stopPropagation()}
+                  className="text-primary-600 hover:text-primary-700 hover:underline"
+                >
+                  {member.phone}
+                </a>
+              </p>
+            )}
+            {member.email && (
+              <p className="flex items-center gap-1.5 text-xs text-slate-600">
+                <Mail className="h-3.5 w-3.5 flex-shrink-0 text-slate-400" />
+                <a
+                  href={`mailto:${member.email}`}
+                  onClick={(e) => e.stopPropagation()}
+                  className="truncate text-primary-600 hover:text-primary-700 hover:underline"
+                >
+                  {member.email}
+                </a>
+              </p>
+            )}
+            {workDaysLabel(member.work_days) && (
+              <p className="flex items-center gap-1.5 text-xs text-slate-600">
+                <CalendarDays className="h-3.5 w-3.5 flex-shrink-0 text-slate-400" />
+                {workDaysLabel(member.work_days)}
+              </p>
+            )}
+          </div>
+        )}
+      </button>
+    </li>
   );
 }

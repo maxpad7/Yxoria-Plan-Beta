@@ -43,6 +43,10 @@ export interface ClassTeamMemberData {
   role: string;
   name: string;
   email?: string;
+  /** YP-95 : téléphone indicatif (facultatif, libre). */
+  phone?: string;
+  /** YP-95 : jours de travail lun→ven, sélection multiple, stocké « lun,mar » (facultatif). */
+  work_days?: string;
 }
 
 export const CLASS_TEAM_ROLES = [
@@ -55,7 +59,17 @@ export const CLASS_TEAM_ROLES = [
   'Psychomotricien',
   'AVS',
   'Intervenant',
+  'Enseignant FLS',
   'Autre',
+] as const;
+
+// YP-95 : jours de travail de la fiche professionnel (lundi → vendredi uniquement).
+export const WORK_DAY_OPTIONS = [
+  { value: 'lun', label: 'Lundi' },
+  { value: 'mar', label: 'Mardi' },
+  { value: 'mer', label: 'Mercredi' },
+  { value: 'jeu', label: 'Jeudi' },
+  { value: 'ven', label: 'Vendredi' },
 ] as const;
 
 // YP-34 Phase 4 : options « Afficher uniquement » (rôles + personnes des équipes de classe)

@@ -22,7 +22,7 @@ import AppLayout from '@/components/AppLayout';
 import ClassScheduleEditor from '@/components/ClassScheduleEditor';
 import ClassCardActions from '@/components/ClassCardActions';
 import ClassSummaryModal from '@/components/ClassSummaryModal';
-import { classesApi, evaluationsApi, CLASS_TEAM_ROLES, type ClassItem, type ClassTeamMemberData, type SharedClass } from '@/lib/api';
+import { classesApi, evaluationsApi, CLASS_TEAM_ROLES, WORK_DAY_OPTIONS, type ClassItem, type ClassTeamMemberData, type SharedClass } from '@/lib/api';
 import { GRADING_SYSTEMS, gradingSystemDef, normalizeGradingSystem } from '@/lib/grading-system';
 import { useSchoolYear } from '@/lib/school-year-context';
 import { useNavigate } from 'react-router-dom';
@@ -143,7 +143,7 @@ export default function ClassesPage() {
       school_year: cls.school_year,
       description: cls.description,
       grading_system: normalizeGradingSystem(cls.grading_system),
-      team: (cls.team ?? []).map((m) => ({ role: m.role, name: m.name, email: m.email ?? '' })),
+      team: (cls.team ?? []).map((m) => ({ role: m.role, name: m.name, email: m.email ?? '', phone: m.phone ?? '', work_days: m.work_days ?? '' })),
     });
     setEditingId(cls.id);
     setError(null);
@@ -558,17 +558,56 @@ export default function ClassesPage() {
                           <Trash2 className="h-4 w-4" />
                         </button>
                         </div>
-                        <input
-                          type="email"
-                          value={member.email ?? ''}
-                          onChange={(e) => {
-                            const team = [...form.team];
-                            team[idx] = { ...team[idx], email: e.target.value };
-                            setForm({ ...form, team });
-                          }}
-                          placeholder="Email du compte (accès aux entretiens) — optionnel"
-                          className="w-full rounded-lg border border-slate-200 px-3 py-1.5 text-xs text-slate-600 placeholder:text-slate-400 focus:border-primary-400 focus:outline-none focus:ring-1 focus:ring-primary-400"
-                        />
+                        {/* YP-95 : coordonnées de la fiche professionnel */}
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                          <input
+                            type="tel"
+                            value={member.phone ?? ''}
+                            onChange={(e) => {
+                              const team = [...form.team];
+                              team[idx] = { ...team[idx], phone: e.target.value };
+                              setForm({ ...form, team });
+                            }}
+                            placeholder="Téléphone (facultatif, indicatif accepté)"
+                            className="w-full rounded-lg border border-slate-200 px-3 py-1.5 text-xs text-slate-600 placeholder:text-slate-400 focus:border-primary-400 focus:outline-none focus:ring-1 focus:ring-primary-400"
+                          />
+                          <input
+                            type="email"
+                            value={member.email ?? ''}
+                            onChange={(e) => {
+                              const team = [...form.team];
+                              team[idx] = { ...team[idx], email: e.target.value };
+                              setForm({ ...form, team });
+                            }}
+                            placeholder="Email du compte (accès aux entretiens) — optionnel"
+                            className="w-full rounded-lg border border-slate-200 px-3 py-1.5 text-xs text-slate-600 placeholder:text-slate-400 focus:border-primary-400 focus:outline-none focus:ring-1 focus:ring-primary-400"
+                          />
+                        </div>
+                        {/* YP-95 : jours de travail (sélection multiple lun→ven) */}
+                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                          <span className="text-[11px] font-medium text-slate-500">Jours de travail :</span>
+                          {WORK_DAY_OPTIONS.map((d) => {
+                            const days = (member.work_days ?? '').split(',').filter(Boolean);
+                            const checked = days.includes(d.value);
+                            return (
+                              <label key={d.value} className="flex items-center gap-1 text-xs text-slate-600 cursor-pointer">
+                                <input
+                                  type="checkbox"
+                                  checked={checked}
+                                  onChange={(e) => {
+                                    const set = new Set(days);
+                                    if (e.target.checked) set.add(d.value); else set.delete(d.value);
+                                    const team = [...form.team];
+                                    team[idx] = { ...team[idx], work_days: WORK_DAY_OPTIONS.filter((o) => set.has(o.value)).map((o) => o.value).join(',') };
+                                    setForm({ ...form, team });
+                                  }}
+                                  className="h-3.5 w-3.5 rounded border-slate-300 text-primary-600 focus:ring-primary-400"
+                                />
+                                {d.label}
+                              </label>
+                            );
+                          })}
+                        </div>
                       </div>
                     ))}
                   </div>

@@ -3286,6 +3286,9 @@ export interface ClassTeamMemberRecord {
   role: string;
   name: string;
   email: string;
+  // YP-95 : fiche professionnel — téléphone indicatif, jours de travail lun→ven
+  phone: string;
+  work_days: string;
   created_at: Date;
   updated_at: Date;
 }
@@ -3318,7 +3321,7 @@ class MemoryClassTeamMemberModel {
     return results;
   }
 
-  async createMany({ data }: { data: (Omit<ClassTeamMemberRecord, 'id' | 'created_at' | 'updated_at'> & { email?: string })[] }): Promise<{ count: number }> {
+  async createMany({ data }: { data: (Omit<ClassTeamMemberRecord, 'id' | 'created_at' | 'updated_at'> & { email?: string; phone?: string; work_days?: string })[] }): Promise<{ count: number }> {
     const now = new Date();
     for (const item of data) {
       const id = this.nextId++;
@@ -3329,6 +3332,8 @@ class MemoryClassTeamMemberModel {
         role: item.role,
         name: item.name,
         email: item.email ?? '',
+        phone: item.phone ?? '',
+        work_days: item.work_days ?? '',
         created_at: now,
         updated_at: now,
       };

@@ -18,7 +18,27 @@ interface ClassBody {
   archived?: boolean;
   is_primary?: boolean;
   grading_system?: string;
-  team?: { role: string; name: string; email?: string }[];
+  team?: { role: string; name: string; email?: string; phone?: string; work_days?: string }[];
+}
+
+// YP-95 : coordonnées détaillées des membres d'équipe. work_days = jours de
+// travail sélectionnables (lun→ven), stocké sous forme de texte stable.
+function normalizePhone(v: unknown): string {
+  if (typeof v !== 'string') return '';
+  return v.trim().slice(0, 30);
+}
+
+function normalizeWorkDays(v: unknown): string {
+  const allowed = ['lun', 'mar', 'mer', 'jeu', 'ven'];
+  if (Array.isArray(v)) {
+    const days = v.filter((d): d is string => typeof d === 'string' && allowed.includes(d));
+    return Array.from(new Set(days)).join(',').slice(0, 60);
+  }
+  if (typeof v === 'string') {
+    const days = v.split(',').map((d) => d.trim().toLowerCase()).filter((d) => allowed.includes(d));
+    return Array.from(new Set(days)).join(',').slice(0, 60);
+  }
+  return '';
 }
 
 // Returns a flat array: own classes + accepted shared classes merged together.
@@ -36,15 +56,15 @@ router.get('/', async (req: AuthedRequest, res: Response) => {
 
     const ownClassIds = aliasFilterClassIds(req.aliasAccess ?? null, ownClasses.map((c: any) => c.id));
     const visibleOwn = (ownClasses as any[]).filter((c) => ownClassIds.includes(c.id));
-    const teamByClass = new Map<number, { role: string; name: string; email: string }[]>();
+    const teamByClass = new Map<number, { role: string; name: string; email: string; phone?: string; work_days?: string }[]>();
     if (ownClassIds.length > 0) {
       const members = await prisma.classTeamMember.findMany({
         where: { user_id: req.user!.userId, class_id: { in: ownClassIds } },
         orderBy: { id: 'asc' },
       } as never);
-      for (const m of members as unknown as { class_id: number; role: string; name: string; email: string }[]) {
+      for (const m of members as unknown as { class_id: number; role: string; name: string; email: string; phone?: string; work_days?: string }[]) {
         const arr = teamByClass.get(m.class_id) ?? [];
-        arr.push({ role: m.role, name: m.name, email: m.email ?? '' });
+        arr.push({ role: m.role, name: m.name, email: m.email ?? '', phone: m.phone ?? '', work_days: m.work_days ?? '' });
         teamByClass.set(m.class_id, arr);
       }
     }
@@ -70,6 +90,10 @@ router.get('/', async (req: AuthedRequest, res: Response) => {
       ownerClassMap.set(s.owner_user_id, arr);
     }
 
+    // YP-95 : fiche professionnel des classes partagées — l'équipe est
+    // renvoyée comme pour une classe propre (la permission de partage
+    // détermine le droit de modification côté interface).
+    const teamBySharedClass = new Map<number, { role: string; name: string; email: string; phone: string; work_days: string }[]>();
     const sharedClassEntries: any[] = [];
     for (const [ownerId, classIds] of ownerClassMap) {
       const owner = await (prisma as any).user.findUnique({ where: { id: ownerId } });
@@ -87,10 +111,30 @@ router.get('/', async (req: AuthedRequest, res: Response) => {
           owner_email: owner ? owner.email : '—',
           share_permission: meta.permission,
           share_id: meta.share_id,
+          team: teamBySharedClass.get(cid) ?? [],
         });
       }
     }
 
+    // YP-95 : remplissage de l'équipe des classes partagées, après la
+    // collecte de leurs identifiants (une seule requête pour toutes).
+    const sharedClassIds = sharedClassEntries.map((c) => c.id);
+    if (sharedClassIds.length > 0) {
+      const members = await prisma.classTeamMember.findMany({
+        where: { class_id: { in: sharedClassIds } },
+        orderBy: { id: 'asc' },
+      } as never);
+      for (const m of members as unknown as { class_id: number; role: string; name: string; email: string; phone?: string; work_days?: string }[]) {
+        const arr = teamBySharedClass.get(m.class_id) ?? [];
+        arr.push({ role: m.role, name: m.name, email: m.email ?? '', phone: m.phone ?? '', work_days: m.work_days ?? '' });
+        teamBySharedClass.set(m.class_id, arr);
+      }
+      for (const entry of sharedClassEntries) {
+        entry.team = teamBySharedClass.get(entry.id) ?? [];
+      }
+    }
+
+    // YP-95 : dédoublonnage des classes partagées déjà visibles en propre.
     const ownIds = new Set(ownClassIds);
     const dedupShared = sharedClassEntries.filter((c) => !ownIds.has(c.id));
     const merged = [...ownWithTeam, ...aliasFilterClassIds(req.aliasAccess ?? null, dedupShared.map((c) => c.id))
@@ -139,6 +183,8 @@ router.post('/', async (req: AuthedRequest, res: Response) => {
             role: m.role,
             name: m.name.trim(),
             email: (m.email ?? '').trim().toLowerCase(),
+            phone: normalizePhone(m.phone),
+            work_days: normalizeWorkDays(m.work_days),
           })),
       } as never);
     }
@@ -222,6 +268,8 @@ router.put('/:id', async (req: AuthedRequest, res: Response) => {
             role: m.role,
             name: m.name.trim(),
             email: (m.email ?? '').trim().toLowerCase(),
+            phone: normalizePhone(m.phone),
+            work_days: normalizeWorkDays(m.work_days),
           })),
         } as never);
       }
