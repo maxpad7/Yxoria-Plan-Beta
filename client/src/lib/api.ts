@@ -1647,6 +1647,29 @@ export const dashboardPreferencesApi = {
     request<DashboardPreferenceItem>('/dashboard-preferences', { method: 'PUT', body: JSON.stringify(body) }),
 };
 
+// YP-96C : widget → module requis. Un widget non listé n'expose aucune donnée
+// de module (notes personnelles, horloge, liens...) et reste disponible à tout
+// Alias. L'interface d'un Alias n'affiche que les widgets dont le module est
+// autorisé ; les données restent de toute façon protégées côté serveur.
+export const WIDGET_REQUIRED_MODULE: Partial<Record<WidgetType, string>> = {
+  journal: 'journal',
+  observations: 'observations',
+  'student-observations': 'observations',
+  tracking: 'suivi',
+  notes: 'notes',
+  'recent-evaluations': 'notes',
+  plans: 'plans',
+  'group-generator': 'students',
+  birthdays: 'students',
+  absences: 'absences',
+  homework: 'devoirs',
+  'schedule-exceptions': 'exceptions',
+  stats: 'classes',
+  'quick-actions': 'students',
+  'week-plan': 'schedules',
+  material: 'classes',
+};
+
 // ============================================================
 // PER OBJECTIVES
 // ============================================================

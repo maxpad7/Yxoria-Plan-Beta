@@ -34,8 +34,18 @@ export async function authMiddleware(req: AuthedRequest, res: Response, next: Ne
   }
 
   // Règles finales : un Alias lecture seule ne peut rien modifier.
+  // YP-96C : exception — la personnalisation de son propre affichage
+  // (préférences du tableau de bord et de l'interface) n'est pas une
+  // modification pédagogique et reste autorisée pour un Alias READ.
   if (req.aliasAccess?.readOnly && ['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method)) {
-    return res.status(403).json({ error: 'Alias en lecture seule : modification refusée' });
+    // YP-96C : exception — la personnalisation de son propre affichage
+    // (préférences du tableau de bord et de l'interface) n'est pas une
+    // modification pédagogique et reste autorisée pour un Alias READ.
+    const origUrl = req.originalUrl ?? '';
+    const isPrefRoute = origUrl.includes('/dashboard-preferences') || origUrl.includes('/user-preferences');
+    if (!(isPrefRoute && req.method === 'PUT')) {
+      return res.status(403).json({ error: 'Alias en lecture seule : modification refusée' });
+    }
   }
 
   next();

@@ -5,7 +5,7 @@ import { useAuth } from '@/lib/auth-context';
 import { useSchoolYear } from '@/lib/school-year-context';
 import {
   classesApi, studentsApi, dashboardPreferencesApi,
-  WIDGET_CATALOG, type WidgetConfig, type WidgetType,
+  WIDGET_CATALOG, WIDGET_REQUIRED_MODULE, type WidgetConfig, type WidgetType,
   type ClassItem, type StudentItem,
 } from '@/lib/api';
 import { WIDGET_REGISTRY, WidgetHeaderColorContext, type WidgetProps } from '@/components/dashboard-widgets';
@@ -97,7 +97,7 @@ function HeaderColorPicker({ value, onChange }: { value?: string; onChange: (col
 }
 
 export default function DashboardPage() {
-  const { user } = useAuth();
+  const { user, alias, canAccess } = useAuth();
   const { activeYearId, activeYear } = useSchoolYear();
 
   const [widgets, setWidgets] = useState<WidgetConfig[]>(DEFAULT_WIDGETS);
@@ -330,8 +330,17 @@ export default function DashboardPage() {
     };
   }, [editMode]);
 
+  // YP-96C : les modules interdits à l'Alias masquent les widgets correspondants.
+  // Les permissions actuelles priment toujours sur les préférences enregistrées :
+  // un widget retiré puis réautorisé retrouve sa place. Le filtrage des données
+  // reste effectué côté serveur — ceci ne protège pas, il n'affiche pas.
+  const moduleAllowed = (type: WidgetType) => {
+    const mod = WIDGET_REQUIRED_MODULE[type];
+    return !alias || mod === undefined || canAccess(mod);
+  };
+
   // Compute grid height
-  const validWidgets = widgets.filter(isValidWidget);
+  const validWidgets = widgets.filter(isValidWidget).filter((w) => moduleAllowed(w.type));
   const maxBottom = validWidgets.reduce((max, w) => Math.max(max, w.y + w.h), 0);
   const gridHeight = (maxBottom + 1) * (ROW_HEIGHT + ROW_GAP);
 
@@ -522,7 +531,7 @@ export default function DashboardPage() {
                 <HeaderColorPicker value={pendingHeaderColor} onChange={setPendingHeaderColor} />
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                {WIDGET_CATALOG.map((w) => {
+                {WIDGET_CATALOG.filter((w) => moduleAllowed(w.type)).map((w) => {
                   // YP-91 : le widget Liens est multi-instances — pas de limite à un exemplaire.
                   const exists = w.type !== 'links' && widgets.some((wgt) => wgt.type === w.type);
                   return (
