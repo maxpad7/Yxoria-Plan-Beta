@@ -94,8 +94,10 @@ model AliasLoginLog {
 model DashboardPreference {
   id            Int      @id @default(autoincrement())
   user_id       Int
-  // YP-96 : identifiant de l'Alias concerné (NULL = compte principal).
-  alias_id      Int?
+  // YP-96B : 0 = compte principal, > 0 = identifiant de l'Alias concerné.
+  // La sentinelle 0 rend l'unicité (user_id, alias_id) réellement contraignante
+  // (MySQL autorise plusieurs NULL dans un index unique, mais jamais deux 0).
+  alias_id      Int
   widgets       Json
   background    String   @default("") @db.Text
   created_at    DateTime @default(now())
@@ -715,8 +717,9 @@ model Reminder {
 model UserPreference {
   id            Int      @id @default(autoincrement())
   user_id       Int
-  // YP-96 : identifiant de l'Alias concerné (NULL = compte principal).
-  alias_id      Int?
+  // YP-96B : 0 = compte principal, > 0 = identifiant de l'Alias concerné
+  // (sentinelle garantissant l'unicité réelle en base).
+  alias_id      Int
   theme         String   @default("") @db.VarChar(50)
   menu_order    Json
   menu_hidden   Json

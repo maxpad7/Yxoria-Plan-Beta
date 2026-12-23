@@ -2373,8 +2373,8 @@ class MemoryCompensationModel {
 export interface DashboardPreferenceRecord {
   id: number;
   user_id: number;
-  /** YP-96 : identifiant de l'Alias concerné (NULL = compte principal). */
-  alias_id: number | null;
+  /** YP-96B : 0 = compte principal, > 0 = identifiant de l'Alias. */
+  alias_id: number;
   widgets: unknown;
   background: string;
   created_at: Date;
@@ -2389,7 +2389,7 @@ class MemoryDashboardPreferenceModel {
     return Array.from(this.records.values());
   }
 
-  async findUnique({ where }: { where: { id?: number; user_id?: number; user_id_alias_id?: { user_id: number; alias_id: number | null } } }): Promise<DashboardPreferenceRecord | null> {
+  async findUnique({ where }: { where: { id?: number; user_id?: number; user_id_alias_id?: { user_id: number; alias_id: number } } }): Promise<DashboardPreferenceRecord | null> {
     if (where.id !== undefined) return this.records.get(where.id) ?? null;
     if (where.user_id_alias_id !== undefined) {
       return Array.from(this.records.values()).find(
@@ -2415,12 +2415,12 @@ class MemoryDashboardPreferenceModel {
     create,
     update,
   }: {
-    where: { user_id: number; user_id_alias_id?: { user_id: number; alias_id: number | null } };
+    where: { user_id: number; user_id_alias_id?: { user_id: number; alias_id: number } };
     create: Omit<DashboardPreferenceRecord, 'id' | 'created_at' | 'updated_at'>;
     update: Partial<Omit<DashboardPreferenceRecord, 'id' | 'created_at' | 'updated_at'>>;
   }): Promise<DashboardPreferenceRecord> {
     const keyUserId = where.user_id_alias_id?.user_id ?? where.user_id;
-    const keyAliasId = where.user_id_alias_id?.alias_id ?? null;
+    const keyAliasId = where.user_id_alias_id?.alias_id ?? 0;
     const existing = Array.from(this.records.values()).find(
       (r) => r.user_id === keyUserId && r.alias_id === keyAliasId,
     );
@@ -3369,8 +3369,8 @@ class MemoryClassTeamMemberModel {
 export interface UserPreferenceRecord {
   id: number;
   user_id: number;
-  /** YP-96 : identifiant de l'Alias concerné (NULL = compte principal). */
-  alias_id: number | null;
+  /** YP-96B : 0 = compte principal, > 0 = identifiant de l'Alias. */
+  alias_id: number;
   theme: string;
   menu_order: unknown;
   menu_hidden: unknown;
@@ -3390,7 +3390,7 @@ class MemoryUserPreferenceModel {
     return Array.from(this.records.values());
   }
 
-  async findUnique({ where }: { where: { id?: number; user_id?: number; user_id_alias_id?: { user_id: number; alias_id: number | null } } }): Promise<UserPreferenceRecord | null> {
+  async findUnique({ where }: { where: { id?: number; user_id?: number; user_id_alias_id?: { user_id: number; alias_id: number } } }): Promise<UserPreferenceRecord | null> {
     if (where.id !== undefined) return this.records.get(where.id) ?? null;
     if (where.user_id_alias_id !== undefined) {
       return Array.from(this.records.values()).find(
@@ -3408,18 +3408,18 @@ class MemoryUserPreferenceModel {
     create,
     update,
   }: {
-    where: { user_id: number; user_id_alias_id?: { user_id: number; alias_id: number | null } };
+    where: { user_id: number; user_id_alias_id?: { user_id: number; alias_id: number } };
     create: Omit<UserPreferenceRecord, 'id' | 'created_at' | 'updated_at'>;
     update: Partial<Omit<UserPreferenceRecord, 'id' | 'created_at' | 'updated_at'>>;
   }): Promise<UserPreferenceRecord> {
     const keyUserId = where.user_id_alias_id?.user_id ?? where.user_id;
-    const keyAliasId = where.user_id_alias_id?.alias_id ?? null;
+    const keyAliasId = where.user_id_alias_id?.alias_id ?? 0;
     let existing = Array.from(this.records.values()).find(
       (r) => r.user_id === keyUserId && r.alias_id === keyAliasId,
     );
-    if (!existing && keyAliasId !== null) {
-      // YP-96 : un Alias hérite initialement des préférences du compte principal.
-      const owner = Array.from(this.records.values()).find((r) => r.user_id === keyUserId && r.alias_id === null);
+    if (!existing && keyAliasId > 0) {
+      // YP-96 : un Alias hérite initialement des préférences du compte principal (alias_id = 0).
+      const owner = Array.from(this.records.values()).find((r) => r.user_id === keyUserId && r.alias_id === 0);
       if (owner) {
         const id = this.nextId++;
         const now = new Date();
