@@ -417,13 +417,15 @@ export default function StudentsPage() {
                                   src={student.photo_url}
                                   alt=""
                                   decoding="sync"
+                                  onError={(e) => { e.currentTarget.style.display = 'none'; e.currentTarget.nextElementSibling?.classList.remove('hidden'); }}
                                   className="h-14 w-14 rounded-full object-cover ring-2 ring-slate-100 mb-2 bg-slate-100"
                                 />
-                              ) : (
-                                <div className="flex h-14 w-14 items-center justify-center rounded-full bg-gradient-to-br from-blue-100 to-primary-100 text-blue-700 text-base font-bold mb-2 ring-2 ring-slate-100">
-                                  {(student.firstname[0] ?? '') + (student.lastname[0] ?? '')}
-                                </div>
-                              )}
+                              ) : null}
+                              <div
+                                className={`${student.photo_url ? 'hidden ' : ''}flex h-14 w-14 items-center justify-center rounded-full bg-gradient-to-br from-blue-100 to-primary-100 text-blue-700 text-base font-bold mb-2 ring-2 ring-slate-100`}
+                              >
+                                {(student.firstname[0] ?? '') + (student.lastname[0] ?? '')}
+                              </div>
                               <p className="text-xs font-semibold text-slate-900 text-center leading-tight">{student.lastname}</p>
                               <p className="text-xs text-slate-500 text-center leading-tight">{student.firstname}</p>
                             </button>
@@ -660,12 +662,16 @@ function StudentDossier({
         <div className="flex items-center gap-5">
           <button onClick={() => setPhotoModal(true)} className="group relative flex-shrink-0">
             {infoForm.photo_url ? (
-              <img src={infoForm.photo_url} alt="" className="h-20 w-20 rounded-2xl object-cover ring-2 ring-slate-200" />
-            ) : (
-              <div className="flex h-20 w-20 items-center justify-center rounded-2xl bg-blue-100 text-blue-700 text-2xl font-bold ring-2 ring-slate-200">
-                {(student.firstname[0] ?? '') + (student.lastname[0] ?? '')}
-              </div>
-            )}
+              <img
+                src={infoForm.photo_url}
+                alt=""
+                onError={(e) => { e.currentTarget.style.display = 'none'; e.currentTarget.nextElementSibling?.classList.remove('hidden'); }}
+                className="h-20 w-20 rounded-2xl object-cover ring-2 ring-slate-200"
+              />
+            ) : null}
+            <div className={`flex h-20 w-20 items-center justify-center rounded-2xl bg-blue-100 text-blue-700 text-2xl font-bold ring-2 ring-slate-200 ${infoForm.photo_url ? 'hidden' : ''}`}>
+              {(student.firstname[0] ?? '') + (student.lastname[0] ?? '')}
+            </div>
             <div className="absolute inset-0 flex items-center justify-center rounded-2xl bg-slate-900/0 group-hover:bg-slate-900/40 transition">
               <Camera className="h-6 w-6 text-white opacity-0 group-hover:opacity-100 transition" />
             </div>
@@ -1589,32 +1595,51 @@ function SupportCard({
 // PHOTO MODAL
 // ============================================================
 
-function compressImage(file: File, maxSize: number, quality: number): Promise<string> {
+// YP-97 : la colonne MySQL photo_url est un TEXT (65 535 octets max).
+// Une data-URL trop longue est tronquée ou refusée par MySQL — d'où des
+// photos cassées en production. On compresse par passes décroissantes
+// jusqu'à garantir une data-URL sous la limite (marge de sécurité incluse).
+const PHOTO_MAX_DATAURL_CHARS = 58000;
+
+function compressOnce(src: string, maxSize: number, quality: number): Promise<string> {
   return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => {
-      const img = new Image();
-      img.onload = () => {
-        let { width, height } = img;
-        if (width > height) {
-          if (width > maxSize) { height = Math.round(height * maxSize / width); width = maxSize; }
-        } else {
-          if (height > maxSize) { width = Math.round(width * maxSize / height); height = maxSize; }
-        }
-        const canvas = document.createElement('canvas');
-        canvas.width = width;
-        canvas.height = height;
-        const ctx = canvas.getContext('2d');
-        if (!ctx) { reject(new Error('Canvas not supported')); return; }
-        ctx.drawImage(img, 0, 0, width, height);
-        resolve(canvas.toDataURL('image/jpeg', quality));
-      };
-      img.onerror = () => reject(new Error('Failed to load image'));
-      img.src = reader.result as string;
+    const img = new Image();
+    img.onload = () => {
+      let { width, height } = img;
+      if (width > height) {
+        if (width > maxSize) { height = Math.round(height * maxSize / width); width = maxSize; }
+      } else {
+        if (height > maxSize) { width = Math.round(width * maxSize / height); height = maxSize; }
+      }
+      const canvas = document.createElement('canvas');
+      canvas.width = width;
+      canvas.height = height;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) { reject(new Error('Canvas not supported')); return; }
+      ctx.drawImage(img, 0, 0, width, height);
+      resolve(canvas.toDataURL('image/jpeg', quality));
     };
+    img.onerror = () => reject(new Error('Failed to load image'));
+    img.src = src;
+  });
+}
+
+async function compressImage(file: File): Promise<string> {
+  const dataUrl = await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result as string);
     reader.onerror = () => reject(new Error('Failed to read file'));
     reader.readAsDataURL(file);
   });
+  const passes: Array<[number, number]> = [
+    [1000, 0.85], [800, 0.8], [640, 0.75], [480, 0.7], [360, 0.65], [256, 0.6],
+  ];
+  let current = dataUrl;
+  for (const [maxSize, quality] of passes) {
+    current = await compressOnce(current, maxSize, quality);
+    if (current.length <= PHOTO_MAX_DATAURL_CHARS) return current;
+  }
+  throw new Error('Photo trop volumineuse');
 }
 
 function PhotoModal({
@@ -1628,17 +1653,19 @@ function PhotoModal({
 }) {
   const [url, setUrl] = useState(currentPhoto);
   const [processing, setProcessing] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   async function handleFile(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     if (!file) return;
     setProcessing(true);
+    setError(null);
     try {
-      const compressed = await compressImage(file, 1000, 0.85);
+      const compressed = await compressImage(file);
       setUrl(compressed);
     } catch {
-      // ignore — user can try another image
+      setError('Cette image n\'a pas pu être traitée. Essayez une photo JPG ou PNG plus petite.');
     } finally { setProcessing(false); }
   }
 
@@ -1670,12 +1697,13 @@ function PhotoModal({
             className="hidden"
           />
           <button
-            onClick={() => fileInputRef.current?.click()}
+            onClick={() => { setError(null); fileInputRef.current?.click(); }}
             disabled={processing}
             className="w-full rounded-lg border border-slate-200 px-4 py-2.5 text-sm font-medium text-slate-700 transition hover:bg-slate-50 disabled:opacity-60"
           >
             {processing ? 'Compression en cours...' : 'Choisir une image (JPG, JPEG, PNG)'}
           </button>
+          {error && <div className="rounded-lg border border-danger-200 bg-danger-50 px-3 py-2 text-sm text-danger-700">{error}</div>}
 
           <div className="flex items-center gap-2">
             <button

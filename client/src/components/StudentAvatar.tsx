@@ -1,4 +1,5 @@
 import { useStudentPhotoPref } from '@/lib/student-photo-preferences';
+import { useState, useEffect } from 'react';
 
 // YP-56 : composant unique de référence pour l'affichage des élèves
 // (photo si disponible et préférence active, initiales sinon).
@@ -63,6 +64,12 @@ export default function StudentAvatar({ student, size = 'md', compact = false, c
   const sizeCls = fill ? 'w-full h-full' : compact ? COMPACT_SIZES[size] : SIZES[size];
   const baseCls = `${sizeCls} flex-shrink-0 rounded-full flex items-center justify-center overflow-hidden select-none ${className}`;
 
+  const [photoBroken, setPhotoBroken] = useState(false);
+  // YP-97 : une photo stockée peut être cassée (data-URL tronquée en base) ;
+  // on retombe sur les initiales au lieu d'une image cassée. Le reset tient
+  // compte du remontage propre de React entre élèves (clé par élève en amont).
+  useEffect(() => { setPhotoBroken(false); }, [student?.photo_url]);
+
   if (!student) {
     return (
       <div className={`${baseCls} bg-slate-100 text-slate-400 font-bold`} aria-hidden="true">
@@ -74,12 +81,13 @@ export default function StudentAvatar({ student, size = 'md', compact = false, c
   const initials = initialsFor(student.firstname ?? '', student.lastname ?? '');
   const colorCls = avatarColorFor(student.firstname ?? '', student.lastname ?? '');
 
-  if (showPhotos && student.photo_url) {
+  if (showPhotos && student.photo_url && !photoBroken) {
     return (
       <img
         src={student.photo_url}
         alt={`${student.firstname} ${student.lastname}`}
         decoding="sync"
+        onError={() => setPhotoBroken(true)}
         className={`${baseCls} object-cover ring-2 ring-white/70 bg-slate-100`}
       />
     );
