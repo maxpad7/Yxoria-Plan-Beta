@@ -77,6 +77,25 @@ interface StudentBody {
   laterality?: string;
 }
 
+// YP-97A : garde-fou serveur. La compression client garantit ~58 000 caractères
+// ; au-delà de 1 Mo de data-URL il s'agit d'une donnée anormale (contournement
+// de l'interface). On refuse explicitement plutôt que de laisser MySQL tronquer
+// silencieusement (cause des photos cassées). Limite très inférieure à
+// MEDIUMTEXT (16,7 Mo) pour que le stockage reste optimisé.
+const MAX_PHOTO_DATAURL_LENGTH = 1_000_000;
+const PHOTO_DATAURL_PREFIXES = ['data:image/jpeg;', 'data:image/png;'];
+
+function validatePhotoUrl(photo_url: string | undefined): string | null {
+  if (photo_url === undefined || photo_url === null || photo_url === '') return null;
+  if (photo_url.length > MAX_PHOTO_DATAURL_LENGTH) {
+    return 'Photo trop volumineuse : choisissez une image plus petite';
+  }
+  if (!PHOTO_DATAURL_PREFIXES.some((p) => photo_url.startsWith(p))) {
+    return 'Format de photo non pris en charge (JPG ou PNG attendu)';
+  }
+  return null;
+}
+
 router.get('/', async (req: AuthedRequest, res: Response) => {
   try {
     const classId = req.query.class_id ? parseInt(req.query.class_id as string, 10) : undefined;
@@ -128,6 +147,11 @@ router.post('/', async (req: AuthedRequest, res: Response) => {
     const cls = await verifyClassWriteForAlias(class_id, req.user!.userId, req.aliasAccess ?? null);
     if (!cls) {
       return res.status(403).json({ error: 'Accès non autorisé ou classe introuvable' });
+    }
+
+    const photoError = validatePhotoUrl((req.body as StudentBody).photo_url);
+    if (photoError) {
+      return res.status(400).json({ error: photoError });
     }
 
     const student = await prisma.student.create({
@@ -191,6 +215,11 @@ router.put('/:id', async (req: AuthedRequest, res: Response) => {
             address_complement, email, photo_url,
             allergies, medical_history, special_diet, shoe_size,
             swimming_level, ski_level, laterality } = req.body as StudentBody;
+
+    const photoError = validatePhotoUrl(photo_url);
+    if (photoError) {
+      return res.status(400).json({ error: photoError });
+    }
 
     if (class_id !== undefined && class_id !== existing.class_id) {
       const newCls = await verifyClassOwnershipForAlias(class_id, req.user!.userId, req.aliasAccess ?? null);

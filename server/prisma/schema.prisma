@@ -187,7 +187,10 @@ model Student {
   street_number String   @default("") @db.VarChar(20)
   address_complement String @default("") @db.VarChar(200)
   email         String   @default("") @db.VarChar(255)
-  photo_url     String   @default("") @db.Text
+  // YP-97A : MEDIUMTEXT — les data-URL Base64 des photos peuvent dépasser
+  // la limite de TEXT (65 535 octets), ce qui tronquait silencieusement
+  // certaines photos en production.
+  photo_url     String   @default("") @db.MediumText
   // Sport et santé (YP-29)
   allergies     String   @default("") @db.Text
   medical_history String @default("") @db.Text
