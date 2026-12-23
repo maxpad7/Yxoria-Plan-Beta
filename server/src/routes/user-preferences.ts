@@ -8,8 +8,11 @@ router.use(authMiddleware);
 
 router.get('/', async (req: AuthedRequest, res: Response) => {
   try {
+    // YP-96 : préférences distinctes pour le compte principal et chaque Alias
+    // (le thème et le menu d'un Alias ne lisent ni n'écrasent plus ceux du principal).
+    const aliasKey = req.aliasAccess ? { user_id_alias_id: { user_id: req.user!.userId, alias_id: req.aliasAccess.aliasId } } : { user_id: req.user!.userId };
     const pref = await (prisma as any).userPreference.findUnique({
-      where: { user_id: req.user!.userId },
+      where: aliasKey,
     });
     if (!pref) {
       return res.json({
@@ -60,10 +63,13 @@ router.put('/', async (req: AuthedRequest, res: Response) => {
       delete data.is_specialist;
     }
 
+    // YP-96 : clé composite user_id + alias_id (préférences Alias séparées).
+    const aliasKey = req.aliasAccess ? { user_id_alias_id: { user_id: req.user!.userId, alias_id: req.aliasAccess.aliasId } } : { user_id: req.user!.userId };
     const pref = await (prisma as any).userPreference.upsert({
-      where: { user_id: req.user!.userId },
+      where: aliasKey,
       create: {
         user_id: req.user!.userId,
+        alias_id: req.aliasAccess ? req.aliasAccess.aliasId : null,
         theme: (theme as string) ?? '',
         menu_order: (menu_order as never) ?? [],
         menu_hidden: (menu_hidden as never) ?? [],

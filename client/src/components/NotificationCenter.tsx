@@ -313,7 +313,7 @@ export default function NotificationCenter() {
         title="Notifications"
         aria-label={unreadCount > 0 ? `Notifications : ${unreadCount} non lue${unreadCount > 1 ? 's' : ''}` : 'Notifications'}
       >
-        <Bell className={`h-4 w-4 ${bellIconTone}`} />
+        <Bell className={`h-4 w-4 ${bellIconTone}`} fill={bellPriority ? 'currentColor' : 'none'} />
         {unreadCount > 0 && (
           <span
             className="absolute -top-1.5 -right-1.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-error-500 px-1 text-[10px] font-bold text-white"

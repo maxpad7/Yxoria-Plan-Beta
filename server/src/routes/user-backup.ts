@@ -8,6 +8,17 @@ const router = Router();
 
 router.use(authMiddleware);
 
+// YP-96 : les sauvegardes utilisateur opèrent sur le périmètre du propriétaire
+// (req.user.userId = ID du compte principal, jamais celui de l'Alias).
+// Sans cette garde, un Alias peut exporter l'intégralité des données du
+// propriétaire et un Alias non lecture seule peut les restaurer (destructif).
+router.use((req, res, next) => {
+  if ((req as AuthedRequest).aliasAccess) {
+    return res.status(403).json({ error: 'Action réservée au compte principal' });
+  }
+  next();
+});
+
 // Préfixe des sauvegardes automatiques par utilisateur (YX-BACKUP-04).
 export const USER_AUTO_PREFIX = 'yxoria-auto-backup-u';
 

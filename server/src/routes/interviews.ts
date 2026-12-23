@@ -86,13 +86,14 @@ router.get('/', async (req: AuthedRequest, res: Response) => {
       shared.push(...rows);
     }
 
-    // YP-95A : propriété de la classe = droit complet (aligné sur POST/PUT, où
-    // targetClass.user_id === userId donne 'full'). Sans ceci, un titulaire
-    // dont l'email n'est pas saisi dans sa propre équipe (ou saisi avec un
-    // rôle non-titulaire) voyait ses entretiens sans can_edit, sauf ceux
-    // récupérés par le canal user_id (=> « seul le premier modifiable »).
-    for (const classId of classAccesses.keys()) {
-      if (ownClassUserIds.has(classId)) classAccesses.set(classId, 'full');
+    // YP-95A corrigé YP-96 : propriété de la classe = droit complet, aligné sur
+    // POST/PUT (canManageClassRecord : cls.user_id === userId donne 'full').
+    // YP-95A itérait sur classAccesses.keys() (classes où l'email figure dans
+    // une équipe) : un titulaire absent de sa propre équipe voyait can_edit:false
+    // sur ses entretiens alors que le PUT les accepte. On promet 'full' pour
+    // toutes les classes POSSÉDÉES, présentes ou non dans classAccesses.
+    for (const classId of ownClassUserIds) {
+      classAccesses.set(classId, 'full');
     }
 
     const ownIds = new Set(own.map((i: { id: number }) => i.id));

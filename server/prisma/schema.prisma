@@ -47,8 +47,7 @@ model User {
   interviewComments    InterviewComment[]
   capabilityReports    StudentCapabilityReport[]
   behaviorReports      BehaviorReport[]
-  userPreference       UserPreference?
-
+  userPreference       UserPreference[]
   aliases              UserAlias[]
   notifications        Notification[]      @relation("NotificationAuthor")
   notificationReads    NotificationRead[]
@@ -95,6 +94,8 @@ model AliasLoginLog {
 model DashboardPreference {
   id            Int      @id @default(autoincrement())
   user_id       Int
+  // YP-96 : identifiant de l'Alias concerné (NULL = compte principal).
+  alias_id      Int?
   widgets       Json
   background    String   @default("") @db.Text
   created_at    DateTime @default(now())
@@ -102,7 +103,7 @@ model DashboardPreference {
 
   user          User     @relation(fields: [user_id], references: [id], onDelete: Cascade)
 
-  @@unique([user_id])
+  @@unique([user_id, alias_id])
   @@map("dashboard_preferences")
 }
 
@@ -714,6 +715,8 @@ model Reminder {
 model UserPreference {
   id            Int      @id @default(autoincrement())
   user_id       Int
+  // YP-96 : identifiant de l'Alias concerné (NULL = compte principal).
+  alias_id      Int?
   theme         String   @default("") @db.VarChar(50)
   menu_order    Json
   menu_hidden   Json
@@ -727,7 +730,7 @@ model UserPreference {
 
   user User @relation(fields: [user_id], references: [id], onDelete: Cascade)
 
-  @@unique([user_id])
+  @@unique([user_id, alias_id])
   @@map("user_preferences")
 }
 

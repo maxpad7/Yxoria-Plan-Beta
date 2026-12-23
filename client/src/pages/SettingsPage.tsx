@@ -24,6 +24,7 @@ import {
   type BackupCreateResult,
   type UserAliasItem,
   type BackupSummary,
+  classesApi,
 } from '@/lib/api';
 
 type Tab = 'sauvegardes' | 'auto' | 'preferences' | 'alias' | 'backup' | 'notifications';
@@ -1148,6 +1149,18 @@ function AliasTab() {
   }, []);
 
   useEffect(() => { reload(); }, [reload]);
+
+  // YP-96 : les classes du propriétaire doivent être chargées pour que la
+  // section « Classes accessibles » du formulaire s'affiche. Sans ce
+  // chargement, la section restait masquée et l'Alias était créé sans
+  // aucune classe autorisée (modules vides).
+  useEffect(() => {
+    let cancelled = false;
+    classesApi.list()
+      .then((data) => { if (!cancelled) setClasses(data.filter((c) => !('shared' in c && c.shared)).map((c) => ({ id: c.id, name: c.name }))); })
+      .catch(() => { /* la section reste masquée, comportement antérieur */ });
+    return () => { cancelled = true; };
+  }, []);
 
   // Date de fin max (30 jours) pour le sélecteur du formulaire.
   function maxExpiry(): string {

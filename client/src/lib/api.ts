@@ -367,8 +367,12 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   const data = await res.json();
 
   if (!res.ok) {
-    // YP-37 Phase 4 : session Alias invalidée (suspendu/supprimé) → déconnexion immédiate.
-    if (res.status === 403 && typeof data.error === 'string' && data.error.toLowerCase().includes('alias')) {
+    // YP-37 Phase 4 : session Alias invalidée (suspendu/supprimé/expiré) → déconnexion
+    // immédiate. YP-96 : seules ces invalidations provoquent la déconnexion — un
+    // refus de lecture seule (« Alias en lecture seule ») ou une autre erreur 403
+    // mentionnant l'Alias remonte comme erreur normale, sans purger la session
+    // (les authentifications restent gérées par le bloc 401 du serveur).
+    if (res.status === 403 && typeof data.error === 'string' && /alias.*(invalide|désactivé|désactive)/i.test(data.error)) {
       localStorage.removeItem('yxoria_token');
       localStorage.removeItem('yxoria_user');
       localStorage.removeItem('yxoria_alias');

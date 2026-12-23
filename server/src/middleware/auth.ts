@@ -42,6 +42,12 @@ export async function authMiddleware(req: AuthedRequest, res: Response, next: Ne
 }
 
 export function adminMiddleware(req: AuthedRequest, res: Response, next: NextFunction) {
+  // YP-96 : le jeton d'un Alias est émis au nom du propriétaire avec SON rôle.
+  // Un Alias d'administrateur hériterait donc de 'admin' dans le jeton —
+  // jamais assimiler un Alias à un administrateur, même si le principal l'est.
+  if (req.aliasAccess) {
+    return res.status(403).json({ error: 'Action réservée au compte principal' });
+  }
   if (!req.user || req.user.role !== 'admin') {
     return res.status(403).json({ error: 'Accès réservé aux administrateurs' });
   }

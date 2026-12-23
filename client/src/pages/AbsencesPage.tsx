@@ -93,6 +93,8 @@ export default function AbsencesPage() {
   const [selectedStudentId, setSelectedStudentId] = useState<number | null>(null);
 
   const [loading, setLoading] = useState(true);
+  // YP-96 : spinner au premier chargement uniquement (anti-scintillement).
+  const initialAbsLoadRef = useRef(true);
   const [modalOpen, setModalOpen] = useState(false);
   const [editingAbs, setEditingAbs] = useState<AbsenceItem | null>(null);
   const [form, setForm] = useState<AbsenceForm>(emptyForm());
@@ -141,7 +143,11 @@ export default function AbsencesPage() {
   }, [selectedClassId]);
 
   const loadAbsences = useCallback(async () => {
-    setLoading(true);
+    // YP-96 : spinner au premier chargement uniquement. Les rafraîchissements
+    // suivants (retour sur l'onglet, sélection d'un élève) mettent les données
+    // à jour en place — le démontage/remontage complet remplaçait la liste par
+    // un état vide à chaque passage, cause du scintillement des photos.
+    if (initialAbsLoadRef.current) setLoading(true);
     try {
       const data = await absencesApi.list({
         // YP-93E1 deep-link : pas de filtre d'année du lecteur (leçon YP-86J).
@@ -152,6 +158,7 @@ export default function AbsencesPage() {
     } catch {
       setAbsences([]);
     } finally {
+      initialAbsLoadRef.current = false;
       setLoading(false);
     }
   }, [activeYearId, selectedStudentId, deepLinkActive]);
