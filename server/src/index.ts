@@ -41,6 +41,7 @@ import studentCapabilityRoutes from './routes/student-capabilities.js';
 import behaviorReportRoutes from './routes/behavior-reports.js';
 import notificationRoutes from './routes/notifications.js';
 import collaborationNotificationRoutes from './routes/collaboration-notifications.js';
+import schoolInfoRoutes from './routes/school-info.js';
 import prisma from './lib/prisma.js';
 import { startAutoBackupScheduler } from './lib/backup-scheduler.js';
 import { startUserAutoBackupScheduler } from './lib/user-backup-scheduler.js';
@@ -96,6 +97,7 @@ app.use('/api/student-capabilities', studentCapabilityRoutes);
 app.use('/api/behavior-reports', behaviorReportRoutes);
 app.use('/api/notifications', notificationRoutes);
 app.use('/api/collaboration-notifications', collaborationNotificationRoutes);
+app.use('/api/school-info', schoolInfoRoutes);
 
 // Serve React static files in production (single-service deploy)
 if (isProduction) {

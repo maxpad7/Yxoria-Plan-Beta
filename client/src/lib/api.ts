@@ -420,6 +420,76 @@ export interface UserAliasItem {
   expires_at?: string | null;
 }
 
+// YP-98 : informations école du dossier remplaçant (persistantes).
+export interface SchoolContactEntry {
+  id: number;
+  firstname: string;
+  lastname: string;
+  role: string;
+  phone: string;
+  email: string;
+  student_ids: number[];
+}
+
+export interface SchoolDutyEntry {
+  id: number;
+  day: string;
+  start_time: string;
+  end_time: string;
+  location: string;
+  notes: string;
+}
+
+export interface SchoolInfoPayload {
+  school_name?: string;
+  address?: string;
+  postal_code?: string;
+  city?: string;
+  building?: string;
+  floor?: string;
+  room?: string;
+  parking_available?: boolean;
+  parking_location?: string;
+  parking_access?: string;
+  parking_image?: string;
+  printer_mac?: string;
+  printer_pc?: string;
+  keys_pickup?: string;
+  keys_return?: string;
+  keys_notes?: string;
+  emergency_contacts?: unknown;
+  lunch_school?: string;
+  lunch_around?: string;
+  it_equipment?: string;
+  other_info?: string;
+}
+
+export const schoolInfoApi = {
+  get: () =>
+    request<{ info: (SchoolInfoPayload & { id: number }) | null; contacts: SchoolContactEntry[]; duties: SchoolDutyEntry[] }>('/school-info'),
+
+  updateInfo: (body: SchoolInfoPayload) =>
+    request<Record<string, unknown>>('/school-info/info', { method: 'PUT', body: JSON.stringify(body) }),
+
+  createContact: (body: Partial<SchoolContactEntry>) =>
+    request<SchoolContactEntry>('/school-info/contacts', { method: 'POST', body: JSON.stringify(body) }),
+
+  updateContact: (id: number, body: Partial<SchoolContactEntry>) =>
+    request<SchoolContactEntry>(`/school-info/contacts/${id}`, { method: 'PUT', body: JSON.stringify(body) }),
+
+  deleteContact: (id: number) =>
+    request<ApiResponse>(`/school-info/contacts/${id}`, { method: 'DELETE' }),
+
+  createDuty: (body: Partial<SchoolDutyEntry>) =>
+    request<SchoolDutyEntry>('/school-info/duties', { method: 'POST', body: JSON.stringify(body) }),
+
+  updateDuty: (id: number, body: Partial<SchoolDutyEntry>) =>
+    request<SchoolDutyEntry>(`/school-info/duties/${id}`, { method: 'PUT', body: JSON.stringify(body) }),
+
+  deleteDuty: (id: number) =>
+    request<ApiResponse>(`/school-info/duties/${id}`, { method: 'DELETE' }),
+};
+
 export const userAliasesApi = {
   list: () =>
     request<(UserAliasItem & { allowed_modules?: string[] | null; allowed_classes?: number[] | null })[]>('/user-aliases'),

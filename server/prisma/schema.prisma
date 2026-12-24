@@ -53,6 +53,9 @@ model User {
   notificationReads    NotificationRead[]
   collabNotificationsReceived CollaborationNotification[] @relation("CollabNotificationRecipient")
   collabNotificationsSent     CollaborationNotification[] @relation("CollabNotificationSender")
+  schoolInfo          SchoolInfo?
+  schoolContacts      SchoolContact[]
+  schoolDuties        SchoolDuty[]
 
   @@map("users")
 }
@@ -958,6 +961,83 @@ model AppSetting {
   updated_at    DateTime @updatedAt
 
   @@map("app_settings")
+}
+
+// YP-98 : informations pratiques de l'école pour le dossier remplaçant.
+// Une ligne par compte (unique par user_id) ; les données persistent d'un
+// remplacement à l'autre et servent d'instantané à chaque passation.
+// Wi-Fi volontairement NON stocké (secret d'accès : champ non persisté,
+// en attente d'une solution de chiffrement — cf. YP-98 §7).
+model SchoolInfo {
+  id             Int      @id @default(autoincrement())
+  user_id        Int      @unique
+  school_name    String   @default("") @db.VarChar(150)
+  address        String   @default("") @db.VarChar(255)
+  postal_code    String   @default("") @db.VarChar(10)
+  city           String   @default("") @db.VarChar(100)
+  building       String   @default("") @db.VarChar(100)
+  floor          String   @default("") @db.VarChar(50)
+  room           String   @default("") @db.VarChar(50)
+  parking_available Boolean @default(false)
+  parking_location String @default("") @db.VarChar(255)
+  parking_access String   @default("") @db.Text
+  parking_image  String   @default("") @db.MediumText
+  printer_mac    String   @default("") @db.Text
+  printer_pc     String   @default("") @db.Text
+  keys_pickup    String   @default("") @db.Text
+  keys_return    String   @default("") @db.Text
+  keys_notes     String   @default("") @db.Text
+  emergency_contacts Json?
+  lunch_school   String   @default("") @db.Text
+  lunch_around   String   @default("") @db.Text
+  it_equipment   String   @default("") @db.Text
+  other_info     String   @default("") @db.Text
+  created_at     DateTime @default(now())
+  updated_at     DateTime @updatedAt
+
+  user User @relation(fields: [user_id], references: [id], onDelete: Cascade)
+
+  @@map("school_infos")
+}
+
+// YP-98 : professionnels de l'école utiles au remplaçant (« Personnes avec qui
+// je travaille »). student_ids référence les élèves concernés (identifiants
+// réels, plusieurs possibles) — jamais une transcription en texte libre.
+model SchoolContact {
+  id         Int      @id @default(autoincrement())
+  user_id    Int
+  firstname  String   @default("") @db.VarChar(100)
+  lastname   String   @default("") @db.VarChar(100)
+  role       String   @default("") @db.VarChar(100)
+  phone      String   @default("") @db.VarChar(30)
+  email      String   @default("") @db.VarChar(255)
+  student_ids Json?
+  created_at DateTime @default(now())
+  updated_at DateTime @updatedAt
+
+  user User @relation(fields: [user_id], references: [id], onDelete: Cascade)
+
+  @@index([user_id])
+  @@map("school_contacts")
+}
+
+// YP-98 : surveillances récurrentes (jour, heures, lieu, consignes),
+// triées chronologiquement dans le dossier et le PDF.
+model SchoolDuty {
+  id         Int      @id @default(autoincrement())
+  user_id    Int
+  day        String   @default("") @db.VarChar(10)
+  start_time String   @default("") @db.VarChar(5)
+  end_time   String   @default("") @db.VarChar(5)
+  location   String   @default("") @db.VarChar(150)
+  notes      String   @default("") @db.Text
+  created_at DateTime @default(now())
+  updated_at DateTime @updatedAt
+
+  user User @relation(fields: [user_id], references: [id], onDelete: Cascade)
+
+  @@index([user_id])
+  @@map("school_duties")
 }
 
 // YP-92B : bilans comportementaux datés par élève (historique multi-années).
