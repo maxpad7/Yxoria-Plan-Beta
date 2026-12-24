@@ -2,6 +2,7 @@ import { Router, Response } from 'express';
 import prisma from '../lib/prisma.js';
 import { authMiddleware, AuthedRequest } from '../middleware/auth.js';
 import { getAccessibleShares, hasSharedAccess } from '../lib/share-helpers.js';
+import { aliasCanAccessClass } from '../lib/alias-access.js';
 
 const router = Router();
 
@@ -49,6 +50,25 @@ router.get('/', async (req: AuthedRequest, res: Response) => {
 
     const contacts = await prisma.studentContact.findMany({ where });
 
+    // YP-98B : filtrage serveur strict pour les Alias — un Alias ne reçoit
+    // jamais les contacts d'une classe non autorisée, même en accès direct API.
+    let aliasClassIds: Set<number> | null = null;
+    if (req.aliasAccess && req.aliasAccess.allowedClasses !== null) {
+      aliasClassIds = new Set(req.aliasAccess.allowedClasses);
+    }
+
+    // Carte élève → classe (propres élèves + élèves des classes autorisées),
+    // pour filtrer après fusion et couvrir le déplacement d'un élève.
+    const studentClassById = new Map<number, number>();
+    const relevantStudents = await prisma.student.findMany(
+      aliasClassIds
+        ? ({ where: { class_id: { in: Array.from(aliasClassIds) } } } as any)
+        : ({ where: { class: { user_id: req.user!.userId } } } as any),
+    );
+    for (const s of relevantStudents as { id: number; class_id: number }[]) {
+      studentClassById.set(s.id, s.class_id);
+    }
+
     const shares = await getAccessibleShares(req.user!.userId, schoolYearId ?? undefined);
     let sharedContacts: typeof contacts = [];
     if (shares.length > 0) {
@@ -67,7 +87,16 @@ router.get('/', async (req: AuthedRequest, res: Response) => {
     const ownIds = new Set(contacts.map((c: any) => c.id));
     const merged = [...contacts, ...sharedContacts.filter((c: any) => !ownIds.has(c.id))];
 
-    return res.json(merged);
+    // YP-98B : application du filtre Alias après fusion (élève déplacé vers une
+    // classe interdite = contacts retirés de la réponse).
+    const filtered = aliasClassIds
+      ? merged.filter((c: any) => {
+          const stu = studentClassById.get(c.student_id);
+          return stu !== undefined && aliasClassIds!.has(stu);
+        })
+      : merged;
+
+    return res.json(filtered);
   } catch (err) {
     console.error('Get contacts error:', err);
     return res.status(500).json({ error: 'Erreur serveur' });
@@ -83,6 +112,10 @@ router.post('/', async (req: AuthedRequest, res: Response) => {
 
     const student = await verifyStudentOwnership(body.student_id, req.user!.userId);
     if (!student) return res.status(404).json({ error: 'Élève introuvable' });
+    // YP-98B : un Alias WRITE ne peut créer un contact que dans une classe autorisée.
+    if (!aliasCanAccessClass(req.aliasAccess ?? null, student.class_id)) {
+      return res.status(403).json({ error: 'Classe non autorisée pour cet Alias' });
+    }
 
     const contact = await prisma.studentContact.create({
       data: {
@@ -126,6 +159,10 @@ router.put('/:id', async (req: AuthedRequest, res: Response) => {
     const student = await prisma.student.findUnique({ where: { id: existing.student_id } });
     const canEdit = existing.user_id === req.user!.userId || (student && student.class_id !== null && await hasSharedAccess(req.user!.userId, student.class_id, 'write'));
     if (!canEdit) return res.status(403).json({ error: 'Accès non autorisé' });
+    // YP-98B : classe autorisée uniquement pour un Alias WRITE.
+    if (!aliasCanAccessClass(req.aliasAccess ?? null, student?.class_id)) {
+      return res.status(403).json({ error: 'Classe non autorisée pour cet Alias' });
+    }
 
     const body = req.body as ContactBody;
     const updated = await prisma.studentContact.update({
@@ -169,6 +206,10 @@ router.delete('/:id', async (req: AuthedRequest, res: Response) => {
     const student = await prisma.student.findUnique({ where: { id: existing.student_id } });
     const canEdit = existing.user_id === req.user!.userId || (student && student.class_id !== null && await hasSharedAccess(req.user!.userId, student.class_id, 'write'));
     if (!canEdit) return res.status(403).json({ error: 'Accès non autorisé' });
+    // YP-98B : classe autorisée uniquement pour un Alias WRITE.
+    if (!aliasCanAccessClass(req.aliasAccess ?? null, student?.class_id)) {
+      return res.status(403).json({ error: 'Classe non autorisée pour cet Alias' });
+    }
 
     await prisma.studentContact.delete({ where: { id } });
     return res.json({ message: 'Contact supprimé avec succès' });

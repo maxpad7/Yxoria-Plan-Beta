@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   CalendarRange, UserCog, ShieldCheck, FileDown, CheckCircle2, Loader2,
   Users, KeyRound, Info, ClipboardPaste, School, Car, Wifi, Printer,
-  KeyRound as KeysIcon, Contact, Eye, Utensils, FileText, Trash2, Plus, MapPin,
+  KeyRound as KeysIcon, Contact, Eye, Utensils, FileText, Trash2, Plus, MapPin, History,
 } from 'lucide-react';
 import AppLayout from '@/components/AppLayout';
 import { useAuth } from '@/lib/auth-context';
@@ -18,6 +18,7 @@ import {
   type UserAliasItem, behaviorReportsApi,
   type BehaviorReportItem, type StudentContactItem, type StudentSupportItem,
   type SchoolContactEntry, type SchoolDutyEntry, type SchoolInfoPayload,
+  replacementSnapshotsApi, type ReplacementSnapshotSummary,
 } from '@/lib/api';
 import { PDF_PRINT_FOOTER_CSS, pdfPrintFooterHtml, PDF_PAGE_MARGIN_BOTTOM } from '@/lib/pdf-footer';
 import type { LessonContent } from '@/lib/journal-types';
@@ -525,6 +526,12 @@ export default function PrepareReplacementPage() {
   const [genError, setGenError] = useState('');
   const [result, setResult] = useState<{ email: string; created: boolean; password: string | null } | null>(null);
 
+  // YP-98B : historique des dossiers précédents (instantanés figés).
+  const [history, setHistory] = useState<ReplacementSnapshotSummary[]>([]);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [reprintingId, setReprintingId] = useState<number | null>(null);
+  const [historyError, setHistoryError] = useState('');
+
   useEffect(() => {
     (async () => {
       try {
@@ -541,6 +548,7 @@ export default function PrepareReplacementPage() {
         setInfoForm(sc.info ?? {});
         setEmergencyContacts(((sc.info?.emergency_contacts as EmergencyContact[] | null) ?? []));
         setParkingImage(sc.info?.parking_image ?? '');
+        replacementSnapshotsApi.list().then(setHistory).catch(() => {});
       } finally {
         setLoading(false);
       }
@@ -652,9 +660,10 @@ export default function PrepareReplacementPage() {
     try {
       let email: string;
       let created = false;
+      let aliasId: number | null = null;
       if (aliasChoice === 'new') {
         email = newEmail.trim();
-        await userAliasesApi.create({
+        const createdAlias = await userAliasesApi.create({
           email,
           password: newPassword,
           allowed_modules: selectedModules,
@@ -663,10 +672,12 @@ export default function PrepareReplacementPage() {
           read_only: true,
           expires_at: periodEnd,
         });
+        aliasId = createdAlias.id;
         created = true;
       } else if (typeof aliasChoice === 'number') {
         const a = aliases.find((x) => x.id === aliasChoice);
         email = a?.email ?? '';
+        aliasId = aliasChoice;
         await userAliasesApi.update(aliasChoice, {
           allowed_modules: selectedModules,
           allowed_classes: selectedClasses,
@@ -674,12 +685,44 @@ export default function PrepareReplacementPage() {
       } else {
         return;
       }
+      // YP-98B : instantané figé à la finalisation (une seule fois par
+      // finalisation ; anti-doublon serveur sur double-clic/rafraîchissement).
+      const summary = await loadReplacementSummary(selectedClasses, startDate, periodEnd, classes, allStudents);
+      await replacementSnapshotsApi.create({
+        period_start: startDate,
+        period_end: periodEnd,
+        class_ids: selectedClasses,
+        class_names: summary.classes.map((c) => c.name),
+        alias_id: aliasId,
+        dossier: { schoolData, summary },
+      }).catch(() => {});
+      replacementSnapshotsApi.list().then(setHistory).catch(() => {});
       setResult({ email, created, password: created ? newPassword : null });
       setStep(5);
     } catch (err) {
       setGenError(err instanceof Error ? err.message : 'Erreur lors de la préparation du remplacement');
     } finally {
       setGenerating(false);
+    }
+  }
+
+  // YP-98B : réimpression depuis l'instantané figé (jamais depuis les données
+  // actuelles — un dossier ancien reste identique à sa préparation).
+  async function reprintFromSnapshot(id: number) {
+    setReprintingId(id);
+    setHistoryError('');
+    try {
+      const snap = await replacementSnapshotsApi.get(id);
+      const d = snap.dossier as { schoolData?: SchoolData; summary?: ReplacementSummary } | null;
+      if (!d?.schoolData || !d?.summary) {
+        setHistoryError('Dossier illisible (format inattendu).');
+        return;
+      }
+      buildReplacementPdf(d.schoolData, d.summary, snap.period_start, snap.period_end);
+    } catch {
+      setHistoryError('Impossible de charger le dossier.');
+    } finally {
+      setReprintingId(null);
     }
   }
 
@@ -703,6 +746,48 @@ export default function PrepareReplacementPage() {
       title="Préparer un remplacement"
       subtitle="Constitue le dossier complet du remplaçant : école, période, accès et résumé imprimable."
     >
+      {/* Historique des dossiers précédents (YP-98B) */}
+      <div className="mb-6">
+        <button
+          type="button"
+          onClick={() => setHistoryOpen((v) => !v)}
+          className="btn btn-sm btn-secondary"
+        >
+          <History className="h-3.5 w-3.5" />
+          {historyOpen ? 'Masquer les dossiers précédents' : `Dossiers précédents${history.length > 0 ? ` (${history.length})` : ''}`}
+        </button>
+        {historyOpen && (
+          <div className="mt-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm space-y-2">
+            {historyError && <p className="text-sm text-danger-600">{historyError}</p>}
+            {history.length === 0 && (
+              <p className="text-sm italic text-slate-400">Aucun dossier précédent enregistré.</p>
+            )}
+            {history.map((h) => (
+              <div key={h.id} className="flex items-center justify-between gap-3 rounded-xl border border-slate-100 px-3 py-2">
+                <div className="text-sm">
+                  <span className="font-medium text-slate-900">
+                    {formatShort(h.period_start)}{h.period_start !== h.period_end ? ` — ${formatShort(h.period_end)}` : ''}
+                  </span>
+                  <span className="ml-2 text-slate-500">{h.class_names.join(', ')}</span>
+                  <span className="block text-xs text-slate-400">
+                    Préparé le {formatShort(h.created_at.slice(0, 10))}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => reprintFromSnapshot(h.id)}
+                  disabled={reprintingId === h.id}
+                  className="btn btn-sm btn-secondary flex-shrink-0"
+                >
+                  <FileDown className="h-3.5 w-3.5" />
+                  {reprintingId === h.id ? 'Préparation...' : 'Réimprimer le PDF'}
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
       {/* Fil d'étapes */}
       <div className="mb-6 flex items-center gap-2 flex-wrap">
         {stepLabels.map((label, i) => {

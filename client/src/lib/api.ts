@@ -490,6 +490,29 @@ export const schoolInfoApi = {
     request<ApiResponse>(`/school-info/duties/${id}`, { method: 'DELETE' }),
 };
 
+// YP-98B : instantanés historiques des dossiers de remplacement (résumés).
+export interface ReplacementSnapshotSummary {
+  id: number;
+  period_start: string;
+  period_end: string;
+  class_ids: number[];
+  class_names: string[];
+  alias_id: number | null;
+  format_version: number;
+  created_at: string;
+}
+
+export const replacementSnapshotsApi = {
+  list: () =>
+    request<ReplacementSnapshotSummary[]>('/replacement-snapshots'),
+
+  get: (id: number) =>
+    request<ReplacementSnapshotSummary & { dossier: unknown; user_id: number }>(`/replacement-snapshots/${id}`),
+
+  create: (body: { period_start: string; period_end: string; class_ids: number[]; class_names: string[]; alias_id?: number | null; dossier: unknown }) =>
+    request<Record<string, unknown>>('/replacement-snapshots', { method: 'POST', body: JSON.stringify(body) }),
+};
+
 export const userAliasesApi = {
   list: () =>
     request<(UserAliasItem & { allowed_modules?: string[] | null; allowed_classes?: number[] | null })[]>('/user-aliases'),
