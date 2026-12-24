@@ -9,6 +9,7 @@ import { useAuth } from '@/lib/auth-context';
 import { useSchoolYear } from '@/lib/school-year-context';
 import {
   userAliasesApi, classesApi, studentsApi, studentContactsApi, studentSupportsApi,
+  schedulesApi,
   interviewsApi, remindersApi,
   carnetApi, journalApi, observationsApi, trackingApi,
   schoolInfoApi,
@@ -18,10 +19,12 @@ import {
   type UserAliasItem, behaviorReportsApi,
   type BehaviorReportItem, type StudentContactItem, type StudentSupportItem,
   type SchoolContactEntry, type SchoolDutyEntry, type SchoolInfoPayload,
+  type ClassScheduleItem,
   replacementSnapshotsApi, type ReplacementSnapshotSummary,
 } from '@/lib/api';
 import { PDF_PRINT_FOOTER_CSS, pdfPrintFooterHtml, PDF_PAGE_MARGIN_BOTTOM } from '@/lib/pdf-footer';
 import type { LessonContent } from '@/lib/journal-types';
+import { lessonBlockHtml, JOURNAL_LESSON_PDF_CSS } from '@/lib/journal-pdf-render';
 
 // YP-98 : dossier de transmission remplaçant en cinq étapes
 // (École, Période, Alias, Accès, Résumé). Réutilise intégralement les
@@ -183,6 +186,7 @@ async function compressImage(file: File): Promise<string> {
 interface ReplacementSummary {
   periodLabel: string;
   classes: ClassItem[];
+  classSchedules: ClassScheduleItem[];
   students: StudentItem[];
   contacts: StudentContactItem[];
   supports: StudentSupportItem[];
@@ -210,10 +214,11 @@ async function loadReplacementSummary(
   const scopedStudents = students.filter((s) => classIds.includes(s.class_id));
   const studentIds = new Set(scopedStudents.map((s) => s.id));
 
-  const [allContacts, allSupports, journal, interviews, notes, observations, trackings, behaviors, reminders] = await Promise.all([
+  const [allContacts, allSupports, journal, classSchedules, interviews, notes, observations, trackings, behaviors, reminders] = await Promise.all([
     studentContactsApi.list().catch(() => [] as StudentContactItem[]),
     studentSupportsApi.list().catch(() => [] as StudentSupportItem[]),
     journalApi.listAll().catch(() => [] as JournalEntry[]),
+    schedulesApi.listClassSchedules().catch(() => [] as ClassScheduleItem[]),
     interviewsApi.list().catch(() => [] as InterviewItem[]),
     carnetApi.list().catch(() => [] as CarnetNoteItem[]),
     observationsApi.list().catch(() => [] as ObservationItem[]),
@@ -266,7 +271,7 @@ async function loadReplacementSummary(
 
   importantItems.sort((a, b) => a.date.localeCompare(b.date));
 
-  return { periodLabel, classes: classes.filter((c) => classIds.includes(c.id)), students: scopedStudents, contacts, supports, journal, importantItems };
+  return { periodLabel, classes: classes.filter((c) => classIds.includes(c.id)), classSchedules: classSchedules.filter((cs) => classIds.includes(cs.class_id)), students: scopedStudents, contacts, supports, journal, importantItems };
 }
 
 // ============================================================
@@ -383,25 +388,41 @@ function buildReplacementPdf(schoolData: SchoolData, summary: ReplacementSummary
     return `<h1 class="section-title">Liste de classe</h1>${blocks}`;
   })();
 
-  // --- Rubrique 3 : journaux de classe (dates sélectionnées, chronologiques) ---
+  // --- Rubrique 3 : journaux de classe (présentation du PDF individuel — YP-98D) ---
   const journalSection = (() => {
     if (!summary.journal.length) {
-      return `<h1 class="section-title">Journaux de classe</h1><p class="empty">Aucun journal de classe enregistré pour la période.</p>`;
+      return `<h1 class="section-title">Journal de classe</h1><p class="empty">Aucun journal de classe enregistré pour la période.</p>`;
     }
+    // Anciens instantanés (YP-98B) sans horaires figés : les blocs restent
+    // imprimables, avec discipline/contenu du journal et horaire inconnu.
+    const classSchedules = Array.isArray(summary.classSchedules) ? summary.classSchedules : [];
     const dayBlocks = days.map((d) => {
-      const rows: string[] = [];
-      for (const entry of summary.journal) {
-        if (entry.lesson_date !== d) continue;
-        const content = entry.content as Partial<LessonContent> | null;
+      const entries = summary.journal.filter((e) => e.lesson_date === d);
+      if (entries.length === 0) return '';
+      // Tri chronologique par horaire du créneau (source : horaires de classe figés).
+      const timeOf = (e: JournalEntry): string => {
+        const cs = classSchedules.find((c) => c.id === e.class_schedule_id);
+        return cs?.slots.find((s) => s.id === e.slot_id)?.start_time ?? '99:99';
+      };
+      entries.sort((a, b) => timeOf(a).localeCompare(timeOf(b)));
+      const lessons = entries.map((entry) => {
+        const cs = classSchedules.find((c) => c.id === entry.class_schedule_id);
+        const slot = cs?.slots.find((s) => s.id === entry.slot_id) ?? null;
         const cls = summary.classes.find((c) => c.id === entry.class_id)
+          ?? summary.classes.find((c) => c.id === cs?.class_id)
           ?? summary.classes.find((c) => scopedClassStudentIds(summary.students, c.id).has((entry as unknown as { student_id?: number }).student_id ?? -1));
-        rows.push(`<li><strong>${esc(cls?.name ?? 'Classe')}</strong>${content?.main_activity ? ` — ${esc(content.main_activity)}` : ''}</li>`);
-      }
-      return rows.length
-        ? `<h3>${dayNameOf(d)} ${formatShort(d)}</h3><ul>${rows.join('')}</ul>`
-        : '';
+        const content = entry.content as Partial<LessonContent> | null;
+        const statusBadge = entry.status === 'completed'
+          ? `<span class="jl-status jl-done">Terminée</span>`
+          : `<span class="jl-status jl-draft">Brouillon</span>`;
+        return `<div class="jl-wrap">${statusBadge}${lessonBlockHtml(content, slot, cls?.name)}</div>`;
+      }).join('');
+      return `<div class="journal-day"><h3>${dayNameOf(d)} ${formatShort(d)}</h3>${lessons}</div>`;
     }).filter(Boolean);
-    return `<h1 class="section-title">Journaux de classe</h1>${dayBlocks.length ? dayBlocks.join('') : '<p class="empty">Aucun journal pour les jours sélectionnés.</p>'}`;
+    if (dayBlocks.length === 0) {
+      return `<h1 class="section-title">Journal de classe</h1><p class="empty">Aucun journal pour les jours sélectionnés.</p>`;
+    }
+    return `<h1 class="section-title">Journal de classe</h1>${dayBlocks.join('')}`;
   })();
 
   // --- Rubrique 4 : suivis des élèves (actifs, périmètre autorisé) ---
@@ -456,6 +477,13 @@ function buildReplacementPdf(schoolData: SchoolData, summary: ReplacementSummary
   .parent { margin-bottom: 3px; line-height: 1.5; }
   .parking-img { max-width: 320px; max-height: 240px; border-radius: 6px; border: 1px solid #e2e8f0; margin-top: 6px; page-break-inside: avoid; }
   .confidential { margin-top: 14px; padding: 8px 10px; border: 1px solid #fecaca; background: #fef2f2; color: #b91c1c; border-radius: 6px; font-size: 10.5px; }
+  .journal-day { margin: 10px 0 14px; }
+  .journal-day h3 { font-size: 13px; color: #1e40af; background: #eff6ff; border-radius: 6px; padding: 5px 10px; margin: 0 0 8px; page-break-after: avoid; break-after: avoid; }
+  .jl-wrap { position: relative; }
+  .jl-status { position: absolute; top: 6px; right: 10px; font-size: 9.5px; font-weight: 700; padding: 1px 7px; border-radius: 999px; }
+  .jl-done { background: #dcfce7; color: #166534; }
+  .jl-draft { background: #fef9c3; color: #854d0e; }
+  ${JOURNAL_LESSON_PDF_CSS}
   @media print {
     body { padding: 0; }
     @page { size: A4 portrait; ${PDF_PAGE_MARGIN_BOTTOM} }
