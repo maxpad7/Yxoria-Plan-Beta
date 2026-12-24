@@ -3689,6 +3689,82 @@ class MemoryReplacementReportModel {
   }
 }
 
+// ─── Replacement Snapshot Model (YP-98B, instantanés de dossiers) ──
+export interface ReplacementSnapshotRecord {
+  id: number;
+  user_id: number;
+  alias_id: number | null;
+  period_start: string;
+  period_end: string;
+  class_ids: number[];
+  class_names: string[];
+  dossier: unknown;
+  format_version: number;
+  created_at: Date;
+  updated_at: Date;
+}
+
+class MemoryReplacementSnapshotModel {
+  private records: Map<number, ReplacementSnapshotRecord> = new Map();
+  private nextId = 1;
+
+  async findMany(args?: {
+    where?: {
+      user_id?: number;
+      period_start?: string;
+      period_end?: string;
+      alias_id?: number | null;
+      created_at?: { gte?: Date };
+    };
+    orderBy?: { [key: string]: 'asc' | 'desc' };
+    select?: unknown;
+  }): Promise<Partial<ReplacementSnapshotRecord>[]> {
+    let results = Array.from(this.records.values());
+    if (args?.where?.user_id !== undefined) results = results.filter((r) => r.user_id === args.where!.user_id);
+    if (args?.where?.period_start !== undefined) results = results.filter((r) => r.period_start === args.where!.period_start);
+    if (args?.where?.period_end !== undefined) results = results.filter((r) => r.period_end === args.where!.period_end);
+    if (args?.where?.alias_id !== undefined) results = results.filter((r) => r.alias_id === args.where!.alias_id);
+    if (args?.where?.created_at?.gte !== undefined) results = results.filter((r) => r.created_at >= args.where!.created_at!.gte!);
+    if (args?.orderBy) {
+      const key = Object.keys(args.orderBy)[0];
+      const dir = args.orderBy[key];
+      results.sort((a, b) => {
+        const av = a[key as keyof ReplacementSnapshotRecord] as string | number | Date;
+        const bv = b[key as keyof ReplacementSnapshotRecord] as string | number | Date;
+        const avT = av instanceof Date ? av.getTime() : av;
+        const bvT = bv instanceof Date ? bv.getTime() : bv;
+        if (avT < bvT) return dir === 'asc' ? -1 : 1;
+        if (avT > bvT) return dir === 'asc' ? 1 : -1;
+        return 0;
+      });
+    }
+    if (args?.select) {
+      const keys = Object.keys(args.select as Record<string, unknown>).filter((k) => (args.select as Record<string, unknown>)[k]);
+      return results.map((r) => Object.fromEntries(keys.map((k) => [k, (r as unknown as Record<string, unknown>)[k]])));
+    }
+    return results;
+  }
+
+  async findUnique({ where }: { where: { id: number } }): Promise<ReplacementSnapshotRecord | null> {
+    return this.records.get(where.id) ?? null;
+  }
+
+  async create({ data }: { data: Omit<ReplacementSnapshotRecord, 'id' | 'created_at' | 'updated_at'> }): Promise<ReplacementSnapshotRecord> {
+    const id = this.nextId++;
+    const now = new Date();
+    const record: ReplacementSnapshotRecord = { id, ...data, created_at: now, updated_at: now };
+    this.records.set(id, record);
+    return record;
+  }
+
+  async delete({ where }: { where: { id: number } }): Promise<ReplacementSnapshotRecord> {
+    const record = this.records.get(where.id);
+    if (!record) throw new Error('Record not found');
+    this.records.delete(where.id);
+    return record;
+  }
+}
+
 // ─── User Alias Model (YP-37) ────────────────────────────────────────
 interface AliasLoginLogRecord {
   id: number;
@@ -3951,6 +4027,7 @@ export interface MemoryPrismaClient {
   userAlias: MemoryUserAliasModel;
   aliasLoginLog: MemoryAliasLoginLogModel;
   replacementReport: MemoryReplacementReportModel;
+  replacementSnapshot: MemoryReplacementSnapshotModel;
   studentCapabilityReport: MemoryStudentCapabilityReportModel;
   behaviorReport: MemoryBehaviorReportModel;
   collaborationNotification: MemoryCollaborationNotificationModel;
@@ -4000,6 +4077,7 @@ export function createMemoryClient(): MemoryPrismaClient {
     userAlias: withGenericCrud(new MemoryUserAliasModel()),
     aliasLoginLog: withGenericCrud(new MemoryAliasLoginLogModel()),
     replacementReport: withGenericCrud(new MemoryReplacementReportModel()),
+    replacementSnapshot: withGenericCrud(new MemoryReplacementSnapshotModel()),
     studentCapabilityReport: withGenericCrud(new MemoryStudentCapabilityReportModel()),
     behaviorReport: withGenericCrud(new MemoryBehaviorReportModel()),
     collaborationNotification: new MemoryCollaborationNotificationModel(),
